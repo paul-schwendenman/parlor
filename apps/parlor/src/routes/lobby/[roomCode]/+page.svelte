@@ -626,6 +626,17 @@
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
 
+      <!-- A host-only room exists to drive the shared screen, so opening it
+           heads the page instead of waiting under the game list. -->
+      {#if displayHost}
+        <div class="lid-display">
+          <a class="display-open" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
+            {@render screenIcon(20)}
+            Open shared screen
+          </a>
+        </div>
+      {/if}
+
       {#if !showSharedScreen}
         <div class="code" class:invite-first={inviteFirst}>
           <p class="sr-only">Room code {roomCode}</p>
@@ -674,6 +685,10 @@
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3"/><path d="M21 14v.01"/><path d="M14 21h.01"/><path d="M17.5 21H21v-3.5"/></svg>
   {/snippet}
 
+  {#snippet screenIcon(size: number)}
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
+  {/snippet}
+
   <!-- While the host is alone, inviting is the next step: the bottom bar's
        shouted button shares the invite (it is the screen's one shout, since
        PLAY / START can't do anything yet), with the QR sheet beside it. -->
@@ -692,9 +707,9 @@
         {@render qrIcon(18)}
         QR code
       </button>
-      {#if showSharedScreen}
+      {#if showSharedScreen && !displayHost}
         <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
+          {@render screenIcon(18)}
           Open shared screen
         </a>
       {/if}
@@ -1133,6 +1148,50 @@
 
   .lid.compact .lid-bar {
     gap: 8px;
+  }
+
+  /* Cream on the lid, so the label never sits on terracotta (Deep Clay Rule). */
+  .display-open {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 0 24px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 999px;
+    background: var(--color-cream);
+    color: var(--color-espresso);
+    font: 800 1.0625rem var(--font-heading);
+    text-decoration: none;
+    transition: background 0.15s ease-out, transform 0.1s ease-out;
+  }
+
+  @media (hover: hover) {
+    .display-open:hover {
+      background: var(--color-linen);
+    }
+  }
+
+  .display-open:active {
+    transform: scale(0.98);
+  }
+
+  .display-open:focus-visible {
+    outline: 3px solid var(--color-espresso);
+    outline-offset: 3px;
+  }
+
+  @media (min-width: 720px) {
+    .display-open {
+      display: inline-flex;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .display-open {
+      transition: none;
+    }
   }
 
   @media (max-width: 380px) {
