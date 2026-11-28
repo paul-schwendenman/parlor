@@ -310,7 +310,7 @@
     ? `Everyone gets ready again for ${playTarget.name}.`
     : '');
   let playLine = $derived([playHint, replaceNote].filter(Boolean).join(' '));
-  let ballotIntro = $derived(displayHost ? 'Choose a game for the shared screen.' : spectator
+  let ballotIntro = $derived(displayHost ? 'Players can suggest one from their phones. You pick what to play.' : spectator
     ? `${hostName} picks the game.`
     : `Suggest a game if you like. Select it again to undo. ${isHost ? 'You pick what to play.' : `${hostName} picks the game.`}`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
@@ -886,7 +886,7 @@
       </section>
 
       <section class="picker" aria-labelledby="ballot-title">
-        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>Vote on a game</h2>
+        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>{displayHost ? 'Choose a game' : 'Vote on a game'}</h2>
         <p class="ballot-intro">{ballotIntro}</p>
         {#if alone && !spectator}
           <p class="ballot-summary invite-prompt">Share the code so others can join, or add a bot.</p>
@@ -959,6 +959,10 @@
           <span class="count">{seatCount}</span>
         {/if}
       </h2>
+      <!-- The host screen holds no seat, so an empty table says how to join. -->
+      {#if displayHost && seatCount === 0}
+        <p class="join-hint">No one has joined yet. Players scan the QR code, or enter code <span class="join-code">{roomCode}</span> on their phones.</p>
+      {/if}
       <ul class="player-list">
         {#each lobbyState.players as player (player.id)}
           {@const isHostRow = player.id === lobbyState.hostId}
@@ -2010,6 +2014,25 @@
   }
 
   /* One quiet line under the list: room left, and the host's Add bot. */
+  .join-hint {
+    margin: 0 0 10px;
+    padding: 12px 14px;
+    border: 2px dashed var(--color-espresso);
+    border-radius: 14px;
+    background: var(--color-linen);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  /* The code as it's read out: wide Nunito, never split across lines. */
+  .join-code {
+    font-family: var(--font-heading);
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
   .seat-line {
     margin-top: 10px;
     display: flex;
