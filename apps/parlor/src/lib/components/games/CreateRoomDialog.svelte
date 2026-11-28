@@ -70,10 +70,15 @@
   {#if open}
     <form class="create-form" onsubmit={create} novalidate>
       <h2 id="create-title" class="create-title">{game ? `Play ${game.name}` : 'Create a room'}</h2>
-      <p id="create-desc" class="create-desc">{game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
+      <p id="create-desc" class="create-desc">{hostOnly
+        ? 'This screen shows the table. Everyone, you included, plays from a phone.'
+        : game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
       {#if !game || game.displayModes.includes('jackbox')}
         <label class="host-option">
           <input type="checkbox" bind:checked={hostOnly} />
+          <span class="host-box" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </span>
           Host on this screen and join from a phone
         </label>
       {/if}
@@ -143,11 +148,72 @@
     color: var(--color-ink-muted);
   }
 
+  /* The whole row is the target; the native box stays for keyboard and
+     assistive tech, drawn over by an ink box in the palette. */
   .host-option {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 0.875rem;
+    gap: 12px;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 12px;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.15s ease-out;
+  }
+
+  .host-option input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+  }
+
+  .host-box {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    border: 2px solid var(--color-espresso);
+    /* Smaller than the tile radius on purpose: at 24px, 10px reads as a radio. */
+    border-radius: 6px;
+    background: var(--color-paper);
+    color: transparent;
+  }
+
+  .host-option:has(input:checked) {
+    background: var(--color-linen);
+  }
+
+  .host-option input:checked + .host-box {
+    background: var(--color-forest-deep);
+    border-color: var(--color-forest-deep);
+    color: var(--color-cream);
+  }
+
+  .host-option:has(input:focus-visible) {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .host-option:hover {
+      background: var(--color-linen);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .host-option {
+      transition: none;
+    }
   }
 
   .field {

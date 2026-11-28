@@ -2177,18 +2177,22 @@
     gap: 10px;
   }
 
+  /* A box that holds content gets the full ink outline (Ink Outline Rule). */
   .house-rules {
     min-width: 0;
     margin: 0;
-    padding: 10px 14px 12px;
-    border: 1px solid currentColor;
-    border-radius: 12px;
+    padding: 12px 16px 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 14px;
+    background: var(--color-paper);
   }
 
   .house-rules legend {
     padding: 0 6px;
+    margin-left: -6px;
     font-family: var(--font-heading);
-    font-weight: 800;
+    font-weight: 900;
+    font-size: 1.0625rem;
   }
 
   .house-rule {
@@ -2201,15 +2205,33 @@
     font-weight: 700;
   }
 
+  /* Same select as the /games sort: ink outline, field radius, drawn chevron. */
   .house-rule select {
     max-width: 100%;
     min-height: 44px;
-    padding: 4px 8px;
-    border: 1px solid currentColor;
-    border-radius: 8px;
-    background: var(--color-cream);
+    padding: 0 36px 0 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 12px;
+    background: var(--color-paper)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%233B2F2F' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 12px center;
+    appearance: none;
     color: var(--color-espresso);
-    font: inherit;
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+
+  .house-rule select:focus-visible {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 2px;
+  }
+
+  .house-rule select:disabled {
+    border-style: dashed;
+    color: var(--color-ink-muted);
+    cursor: not-allowed;
   }
 
   .house-rule-description {
