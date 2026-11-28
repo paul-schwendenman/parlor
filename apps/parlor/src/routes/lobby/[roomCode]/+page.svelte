@@ -17,6 +17,7 @@
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
+  import { Modal } from '@parlor/ui';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -419,6 +420,14 @@
     }
   }
 
+  /** The host-only screen's in-progress view: ends the game for the table. */
+  let endConfirmOpen = $state(false);
+
+  function endGame() {
+    endConfirmOpen = false;
+    getSocket().emit('lobby:resetGame');
+  }
+
   function startGame() {
     startGameAction();
   }
@@ -789,10 +798,22 @@
     <div class="content">
       <section class="actions" aria-label="Host controls">
         <p class="starting" role="status">{selectedGame?.name ?? 'Game'} is in progress</p>
-        <button type="button" class="pill" onclick={() => getSocket().emit('lobby:resetGame')}>Back to lobby</button>
+        <button type="button" class="pill" onclick={() => (endConfirmOpen = true)}>End game</button>
         {@render inviteBar()}
       </section>
     </div>
+
+    <!-- A shared laptop is easy to tap by mistake, and this ends the game on
+         every phone at the table, so it asks first. -->
+    {#if endConfirmOpen}
+      <Modal open={true} onclose={() => (endConfirmOpen = false)} title={`End ${selectedGame?.name ?? 'the game'} for everyone?`}>
+        <p class="confirm-body">Everyone goes back to the lobby and this game’s progress is lost.</p>
+        <div class="confirm-footer">
+          <button type="button" class="pill" onclick={() => (endConfirmOpen = false)}>Keep playing</button>
+          <button type="button" class="pill pill-danger" onclick={endGame}>End game</button>
+        </div>
+      </Modal>
+    {/if}
   {:else}
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
@@ -2391,6 +2412,41 @@
     font-size: 0.875rem;
     font-weight: 600;
     color: var(--color-danger);
+  }
+
+  .confirm-body {
+    margin: 0;
+    max-width: 26rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .confirm-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  /* Deep Clay: cream text at this size never sits on Kiln Terracotta. */
+  .pill-danger {
+    background: var(--color-terracotta-deep);
+    border-color: var(--color-terracotta-deep);
+    color: var(--color-cream);
+  }
+
+  @media (hover: hover) {
+    .pill-danger:hover {
+      background: var(--color-terracotta-press);
+      border-color: var(--color-terracotta-press);
+    }
+  }
+
+  @media (max-width: 519px) {
+    .confirm-footer .pill {
+      flex: 1 1 auto;
+    }
   }
 
   .starting {

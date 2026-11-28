@@ -42,7 +42,13 @@ test('a laptop hosts the shared table while a phone takes the player seat', asyn
     await expect(page).toHaveURL(/\/lobby\//);
 
     await page.reload();
-    await page.getByRole('button', { name: 'Back to lobby' }).click();
+    await page.getByRole('button', { name: 'End game' }).click();
+    const confirm = page.getByRole('dialog', { name: 'End Crazy Eights for everyone?' });
+    await confirm.getByRole('button', { name: 'Keep playing' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(player).toHaveURL(/\/game\//);
+    await page.getByRole('button', { name: 'End game' }).click();
+    await confirm.getByRole('button', { name: 'End game' }).click();
     await expect(display.getByRole('heading', { name: 'Waiting for Crazy Eights' })).toBeVisible();
     await expect(player).toHaveURL(/\/lobby\//);
   } finally {
