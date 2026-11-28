@@ -17,6 +17,7 @@
   let dialog = $state<HTMLDialogElement | null>(null);
   let name = $state('');
   let error = $state('');
+  let hostOnly = $state(false);
   let loading = $state(false);
   let game = $derived(findGame(gameId));
 
@@ -29,6 +30,7 @@
 
   function cancel() {
     name = '';
+    hostOnly = false;
     error = '';
     onclose();
   }
@@ -36,11 +38,11 @@
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (loading) return;
-    if (!name.trim()) { error = 'Add a name so everyone knows who’s hosting.'; return; }
+    if (!hostOnly && !name.trim()) { error = 'Add a name so everyone knows who’s hosting.'; return; }
     loading = true;
     error = '';
     try {
-      const roomCode = await createRoomAction(name.trim(), gameId);
+      const roomCode = await createRoomAction(hostOnly ? 'Host' : name.trim(), gameId, hostOnly);
       await goto(resolve('/lobby/[roomCode]', { roomCode }));
     } catch (err) {
       // The server's own reason when it gives one; otherwise say what to try.
@@ -69,19 +71,27 @@
     <form class="create-form" onsubmit={create} novalidate>
       <h2 id="create-title" class="create-title">{game ? `Play ${game.name}` : 'Create a room'}</h2>
       <p id="create-desc" class="create-desc">{game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
-      <label class="field">
-        <span class="field-label">Your name</span>
-        <input
-          type="text"
-          bind:value={name}
-          placeholder="Enter your name"
-          maxlength={PLAYER_NAME_MAX_LENGTH}
-          autocomplete="nickname"
-          class="input"
-          aria-invalid={!!error && !name.trim()}
-          aria-describedby={error ? 'create-error' : undefined}
-        />
-      </label>
+      {#if !game || game.displayModes.includes('jackbox')}
+        <label class="host-option">
+          <input type="checkbox" bind:checked={hostOnly} />
+          Host on this screen and join from a phone
+        </label>
+      {/if}
+      {#if !hostOnly}
+        <label class="field">
+          <span class="field-label">Your name</span>
+          <input
+            type="text"
+            bind:value={name}
+            placeholder="Enter your name"
+            maxlength={PLAYER_NAME_MAX_LENGTH}
+            autocomplete="nickname"
+            class="input"
+            aria-invalid={!!error && !name.trim()}
+            aria-describedby={error ? 'create-error' : undefined}
+          />
+        </label>
+      {/if}
       {#if error}
         <p id="create-error" class="error" role="alert">{error}</p>
       {/if}
@@ -131,6 +141,13 @@
     font-size: 0.875rem;
     line-height: 1.45;
     color: var(--color-ink-muted);
+  }
+
+  .host-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
   }
 
   .field {

@@ -246,22 +246,24 @@ it('refuses to keep a current game the room has outgrown, and keeps it once it f
 	expect(rm.getPlayersInRoom(roomCode).find(p => p.name === 'Guest')?.isReady).toBe(true);
 });
 
-it('applies host house rules at start, preserves them for the same game, and clears them on a switch', async () => {
+it.each([false, true])('applies and preserves house rules with host-only mode %s, then clears them on a switch', async (hostOnly) => {
 	const host = await participant();
-	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
+	const { roomCode } = await host.request.emitWithAck('lobby:create', hostOnly ? { name: 'Host', hostOnly } : 'Host');
 	expect(await host.request.emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
-	const guest = await participant();
-	const friend = await participant();
-	await guest.request.emitWithAck('lobby:join', roomCode, 'Guest');
-	await friend.request.emitWithAck('lobby:join', roomCode, 'Friend');
+	const guests = [];
+	for (const name of ['Guest', 'Friend', 'Neighbor']) {
+		const player = await participant();
+		expect(await player.request.emitWithAck('lobby:join', roomCode, name)).toMatchObject({ success: true });
+		guests.push(player);
+	}
+	const [guest] = guests;
 
 	const change = (client: typeof host, gameId: string, value: string) =>
 		client.request.emitWithAck('lobby:setHouseRule', roomCode, gameId, 'scoring', value);
 	expect(await change(guest, 'oh-hell', 'exact-only')).toBe(false);
 	expect(await change(host, 'euchre', 'exact-only')).toBe(false);
 	expect(await change(host, 'oh-hell', 'invented')).toBe(false);
-	await guest.request.emitWithAck('lobby:ready', true);
-	await friend.request.emitWithAck('lobby:ready', true);
+	for (const player of guests) await player.request.emitWithAck('lobby:ready', true);
 	expect(rm.canStartGame(roomCode)).toBe(true);
 
 	expect(await change(host, 'oh-hell', 'tricks-plus-bonus')).toBe(true);
@@ -273,8 +275,7 @@ it('applies host house rules at start, preserves them for the same game, and cle
 	expect(await host.request.emitWithAck('lobby:keepGame', host.ballot()!.roundId)).toBe(true);
 	await expect.poll(guest.houseRules).toEqual({ scoring: 'tricks-plus-bonus' });
 
-	await guest.request.emitWithAck('lobby:ready', true);
-	await friend.request.emitWithAck('lobby:ready', true);
+	for (const player of guests) await player.request.emitWithAck('lobby:ready', true);
 	expect(await change(host, 'oh-hell', 'tricks-plus-bonus')).toBe(true);
 	expect(rm.canStartGame(roomCode)).toBe(true);
 	expect(await host.request.emitWithAck('lobby:startGame')).toBe(true);

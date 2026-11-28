@@ -67,6 +67,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 			const playerId = roomManager.getPlayerIdBySocket(socketId);
 			io.to(socketId).emit('lobby:ballot', roomCode, {
 				roundId: ballot.roundId,
+				sharedScreenOnly: room.displayHost ? true : undefined,
 				totals: counts,
 				votes,
 				myVote: playerId ? ballot.votes.get(playerId) ?? null : null,
@@ -162,8 +163,9 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 					ack(false, 'Not in a room');
 					return;
 				}
-				if (!roomManager.isSeatedPlayer(roomCode, playerId, socket.id)
-					|| (action !== 'vote' && !roomManager.isHost(roomCode, playerId))) {
+				if (action === 'vote'
+					? !roomManager.isSeatedPlayer(roomCode, playerId, socket.id)
+					: !roomManager.canManageRoom(roomCode, playerId, socket.id)) {
 					ack(false, action === 'vote' ? 'Only seated players can vote' : 'Only the host can select the game');
 					return;
 				}
@@ -185,6 +187,10 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				if (gameId !== null && !definition) {
 					if (action === 'select') socket.emit('error', 'Unknown game');
 					ack(false, 'Unknown game');
+					return;
+				}
+				if (definition && room.displayHost && !definition.meta.displayModes.includes('jackbox')) {
+					ack(false, 'Choose a game with a shared screen');
 					return;
 				}
 				if (definition && room.players.size > definition.meta.maxPlayers) {
@@ -240,7 +246,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 					ack(false, 'Not in a room');
 					return;
 				}
-				if (!roomManager.isSeatedPlayer(roomCode, playerId, socket.id) || !roomManager.isHost(roomCode, playerId)) {
+				if (!roomManager.canManageRoom(roomCode, playerId, socket.id)) {
 					ack(false, 'Only the host can keep the game');
 					return;
 				}
@@ -288,9 +294,8 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 					ack(false, RATE_LIMIT_MESSAGE);
 					return;
 				}
-				if (!roomCode || roomCode !== expectedRoom || !roomManager.isHost(roomCode, playerId)
-					|| !roomManager.isSeatedPlayer(roomCode, playerId, socket.id)) {
-					ack(false, 'Only the seated host can change house rules');
+				if (!roomCode || roomCode !== expectedRoom || !roomManager.canManageRoom(roomCode, playerId, socket.id)) {
+					ack(false, 'Only the host can change house rules');
 					return;
 				}
 				const room = roomManager.getRoom(roomCode);

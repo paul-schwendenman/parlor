@@ -98,22 +98,27 @@
   }
 
   $effect(() => {
-    if (playerState.roomCode === roomCode && (lobbyState.gameStarting || gameState.view)) {
+    if (playerState.roomCode === roomCode && !playerState.hostOnly && (lobbyState.gameStarting || gameState.view)) {
       goto(resolve('/game/[roomCode]', { roomCode })).catch(console.error);
     }
   });
 
   let isHost = $derived(!!playerState.id && lobbyState.hostId === playerState.id);
+  let displayHost = $derived(playerState.hostOnly && isHost);
   let spectator = $derived(playerState.roomCode === roomCode && !playerState.id);
   let me = $derived(lobbyState.players.find(p => p.id === playerState.id));
   let selectedGame = $derived(findGame(lobbyState.selectedGameId));
   let houseRules = $derived(lobbyState.houseRules?.gameId === selectedGame?.id ? lobbyState.houseRules?.values : undefined);
+  let showSharedScreen = $derived(displayHost || (isHost && selectedGame?.displayModes.includes('jackbox')));
   let gameSupportsAI = $derived(selectedGame?.supportsBots ?? false);
   let botCount = $derived(lobbyState.players.filter(p => p.isBot).length);
   let hasBots = $derived(botCount > 0);
   let botsBlockStart = $derived(hasBots && !!selectedGame && !gameSupportsAI);
   let canStart = $derived(lobbyState.canStart && !!lobbyState.selectedGameId && !botsBlockStart);
   let ballot = $derived(lobbyState.ballot);
+  let availableGames = $derived(displayHost || ballot?.sharedScreenOnly
+    ? games.filter(game => game.displayModes.includes('jackbox'))
+    : games);
   let seatCount = $derived(lobbyState.players.length);
   let hostName = $derived(lobbyState.players.find(p => p.id === lobbyState.hostId)?.name ?? 'the host');
   let codeChars = $derived(roomCode.split(''));
@@ -150,19 +155,19 @@
    * that is fixed after keeping, with an invite or a bot.
    */
   let keepableGame = $derived(currentGame && canPlay(currentGame) ? currentGame : undefined);
-  let anyVotes = $derived(games.some(game => (ballot?.totals[game.id] ?? 0) > 0));
-  let votesCast = $derived(games.reduce((sum, game) => sum + (ballot?.totals[game.id] ?? 0), 0));
-  let topVotes = $derived(Math.max(0, ...games.map(game => ballot?.totals[game.id] ?? 0)));
+  let anyVotes = $derived(availableGames.some(game => (ballot?.totals[game.id] ?? 0) > 0));
+  let votesCast = $derived(availableGames.reduce((sum, game) => sum + (ballot?.totals[game.id] ?? 0), 0));
+  let topVotes = $derived(Math.max(0, ...availableGames.map(game => ballot?.totals[game.id] ?? 0)));
   let leaders = $derived.by(() => {
     if (!topVotes) return keepableGame ? [keepableGame] : [];
-    return games.filter(game => (ballot?.totals[game.id] ?? 0) === topVotes);
+    return availableGames.filter(game => (ballot?.totals[game.id] ?? 0) === topVotes);
   });
   let suggestionsAhead = $derived(currentGame && topVotes > (ballot?.totals[currentGame.id] ?? 0) ? leaders : []);
   let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(votersFor(game.id))} suggested ${game.name}.`).join(' '));
   /** Games the room fits (or could, with more players or a bot), in shelf order. */
-  let shelfGames = $derived(games.filter(game => seatCount <= game.maxPlayers));
+  let shelfGames = $derived(availableGames.filter(game => seatCount <= game.maxPlayers));
   /** Games with too many people in the room: muted, at the bottom. */
-  let crowdedGames = $derived(games.filter(game => seatCount > game.maxPlayers));
+  let crowdedGames = $derived(availableGames.filter(game => seatCount > game.maxPlayers));
   /** The host is the only one here: invite first, and vote while waiting. */
   let alone = $derived(seatCount === 1);
   /**
@@ -304,7 +309,7 @@
     ? `Everyone gets ready again for ${playTarget.name}.`
     : '');
   let playLine = $derived([playHint, replaceNote].filter(Boolean).join(' '));
-  let ballotIntro = $derived(spectator
+  let ballotIntro = $derived(displayHost ? 'Choose a game for the shared screen.' : spectator
     ? `${hostName} picks the game.`
     : `Suggest a game if you like. Select it again to undo. ${isHost ? 'You pick what to play.' : `${hostName} picks the game.`}`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
@@ -518,7 +523,7 @@
   let canShare = $state(false);
   let inviteLabel = $derived(copyStatus === 'copied' ? 'Link copied' : canShare ? 'Share invite' : 'Copy invite link');
   /** The host is the only one here: the bottom bar invites instead of playing. */
-  let inviteFirst = $derived(isHost && alone);
+  let inviteFirst = $derived(isHost && (displayHost ? seatCount === 0 : alone));
   let qrOpen = $state(false);
   let inviteSheet = $state(false);
 
@@ -611,44 +616,49 @@
     {/if}
   </div>
 {:else}
-  <header class="lid" class:wide={!!selectedGame || !!ballot}>
+  <header class="lid" class:wide={!!selectedGame || !!ballot} class:compact={showSharedScreen}>
     <div class="lid-inner">
       <div class="lid-bar">
         <a href={resolve('/')} class="wordmark"><ParlorMark />PARLOR</a>
+        {#if showSharedScreen}
+          <span class="room-code-pill" aria-label={`Room code ${roomCode}`}>{roomCode}</span>
+        {/if}
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
 
-      <div class="code" class:invite-first={inviteFirst}>
-        <p class="sr-only">Room code {roomCode}</p>
-        <p class="code-line" aria-hidden="true">{roomCode}</p>
-        <div class="code-tiles" aria-hidden="true">
-          {#each codeChars as char, i (i)}
-            <span class="tile">{char}</span>
-          {/each}
-        </div>
-        {#if !inviteFirst}
-          <button type="button" class="copy compact-invite" onclick={openInvite}>
-            {@render shareIcon(16)}
-            Invite
-          </button>
-          <div class="share-row">
-            <button type="button" class="copy" onclick={() => shareInvite('lid')}>
-              {@render shareIcon(16)}
-              {inviteLabel}
-            </button>
-            <button type="button" class="copy" onclick={() => (qrOpen = true)}>
-              {@render qrIcon(16)}
-              Show QR code
-            </button>
+      {#if !showSharedScreen}
+        <div class="code" class:invite-first={inviteFirst}>
+          <p class="sr-only">Room code {roomCode}</p>
+          <p class="code-line" aria-hidden="true">{roomCode}</p>
+          <div class="code-tiles" aria-hidden="true">
+            {#each codeChars as char, i (i)}
+              <span class="tile">{char}</span>
+            {/each}
           </div>
-        {/if}
-        <span class="sr-only" aria-live="polite">
-          {copyStatus === 'copied' ? 'Invite link copied' : copyStatus === 'failed' ? "Couldn't copy the link. Read the code out instead." : ''}
-        </span>
-        {#if copyStatus === 'failed' && copyFrom === 'lid'}
-          <p class="copy-failed">Couldn't copy here. Read the code out instead.</p>
-        {/if}
-      </div>
+          {#if !inviteFirst}
+            <button type="button" class="copy compact-invite" onclick={openInvite}>
+              {@render shareIcon(16)}
+              Invite
+            </button>
+            <div class="share-row">
+              <button type="button" class="copy" onclick={() => shareInvite('lid')}>
+                {@render shareIcon(16)}
+                {inviteLabel}
+              </button>
+              <button type="button" class="copy" onclick={() => (qrOpen = true)}>
+                {@render qrIcon(16)}
+                Show QR code
+              </button>
+            </div>
+          {/if}
+          {#if copyStatus === 'failed' && copyFrom === 'lid'}
+            <p class="copy-failed">Couldn't copy here. Read the code out instead.</p>
+          {/if}
+        </div>
+      {/if}
+      <span class="sr-only" aria-live="polite">
+        {copyStatus === 'copied' ? 'Invite link copied' : copyStatus === 'failed' ? "Couldn't copy the link. Read the code out instead." : ''}
+      </span>
     </div>
   </header>
 
@@ -668,13 +678,26 @@
        shouted button shares the invite (it is the screen's one shout, since
        PLAY / START can't do anything yet), with the QR sheet beside it. -->
   {#snippet inviteBar()}
-    <div class="invite-actions">
-      <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{inviteLabel}</button>
+    <div class="invite-actions" class:shared-invite={showSharedScreen}>
+      {#if showSharedScreen}
+        <button type="button" class="pill invite-qr" onclick={() => shareInvite('bar')}>
+          {@render shareIcon(18)}
+          {inviteLabel}
+        </button>
+      {:else}
+        <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{inviteLabel}</button>
+      {/if}
       <!-- "QR code" fits beside the shout at 390px; the name says what it does. -->
       <button type="button" class="pill invite-qr" aria-label="Show QR code" onclick={() => (qrOpen = true)}>
         {@render qrIcon(18)}
         QR code
       </button>
+      {#if showSharedScreen}
+        <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
+          Open shared screen
+        </a>
+      {/if}
     </div>
     {#if copyStatus === 'failed' && copyFrom === 'bar'}
       <p class="action-error">Couldn't copy here. Read the code out instead.</p>
@@ -727,7 +750,12 @@
     {@const voters = votersFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
     <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted>
-      {#if me && !spectator && (!crowded || voted)}
+      {#if displayHost && canPlay(game)}
+        <button type="button" class="spine-face" aria-label={`Select ${game.name}`}
+          aria-disabled={ballotPending || undefined} onclick={() => playGame(game.id)}>
+          {@render rowFace(game, voters, voted, crowded)}
+        </button>
+      {:else if me && !spectator && (!crowded || voted)}
         <button type="button" class="spine-face" aria-pressed={voted} aria-label="Vote for {game.name}"
           aria-describedby="votes-{game.id}" aria-disabled={ballotPending || undefined} onclick={() => voteFor(game.id)}>
           {@render rowFace(game, voters, voted, crowded)}
@@ -742,10 +770,19 @@
     </li>
   {/snippet}
 
+  {#if displayHost && lobbyState.gameStarting}
+    <div class="content">
+      <section class="actions" aria-label="Host controls">
+        <p class="starting" role="status">{selectedGame?.name ?? 'Game'} is in progress</p>
+        <button type="button" class="pill" onclick={() => getSocket().emit('lobby:resetGame')}>Back to lobby</button>
+        {@render inviteBar()}
+      </section>
+    </div>
+  {:else}
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
     {#if selectedGame}
-      <section class="game-panel spine-{selectedGame.shelf}" class:has-shared-screen={selectedGame.displayModes.includes('jackbox') && isHost} aria-label="Selected game">
+      <section class="game-panel spine-{selectedGame.shelf}" aria-label="Selected game">
         <div class="game-panel-text">
           <h2 class="game-panel-name" tabindex="-1" bind:this={gameHeading}>{selectedGame.name}</h2>
           <span class="game-panel-meta">{playerCount(selectedGame)} · <span class="play-time">{minutesRange(selectedGame)} min</span></span>
@@ -761,9 +798,6 @@
             <button type="button" class="pill pill-on-spine" onclick={changeGame} disabled={ballotPending}>Change game</button>
           {/if}
         </div>
-        {#if selectedGame.displayModes.includes('jackbox') && isHost}
-          <a class="pill pill-on-spine shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">Open shared screen</a>
-        {/if}
       </section>
     {:else if ballot}
       {#if currentGame}
@@ -864,9 +898,9 @@
           <!-- The one shouted action while voting: play the leader. Any other
                game the room fits can be played from its "?" rules sheet. -->
           <div class="play-bar">
-            {#if inviteFirst}
+            {#if inviteFirst && !showSharedScreen}
               {@render inviteBar()}
-            {:else}
+            {:else if !inviteFirst}
               {#if playLine}<p class="hint" aria-live="polite">{playLine}</p>{/if}
               <button type="button" class="btn btn-primary" disabled={!playEnabled}
                 aria-disabled={ballotPending || undefined}
@@ -922,7 +956,7 @@
                 <span class="status-wait">Not ready yet</span>
               {/if}
             {/if}
-            {#if isHost && !player.isBot && player.connected && player.id !== playerState.id}
+            {#if isHost && !displayHost && !player.isBot && player.connected && player.id !== playerState.id}
               <PlayerActions playerId={player.id} playerName={player.name} />
             {/if}
             {#if isHost && player.isBot}
@@ -1005,10 +1039,11 @@
         {:else}
           <p class="hint" aria-live="polite">{startHint}</p>
         {/if}
-        {#if inviteFirst}
+        {#if inviteFirst && !showSharedScreen}
           {@render inviteBar()}
-        {:else}
-          <button type="button" class="btn btn-primary" onclick={startGame} disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
+        {:else if !inviteFirst}
+          <button type="button" class="btn btn-primary" onclick={startGame}
+            disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
         {/if}
       {:else if selectedGame}
         {#if guestHint}<p class="hint" aria-live="polite">{guestHint}</p>{/if}
@@ -1027,6 +1062,10 @@
         {/if}
       {/if}
 
+      {#if showSharedScreen}
+        {@render inviteBar()}
+      {/if}
+
       {#if ballotError}
         <p class="action-error" role="alert">{ballotError}</p>
       {/if}
@@ -1035,6 +1074,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 
   <QrModal open={qrOpen} url={inviteUrl} {roomCode}
     shareLabel={inviteSheet ? inviteLabel : undefined}
@@ -1052,7 +1092,7 @@
     onvote={ballot && me && rulesGame && ((isHost ? canPlay(rulesGame) : seatCount <= rulesGame.maxPlayers) || ballot.myVote === rulesGameId)
       ? () => { if (rulesGameId) voteFor(rulesGameId); rulesGameId = null; }
       : undefined}
-    onplay={isHost && ballot && me && rulesGame && canPlay(rulesGame)
+    onplay={isHost && ballot && rulesGame && canPlay(rulesGame)
       ? () => { if (rulesGameId) playGame(rulesGameId); }
       : undefined}
   />
@@ -1085,6 +1125,20 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+
+  .lid.compact .lid-inner {
+    padding: 12px 16px;
+  }
+
+  .lid.compact .lid-bar {
+    gap: 8px;
+  }
+
+  @media (max-width: 380px) {
+    .lid.compact .wordmark {
+      font-size: 1.125rem;
+    }
   }
 
   .lid-bar {
@@ -1321,10 +1375,6 @@
   .game-panel :focus-visible {
     outline-color: currentColor;
   }
-
-  .game-panel.has-shared-screen { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-
-  .shared-screen { grid-column: 1 / -1; justify-self: start; text-decoration: none; }
 
   .game-panel-actions {
     flex-shrink: 0;
@@ -2232,6 +2282,14 @@
     justify-content: center;
     gap: 8px;
     white-space: nowrap;
+  }
+
+  .shared-invite .invite-qr {
+    height: 44px;
+  }
+
+  .shared-screen {
+    text-decoration: none;
   }
 
   .hint {

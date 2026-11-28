@@ -100,8 +100,8 @@ export async function leaveRoomAction(): Promise<void> {
 	});
 }
 
-export function createRoomAction(playerName: string, gameId?: string): Promise<string> {
-	return runtime.createRoomAction(playerName, gameId);
+export function createRoomAction(playerName: string, gameId?: string, hostOnly?: boolean): Promise<string> {
+	return runtime.createRoomAction(playerName, gameId, hostOnly);
 }
 
 export function joinRoomAction(

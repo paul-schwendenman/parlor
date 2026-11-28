@@ -105,7 +105,7 @@ const cases = {
 	'lobby:join': { reply: [{ success: false, error: 'Invalid room code or player name' }] },
 	'lobby:spectate': { reply: [false, 'Invalid room code'] },
 	'lobby:ready': { reply: [false, 'Invalid ready value'] },
-	'lobby:setHouseRule': { reply: [false, 'Only the seated host can change house rules'] },
+	'lobby:setHouseRule': { reply: [false, 'Only the host can change house rules'] },
 	'lobby:selectGame': { reply: [false, 'Invalid game'] },
 	'lobby:vote': { reply: [false, 'This vote has closed. Use the current lobby to vote again.'] },
 	'lobby:confirmGame': { reply: [false, 'This vote has closed. Use the current lobby to vote again.'] },
@@ -184,4 +184,41 @@ it.each(fuzzCases)('$event rejects $value at argument $position and keeps servin
 	} else {
 		expect(await request(host, 'lobby:ready', false)).toEqual([true]);
 	}
+});
+
+it('starts a shared-screen room without giving the host a player seat', async () => {
+	const host = await connect();
+	const display = await connect();
+	const guest = await connect();
+	const otherGuest = await connect();
+	const [seat] = await request(host, 'lobby:create', { name: 'Host', hostOnly: true }) as [CreateRoomResult];
+	const { roomCode, playerId, reconnectToken } = seat;
+	expect(rooms.getPlayersInRoom(roomCode)).toEqual([]);
+	expect(await request(display, 'lobby:spectate', roomCode)).toEqual([true]);
+	expect(await request(display, 'lobby:selectGame', 'word-split')).toEqual([false, expect.any(String)]);
+	expect(await request(host, 'lobby:selectGame', 'golf')).toEqual([false, 'Choose a game with a shared screen']);
+	expect(await request(host, 'lobby:selectGame', 'word-split')).toEqual([true]);
+	expect(await request(host, 'lobby:ready', true)).toEqual([false, expect.any(String)]);
+
+	for (const [client, name] of [[guest, 'Host'], [otherGuest, 'Guest']] as const) {
+		expect(await request(client, 'lobby:join', roomCode, name)).toEqual([expect.objectContaining({ success: true })]);
+	}
+	expect(rooms.getRoom(roomCode)?.hostId).toBe(playerId);
+	expect(await request(host, 'lobby:startGame')).toEqual([false, 'Cannot start the game yet']);
+	for (const client of [guest, otherGuest]) {
+		expect(await request(client, 'lobby:ready', true)).toEqual([true]);
+	}
+
+	const restoredHost = await connect();
+	expect(await request(restoredHost, 'player:reconnect', roomCode, playerId, reconnectToken))
+		.toEqual([true, expect.any(String)]);
+	expect(await request(guest, 'lobby:startGame')).toEqual([false, 'Only the host can start the game']);
+	const publicState = new Promise(resolve => display.once('game:state', resolve));
+	expect(await request(restoredHost, 'lobby:startGame')).toEqual([true]);
+	expect(await publicState).toEqual(expect.objectContaining({ gameId: 'word-split' }));
+	expect(rooms.getGamePlayers(roomCode).map(player => player.name)).toEqual(['Host', 'Guest']);
+
+	const returned = new Promise(resolve => display.once('lobby:returned', resolve));
+	restoredHost.emit('lobby:resetGame');
+	expect(await returned).toBe('word-split');
 });
