@@ -164,7 +164,7 @@ export function setupLobbyHandlers(
     }, callbacks);
   }
 
-  socket.on('lobby:create', (playerName, callback) => {
+  socket.on('lobby:create', (request, callback) => {
     let acknowledged = false;
     try {
       if (typeof callback !== 'function') return;
@@ -172,7 +172,8 @@ export function setupLobbyHandlers(
         callback(null, RATE_LIMIT_MESSAGE);
         return;
       }
-      const validated = validatePlayerName(playerName);
+      const hostOnly = typeof request === 'object' && request !== null && request.hostOnly === true;
+      const validated = validatePlayerName(hostOnly ? request.name : request);
       if (!validated.name) {
         callback(null, validated.error);
         return;
@@ -183,6 +184,7 @@ export function setupLobbyHandlers(
         validated.name,
         options?.defaultMaxPlayers,
         (code) => callbacks?.onRoomDestroyed?.(code, io),
+        hostOnly,
       );
       if (options?.defaultGame) roomManager.selectGame(roomCode, options.defaultGame);
       syncSeat(previousSeat, roomCode, playerId, validated.name);
@@ -362,8 +364,7 @@ export function setupLobbyHandlers(
         callback(false, 'Not in a room');
         return;
       }
-      if (!roomManager.isHost(roomCode, socket.data.playerId)
-          || !roomManager.isSeatedPlayer(roomCode, socket.data.playerId, socket.id)) {
+      if (!roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) {
         callback(false, 'Only the host can add bots');
         return;
       }
@@ -405,8 +406,7 @@ export function setupLobbyHandlers(
         callback(false, 'Not in a room');
         return;
       }
-      if (!roomManager.isHost(roomCode, socket.data.playerId)
-          || !roomManager.isSeatedPlayer(roomCode, socket.data.playerId, socket.id)) {
+      if (!roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) {
         callback(false, 'Only the host can remove bots');
         return;
       }
@@ -489,8 +489,7 @@ export function setupLobbyHandlers(
         ack(false, 'Not in a room');
         return;
       }
-      if (!roomManager.isHost(roomCode, socket.data.playerId)
-          || !roomManager.isSeatedPlayer(roomCode, socket.data.playerId, socket.id)) {
+      if (!roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) {
         ack(false, 'Only the host can start the game');
         return;
       }
@@ -532,8 +531,7 @@ export function setupLobbyHandlers(
       }
       const roomCode = socket.data.roomCode;
       if (!roomCode) return;
-      if (!roomManager.isHost(roomCode, socket.data.playerId)
-          || !roomManager.isSeatedPlayer(roomCode, socket.data.playerId, socket.id)) return;
+      if (!roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) return;
 
       returnRoomToLobby(io, roomManager, roomCode, callbacks);
     } catch (err) {
@@ -552,8 +550,7 @@ export function setupLobbyHandlers(
         return;
       }
       const roomCode = socket.data.roomCode;
-      if (!roomCode || !roomManager.isHost(roomCode, socket.data.playerId)
-          || !roomManager.isSeatedPlayer(roomCode, socket.data.playerId, socket.id)) {
+      if (!roomCode || !roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) {
         socket.emit('error', 'Only the host can restart the game');
         return;
       }
@@ -635,7 +632,7 @@ export function setupLobbyHandlers(
       }
       const normalizedCode = roomCode.toUpperCase();
       const room = roomManager.getRoom(normalizedCode);
-      syncSeat(result.previousSeat, normalizedCode, playerId, room?.players.get(playerId)?.name);
+      syncSeat(result.previousSeat, normalizedCode, playerId, (room?.displayHost?.id === playerId ? room.displayHost : room?.players.get(playerId))?.name);
       acknowledged = true;
       ack(true, result.reconnectToken);
       notifySeatReleased(result.previousSeat);
@@ -655,7 +652,9 @@ export function setupLobbyHandlers(
       } else if (room) {
         socket.emit('lobby:hostChanged', room.hostId);
       }
-      runPlayerCallback(io, roomManager, callbacks, 'onPlayerReconnect', normalizedCode, playerId);
+      if (room?.displayHost?.id !== playerId) {
+        runPlayerCallback(io, roomManager, callbacks, 'onPlayerReconnect', normalizedCode, playerId);
+      }
     } catch (err) {
       if (!acknowledged) ack(false);
       logServerError('reconnect_failed', context(), err);

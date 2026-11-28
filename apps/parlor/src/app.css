@@ -22,6 +22,16 @@ body {
   color: var(--color-espresso);
 }
 
+.room-code-pill {
+  padding: 0.4rem 0.75rem;
+  border: 2px solid var(--color-espresso);
+  border-radius: 8px;
+  background: var(--color-mustard);
+  color: var(--color-espresso);
+  font: 900 1rem var(--font-heading);
+  letter-spacing: 0.12em;
+}
+
 /*
  * Game spines (DESIGN.md: Game shelf). Each game keeps one block colour, the
  * same on the home shelf and the lobby ballot. A spine sets its fill and the

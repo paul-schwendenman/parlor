@@ -22,6 +22,7 @@ export interface SessionData {
   playerName: string;
   roomCode: string;
   reconnectToken?: string;
+  hostOnly?: boolean;
 }
 
 /** Result of a successful `lobby:create`. */
@@ -165,6 +166,7 @@ export interface RoomInvitePreview {
 }
 
 export interface GameBallotSnapshot {
+  sharedScreenOnly?: boolean;
   roundId: string;
   totals: Partial<Record<string, number>>;
   /**
@@ -215,7 +217,7 @@ export type LobbyClientEvents = {
   /** Leave the room for good. */
   'room:leave': (callback?: (success: boolean, error?: string) => void) => void;
   'lobby:create': (
-    playerName: string,
+    request: string | { name: string; hostOnly: true },
     callback: (result: CreateRoomResult | null, error?: string) => void,
     gameId?: string,
   ) => void;
