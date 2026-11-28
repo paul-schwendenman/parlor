@@ -37,11 +37,11 @@ test('a player can pass cards and play a trick in a Hearts room with bots', asyn
 	await page.getByRole('button', { name: 'Confirm pass' }).click();
 
 	await expect(page.getByRole('status').filter({ hasText: 'Your turn' })).toBeVisible();
-	// The first tap lifts the card; the second plays it.
+	// Activate the card twice to select it and then play it.
 	const card = hand.locator('button:enabled').first();
-	await card.click({ position: { x: 8, y: 24 } });
+	await card.press('Enter');
 	await expect(card).toHaveAttribute('aria-pressed', 'true');
-	await card.click({ position: { x: 8, y: 24 } });
+	await card.press('Enter');
 	await expect(page.getByText('Trick 2 of 13', { exact: true })).toBeVisible();
 	await expect(hand.getByRole('button')).toHaveCount(12);
 });
