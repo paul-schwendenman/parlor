@@ -67,6 +67,16 @@ it('excludes the turned suit and makes the dealer name trump after seven passes'
 	expect(engine.view()).toMatchObject({ phase: 'playing', makerId: 'A', trump: 'hearts', activePlayerId: 'B' });
 });
 
+it('rotates the deal after eight passes with Stick the Dealer off', () => {
+	const engine = new EuchreEngine(players, (max) => max - 1, undefined, false);
+	for (const id of ['B', 'C', 'D', 'A', 'B', 'C', 'D']) engine.pass(id);
+	expect(engine.view('A').canPass).toBe(true);
+	engine.pass('A');
+	expect(engine.view()).toMatchObject({
+		phase: 'order-up', round: 2, dealerId: 'B', activePlayerId: 'C', trump: null, teams: [0, 0],
+	});
+});
+
 function playHand(engine: EuchreEngine, seats: number) {
 	for (let trick = 1; trick <= 5; trick++) {
 		for (let played = 0; played < seats; played++) {

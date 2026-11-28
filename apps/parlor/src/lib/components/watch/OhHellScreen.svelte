@@ -12,7 +12,7 @@
     : `${names.get(view.activePlayerId ?? '')} to ${view.phase === 'bidding' ? 'bid' : 'play'}`);
   let rows = $derived([...view.players].sort((a, b) => b.score - a.score).map((player) => ({
     ...player, value: player.score, active: player.id === view.activePlayerId,
-    detail: `${player.tricks} tricks · ${player.bid ?? '—'} bid${player.roundPoints === null ? '' : ` · +${player.roundPoints} this round`}`,
+    detail: `${player.tricks} tricks · ${player.bid ?? '—'} bid${player.roundPoints === null ? '' : ` · ${player.roundPoints >= 0 ? '+' : ''}${player.roundPoints} this round`}`,
   })));
 </script>
 

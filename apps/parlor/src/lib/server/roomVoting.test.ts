@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { GameBallotSnapshot } from '@parlor/game-types';
+import type { GameBallotSnapshot, GameStateEnvelope, HouseRules } from '@parlor/game-types';
 import { RoomManager, type AppServer } from '@parlor/multiplayer';
 import { Server } from 'socket.io';
 import { io as connect, type Socket } from 'socket.io-client';
@@ -31,12 +31,16 @@ async function participant() {
 	const socket = connect(url, { transports: ['websocket'], reconnection: false });
 	clients.push(socket);
 	let ballot: GameBallotSnapshot | null = null;
+	let houseRules: HouseRules = {};
+	let game: GameStateEnvelope | undefined;
+	socket.on('lobby:houseRules', (_roomCode, _gameId, rules) => { houseRules = rules; });
+	socket.on('game:state', (state) => { game = state; });
 	socket.on('lobby:ballot', (_roomCode, snapshot) => { ballot = snapshot; });
 	await new Promise<void>((resolve, reject) => {
 		socket.once('connect', resolve);
 		socket.once('connect_error', reject);
 	});
-	return { request: socket.timeout(2000), socket, ballot: () => ballot };
+	return { request: socket.timeout(2000), socket, ballot: () => ballot, houseRules: () => houseRules, game: () => game };
 }
 
 it('keeps one private vote per seat and rejects conflicting room changes', async () => {
@@ -240,4 +244,47 @@ it('refuses to keep a current game the room has outgrown, and keeps it once it f
 	await expect.poll(guest.ballot).toBeNull();
 	expect(rm.getRoom(roomCode)?.gameId).toBe('hearts');
 	expect(rm.getPlayersInRoom(roomCode).find(p => p.name === 'Guest')?.isReady).toBe(true);
+});
+
+it('applies host house rules at start, preserves them for the same game, and clears them on a switch', async () => {
+	const host = await participant();
+	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
+	expect(await host.request.emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
+	const guest = await participant();
+	const friend = await participant();
+	await guest.request.emitWithAck('lobby:join', roomCode, 'Guest');
+	await friend.request.emitWithAck('lobby:join', roomCode, 'Friend');
+
+	const change = (client: typeof host, gameId: string, value: string) =>
+		client.request.emitWithAck('lobby:setHouseRule', roomCode, gameId, 'scoring', value);
+	expect(await change(guest, 'oh-hell', 'exact-only')).toBe(false);
+	expect(await change(host, 'euchre', 'exact-only')).toBe(false);
+	expect(await change(host, 'oh-hell', 'invented')).toBe(false);
+	await guest.request.emitWithAck('lobby:ready', true);
+	await friend.request.emitWithAck('lobby:ready', true);
+	expect(rm.canStartGame(roomCode)).toBe(true);
+
+	expect(await change(host, 'oh-hell', 'tricks-plus-bonus')).toBe(true);
+	await expect.poll(guest.houseRules).toEqual({ scoring: 'tricks-plus-bonus' });
+	expect(rm.canStartGame(roomCode)).toBe(false);
+	expect(host.game()).toBeUndefined();
+
+	expect(await host.request.emitWithAck('lobby:selectGame', null)).toBe(true);
+	expect(await host.request.emitWithAck('lobby:keepGame', host.ballot()!.roundId)).toBe(true);
+	await expect.poll(guest.houseRules).toEqual({ scoring: 'tricks-plus-bonus' });
+
+	await guest.request.emitWithAck('lobby:ready', true);
+	await friend.request.emitWithAck('lobby:ready', true);
+	expect(await change(host, 'oh-hell', 'tricks-plus-bonus')).toBe(true);
+	expect(rm.canStartGame(roomCode)).toBe(true);
+	expect(await host.request.emitWithAck('lobby:startGame')).toBe(true);
+	await expect.poll(guest.game).toMatchObject({ gameId: 'oh-hell', view: { scoring: 'tricks-plus-bonus' } });
+	expect(await change(host, 'oh-hell', 'exact-only')).toBe(false);
+
+	host.socket.emit('lobby:resetGame');
+	await expect.poll(() => rm.getRoom(roomCode)?.status).toBe('waiting');
+	expect(rm.getRoom(roomCode)?.houseRules).toEqual({ scoring: 'tricks-plus-bonus' });
+	expect(await host.request.emitWithAck('lobby:selectGame', 'euchre')).toBe(true);
+	expect(await host.request.emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
+	await expect.poll(guest.houseRules).toEqual({});
 });

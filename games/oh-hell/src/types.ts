@@ -1,4 +1,5 @@
 import type { Card } from '@parlor/cards';
+import type { OhHellScoring } from './meta.js';
 
 export type OhHellAction = { type: 'bid'; tricks: number } | { type: 'play-card'; card: Card };
 export type OhHellPhase = 'bidding' | 'playing' | 'trick-won' | 'round-scoring' | 'game-over';
@@ -9,6 +10,7 @@ export interface TrickPlay {
 }
 
 export interface OhHellView {
+  scoring: OhHellScoring;
   phase: OhHellPhase;
   round: number;
   rounds: number;

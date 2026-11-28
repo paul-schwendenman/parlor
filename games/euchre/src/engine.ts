@@ -38,6 +38,7 @@ export class EuchreEngine {
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly goal = 10,
+    private readonly stickTheDealer = true,
   ) {
     if (players.length !== SEATS) throw new GameRuleError('Euchre requires four players.');
     this.seats = players.map((player, index) => ({
@@ -60,7 +61,9 @@ export class EuchreEngine {
   pass(id: string): void {
     this.assertTurn(id, 'order-up', 'name-trump');
     if (this.phase === 'name-trump' && this.active === this.dealer) {
-      throw new GameRuleError('The dealer must name trump.');
+      if (this.stickTheDealer) throw new GameRuleError('The dealer must name trump.');
+      this.upCard = this.deal();
+      return;
     }
     if (this.active === this.dealer) this.phase = 'name-trump';
     this.active = this.next(this.active);
@@ -157,7 +160,7 @@ export class EuchreEngine {
       const suits = SUITS.filter((suit) => suit !== this.upCard.suit);
       const [suit] = suits.sort((a, b) => evaluate(b) - evaluate(a));
       const value = evaluate(suit);
-      return this.active === this.dealer || value >= 2.7
+      return (this.stickTheDealer && this.active === this.dealer) || value >= 2.7
         ? { type: 'name-trump', suit, alone: value >= 4.55 }
         : { type: 'pass' };
     }
@@ -183,6 +186,7 @@ export class EuchreEngine {
     const acting = this.phase === 'order-up' || this.phase === 'name-trump' ||
       this.phase === 'discard' || this.phase === 'playing';
     return {
+      stickTheDealer: this.stickTheDealer,
       phase: this.phase, round: this.round, trickNumber: this.trickNumber, trump: this.trump, goal: this.goal,
       dealerId: this.seats[this.dealer].id,
       activePlayerId: acting ? this.seats[this.active].id : null,
@@ -201,7 +205,7 @@ export class EuchreEngine {
         ? legalCards(seat.hand, this.trick[0]?.card, this.requireTrump())
         : [],
       canPass: !!seat && seat === this.seats[this.active] &&
-        (this.phase === 'order-up' || (this.phase === 'name-trump' && this.active !== this.dealer)),
+        (this.phase === 'order-up' || (this.phase === 'name-trump' && (!this.stickTheDealer || this.active !== this.dealer))),
     };
   }
 

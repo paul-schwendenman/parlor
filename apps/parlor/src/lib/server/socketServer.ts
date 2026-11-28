@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { LobbyPlayer } from '@parlor/game-types';
+import { houseRuleChoice, type LobbyPlayer } from '@parlor/game-types';
 import {
 	RoomManager,
 	dispatchGameAction,
@@ -48,9 +48,10 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		return totals;
 	}
 
-	function publishBallot(roomCode: string): void {
+	function publishLobbyChoices(roomCode: string): void {
 		const room = roomManager.getRoom(roomCode);
 		if (!room) return;
+		io.to(roomCode).emit('lobby:houseRules', roomCode, room.gameId, room.gameId ? room.houseRules ?? {} : {});
 		const ballot = room.gameId === null && room.status === 'waiting'
 			? ballots.get(room) ?? openBallot(room)
 			: undefined;
@@ -92,7 +93,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 	io.on('connection', (socket: AppSocket) => {
 		// Create dynamic lobby callbacks that delegate to the correct game based on room's gameId
 		const dynamicCallbacks: LobbyCallbacks = {
-			onLobbyRosterChanged: publishBallot,
+			onLobbyRosterChanged: publishLobbyChoices,
 			onGameStart: (roomCode: string, players: LobbyPlayer[], io: GameIo) => {
 				// Throw (rather than silently return) so the lobby rolls the start back.
 				const gameId = roomManager.getGameId(roomCode);
@@ -193,7 +194,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				if (action === 'vote' && ballot) {
 					if (typeof gameId === 'string') ballot.votes.set(playerId, gameId);
 					else ballot.votes.delete(playerId);
-					publishBallot(roomCode);
+					publishLobbyChoices(roomCode);
 					ack(true);
 					return;
 				}
@@ -206,7 +207,10 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				}
 				if (definition) {
 					// Readiness was for the game before; a different game asks everyone again.
-					if (gameId !== (ballot?.currentGameId ?? previousGameId)) roomManager.clearReadiness(roomCode);
+					if (gameId !== (ballot?.currentGameId ?? previousGameId)) {
+						delete room.houseRules;
+						roomManager.clearReadiness(roomCode);
+					}
 					ballots.delete(room);
 				} else if (previousGameId !== null) {
 					// "Change game": the confirmed game stays current (and leads) until
@@ -215,7 +219,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				}
 				io.to(roomCode).emit('lobby:gameSelected', room.gameId);
 				io.to(roomCode).emit('lobby:state', roomManager.getPlayersInRoom(roomCode), roomManager.canStartGame(roomCode));
-				publishBallot(roomCode);
+				publishLobbyChoices(roomCode);
 				ack(true);
 			} catch (err) {
 				ack(false, toPublicError(err, 'Could not update game choice', roomManager.getErrorContext(socket.data.roomCode, socket.data.playerId)).message);
@@ -269,12 +273,47 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				ballots.delete(room);
 				io.to(roomCode).emit('lobby:gameSelected', room.gameId);
 				io.to(roomCode).emit('lobby:state', roomManager.getPlayersInRoom(roomCode), roomManager.canStartGame(roomCode));
-				publishBallot(roomCode);
+				publishLobbyChoices(roomCode);
 				ack(true);
 			} catch (err) {
 				ack(false, toPublicError(err, 'Could not keep the game', roomManager.getErrorContext(socket.data.roomCode, socket.data.playerId)).message);
 			}
 		}
+
+		socket.on('lobby:setHouseRule', (expectedRoom, gameId, ruleId, value, callback) => {
+			const ack = safeAck(callback);
+			const { roomCode, playerId } = socket.data;
+			try {
+				if (!allowSocketRequest(socket)) {
+					ack(false, RATE_LIMIT_MESSAGE);
+					return;
+				}
+				if (!roomCode || roomCode !== expectedRoom || !roomManager.isHost(roomCode, playerId)
+					|| !roomManager.isSeatedPlayer(roomCode, playerId, socket.id)) {
+					ack(false, 'Only the seated host can change house rules');
+					return;
+				}
+				const room = roomManager.getRoom(roomCode);
+				if (!room?.gameId || room.gameId !== gameId || room.status !== 'waiting') {
+					ack(false, 'House rules can only change for the selected game before it starts');
+					return;
+				}
+				const rule = getGameDefinition(room.gameId)?.meta.houseRules?.find((rule) => rule.id === ruleId);
+				if (!rule || !rule.choices.some((choice) => choice.value === value)) {
+					ack(false, 'Invalid house rule choice');
+					return;
+				}
+				if (houseRuleChoice(rule, room.houseRules?.[rule.id]).value !== value) {
+					room.houseRules = { ...room.houseRules, [rule.id]: value };
+					roomManager.clearReadiness(roomCode);
+					io.to(roomCode).emit('lobby:houseRules', roomCode, room.gameId, room.houseRules);
+					io.to(roomCode).emit('lobby:state', roomManager.getPlayersInRoom(roomCode), roomManager.canStartGame(roomCode));
+				}
+				ack(true);
+			} catch (err) {
+				ack(false, toPublicError(err, 'Could not update house rules', roomManager.getErrorContext(roomCode, playerId)).message);
+			}
+		});
 
 		socket.on('lobby:selectGame', (gameId, callback) => updateGameChoice('select', gameId, callback));
 		socket.on('lobby:keepGame', (roundId, callback) => keepGame(roundId, callback));

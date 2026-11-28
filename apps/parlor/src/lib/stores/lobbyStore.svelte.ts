@@ -1,8 +1,9 @@
-import type { GameBallotSnapshot, LobbyPlayer } from '@parlor/game-types';
+import type { GameBallotSnapshot, HouseRules, LobbyPlayer } from '@parlor/game-types';
 
 class LobbyState {
 	players = $state<LobbyPlayer[]>([]);
 	ballot = $state<GameBallotSnapshot | null>(null);
+	houseRules = $state<{ gameId: string | null; values: HouseRules } | null>(null);
 	canStart = $state(false);
 	hostId = $state('');
 	gameStarting = $state(false);
@@ -28,6 +29,7 @@ class LobbyState {
 	reset() {
 		this.players = [];
 		this.ballot = null;
+		this.houseRules = null;
 		this.canStart = false;
 		this.hostId = '';
 		this.gameStarting = false;

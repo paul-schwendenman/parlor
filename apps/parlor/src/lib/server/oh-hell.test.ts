@@ -25,8 +25,30 @@ it('enforces turn order and the dealer hook without revealing hands or legal bid
   expect(engine.view().players.map((player) => player.roundPoints)).toEqual([0, 10, 10]);
 });
 
-it.each([3, 6])('plays all nine hands and scores the full game with %i bots', (count) => {
-  const engine = new OhHellEngine(players.slice(0, count).map((player) => ({ ...player, bot: true })));
+it('allows the dealer to match the hand size and deducts points on both sides of a missed bid', () => {
+  const engine = new OhHellEngine(players.slice(0, 3), (max) => max - 1, 'exact-with-penalty');
+  engine.act('1', { type: 'bid', tricks: 1 });
+  engine.act('2', { type: 'bid', tricks: 0 });
+  expect(engine.view('0').legalBids).toEqual([0, 1]);
+  engine.act('0', { type: 'bid', tricks: 0 });
+  for (const id of ['1', '2', '0']) {
+    engine.act(id, { type: 'play-card', card: engine.view(id).myHand[0] });
+  }
+  expect(engine.view().trickWinnerId).toBe('0');
+  engine.advanceReveal();
+  expect(engine.view().players.map((player) => [player.roundPoints, player.score]))
+    .toEqual([[-1, -1], [-1, -1], [1, 1]]);
+});
+
+it.each([
+  [3, 'exact-plus-tricks'],
+  [6, 'exact-plus-tricks'],
+  [4, 'exact-with-penalty'],
+  [4, 'exact-only'],
+  [4, 'tricks-plus-bonus'],
+] as const)('plays all nine hands with %i bots and %s scoring', (count, scoring) => {
+  const engine = new OhHellEngine(players.slice(0, count).map((player) => ({ ...player, bot: true })),
+    (max) => max - 1, scoring);
   const sizes: number[] = [];
 
   for (let step = 0; step < 250 && engine.currentPhase !== 'game-over'; step++) {
@@ -38,9 +60,18 @@ it.each([3, 6])('plays all nine hands and scores the full game with %i bots', (c
       if (view.phase === 'round-scoring') {
         sizes.push(view.handSize);
         expect(view.players.reduce((total, player) => total + player.tricks, 0)).toBe(view.handSize);
-        expect(view.players.reduce((total, player) => total + (player.bid ?? 0), 0)).not.toBe(view.handSize);
+        if (scoring !== 'exact-with-penalty') {
+          expect(view.players.reduce((total, player) => total + (player.bid ?? 0), 0)).not.toBe(view.handSize);
+        }
         for (const player of view.players) {
-          expect(player.roundPoints).toBe(player.bid === player.tricks ? 10 + player.tricks : 0);
+          const exact = player.bid === player.tricks;
+          const expected = {
+            'exact-plus-tricks': exact ? 10 + player.tricks : 0,
+            'exact-with-penalty': exact ? 1 + player.tricks : -Math.abs((player.bid ?? 0) - player.tricks),
+            'exact-only': exact ? 10 : 0,
+            'tricks-plus-bonus': player.tricks + (exact ? 10 : 0),
+          };
+          expect(player.roundPoints).toBe(expected[scoring]);
         }
       }
       engine.advanceReveal();

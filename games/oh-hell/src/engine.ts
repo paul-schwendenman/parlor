@@ -1,7 +1,7 @@
 import { aceHighRankValue, cardEquals, createDeck, type Card, type Suit } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { ohHellMeta } from './meta.js';
+import { ohHellMeta, type OhHellScoring } from './meta.js';
 import type { OhHellAction, OhHellPhase, OhHellView, TrickPlay } from './types.js';
 
 const HAND_SIZES = [1, 2, 3, 4, 5, 4, 3, 2, 1];
@@ -34,7 +34,11 @@ export class OhHellEngine {
   private trick: TrickPlay[] = [];
   private trickWinnerId: string | null = null;
 
-  constructor(players: Pick<Seat, 'id' | 'name' | 'bot'>[], private readonly randomInt: RandomInt = secureRandomInt) {
+  constructor(
+    players: Pick<Seat, 'id' | 'name' | 'bot'>[],
+    private readonly randomInt: RandomInt = secureRandomInt,
+    private readonly scoring: OhHellScoring = 'exact-plus-tricks',
+  ) {
     if (players.length < ohHellMeta.minPlayers || players.length > ohHellMeta.maxPlayers) {
       throw new GameRuleError('Oh Hell requires three to six players.');
     }
@@ -89,7 +93,7 @@ export class OhHellEngine {
         return;
       }
       for (const seat of this.seats) {
-        seat.roundPoints = seat.bid === seat.tricks ? 10 + seat.tricks : 0;
+        seat.roundPoints = this.scoreHand(seat.bid ?? 0, seat.tricks);
         seat.score += seat.roundPoints;
       }
       this.phase = 'round-scoring';
@@ -121,7 +125,8 @@ export class OhHellEngine {
     const winner = this.trick.reduce<TrickPlay | undefined>((best, play) =>
       !best || beats(play.card, best.card, this.trumpCard.suit) ? play : best, undefined,
     );
-    const wantsTrick = seat.tricks < (seat.bid ?? 0);
+    const bid = seat.bid ?? 0;
+    const wantsTrick = seat.tricks < bid || (this.scoring === 'tricks-plus-bonus' && seat.tricks > bid);
     let card = cards[0];
     if (winner) {
       const canBeat = (option: Card) => beats(option, winner.card, this.trumpCard.suit);
@@ -140,6 +145,7 @@ export class OhHellEngine {
     const active = this.phase === 'bidding' || this.phase === 'playing' ? this.seats[this.active] : null;
     const highScore = Math.max(...this.seats.map((player) => player.score));
     return {
+      scoring: this.scoring,
       phase: this.phase,
       round: this.round + 1,
       rounds: HAND_SIZES.length,
@@ -179,11 +185,20 @@ export class OhHellEngine {
     return (index + 1) % this.seats.length;
   }
 
+  private scoreHand(bid: number, tricks: number): number {
+    const exact = bid === tricks;
+    if (this.scoring === 'exact-with-penalty') return exact ? 1 + tricks : -Math.abs(bid - tricks);
+
+    const scoresTricks = this.scoring === 'tricks-plus-bonus' || (this.scoring === 'exact-plus-tricks' && exact);
+    return (exact ? 10 : 0) + (scoresTricks ? tricks : 0);
+  }
+
   private legalBids(): number[] {
     const size = HAND_SIZES[this.round];
+    const bids = Array.from({ length: size + 1 }, (_, bid) => bid);
+    if (this.active !== this.dealer || this.scoring === 'exact-with-penalty') return bids;
     const total = this.seats.reduce((sum, seat) => sum + (seat.bid ?? 0), 0);
-    return Array.from({ length: size + 1 }, (_, bid) => bid)
-      .filter((bid) => this.active !== this.dealer || total + bid !== size);
+    return bids.filter((bid) => total + bid !== size);
   }
 
   private legalCards(seat: Seat): Card[] {

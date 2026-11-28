@@ -62,6 +62,19 @@ export type GameWeight = (typeof GAME_WEIGHTS)[number];
 export const GAME_FORMATS = ['individual', 'teams', 'coop'] as const;
 export type GameFormat = (typeof GAME_FORMATS)[number];
 
+export type HouseRules = Readonly<Record<string, string>>;
+
+export interface HouseRule {
+  id: string;
+  label: string;
+  /** The first choice is the default. */
+  choices: readonly [{ value: string; label: string; description: string }, ...{ value: string; label: string; description: string }[]];
+}
+
+export function houseRuleChoice<Rule extends HouseRule>(rule: Rule, value?: string): Rule['choices'][number] {
+  return rule.choices.find((choice) => choice.value === value) ?? rule.choices[0];
+}
+
 export interface GameMeta {
   id: string;
   name: string;
@@ -81,6 +94,7 @@ export interface GameMeta {
   tags: string[];
   displayModes: ('peer' | 'jackbox')[];
   supportsBots?: boolean;
+  houseRules?: readonly HouseRule[];
 }
 
 /**
@@ -206,6 +220,7 @@ export type ServerToClientEvents = {
   'player:reconnected': (playerId: string) => void;
   'lobby:gameStarting': () => void;
   'lobby:returned': (gameId: string | null) => void;
+  'lobby:houseRules': (roomCode: string, gameId: string | null, rules: HouseRules) => void;
   'lobby:ballot': (roomCode: string, ballot: GameBallotSnapshot | null) => void;
   'lobby:gameSelected': (gameId: string | null) => void;
 };
@@ -221,6 +236,7 @@ export type LobbyClientEvents = {
   ) => void;
   'lobby:vote': (roundId: string, gameId: string | null, callback: (success: boolean, error?: string) => void) => void;
   'lobby:confirmGame': (roundId: string, gameId: string, callback: (success: boolean, error?: string) => void) => void;
+  'lobby:setHouseRule': (roomCode: string, gameId: string, ruleId: string, value: string, callback: (success: boolean, error?: string) => void) => void;
   'lobby:selectGame': (gameId: string | null, callback?: (success: boolean, error?: string) => void) => void;
   /** Host backs out of a reopened ballot: the current game, readiness and all, stays. */
   'lobby:keepGame': (roundId: string, callback: (success: boolean, error?: string) => void) => void;
