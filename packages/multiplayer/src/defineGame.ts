@@ -4,7 +4,7 @@
  * `ServerGameDefinition` the core runs, and owns the plumbing every game used to
  * copy: state lookup, the action switch, view broadcasts and the reconnect view.
  */
-import type { GameAction, GameId, GameMeta, GameStateEnvelope, GameView, LobbyPlayer } from '@parlor/game-types';
+import type { GameAction, GameId, GameMeta, GameStateEnvelope, GameView, HouseRules, LobbyPlayer } from '@parlor/game-types';
 import { RoomManager, type GameRoom } from './RoomManager.js';
 import type { GameInstance } from './gameInstance.js';
 import type { ActionValidation } from './actionValidation.js';
@@ -77,7 +77,7 @@ export interface TypedGameDefinition<Id extends GameId, State extends object> {
    */
   validateAction: (action: Record<string, unknown>) => ActionValidation<GameAction<Id>>;
   /** Build a fresh game for the seated players. Throwing rolls the start back to the lobby. */
-  createState: (roomCode: string, players: LobbyPlayer[]) => State;
+  createState: (roomCode: string, players: LobbyPlayer[], houseRules?: HouseRules) => State;
   /**
    * Runs once the start state has been broadcast, for work that needs the
    * instance (for example scheduling a bot's first turn). It does not trigger
@@ -230,7 +230,7 @@ export function defineGame<const Id extends GameId, State extends object>(
         const room = roomManager.getRoom(roomCode);
         const instance = roomManager.getGameInstance(roomCode);
         if (!room || !instance) throw new Error(`No game instance for room ${roomCode}`);
-        const entry = { instance, state: definition.createState(roomCode, players) };
+        const entry = { instance, state: definition.createState(roomCode, players, room.houseRules) };
         states.set(room, entry);
         roomManager.setGameData(roomCode, entry.state);
         broadcast(startIo, roomManager, roomCode, entry);

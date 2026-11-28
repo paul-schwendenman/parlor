@@ -9,9 +9,9 @@
   import { gameState } from '$lib/stores/gameStore.svelte.js';
   import { playerState } from '$lib/stores/playerStore.svelte.js';
   import { connectionState } from '$lib/stores/connectionStore.svelte.js';
-  import { getSocket, ballotAction, readyAction, roomExistsAction, startGameAction } from '$lib/stores/socketClient.js';
+  import { getSocket, ballotAction, readyAction, roomExistsAction, setHouseRuleAction, startGameAction } from '$lib/stores/socketClient.js';
   import { catalog as games, findGame, minutesRange, playerCount, playersNeeded, type CatalogGame } from '$lib/games/catalog.js';
-  import { MAX_BOTS, ROOM_CODE_LENGTH, type LobbyPlayer } from '@parlor/game-types';
+  import { MAX_BOTS, ROOM_CODE_LENGTH, houseRuleChoice, type HouseRule, type LobbyPlayer } from '@parlor/game-types';
   import { seatTone, initial } from '@parlor/ui';
   import LeaveRoomButton from '$lib/components/LeaveRoomButton.svelte';
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
@@ -31,6 +31,8 @@
   let botError = $state('');
   let ballotError = $state('');
   let ballotPending = $state(false);
+  let houseRulePending = $state(false);
+  let houseRuleError = $state('');
   let gameHeading = $state<HTMLHeadingElement>();
   let ballotHeading = $state<HTMLHeadingElement>();
 
@@ -106,6 +108,7 @@
   let spectator = $derived(playerState.roomCode === roomCode && !playerState.id);
   let me = $derived(lobbyState.players.find(p => p.id === playerState.id));
   let selectedGame = $derived(findGame(lobbyState.selectedGameId));
+  let houseRules = $derived(lobbyState.houseRules?.gameId === selectedGame?.id ? lobbyState.houseRules?.values : undefined);
   let showSharedScreen = $derived(displayHost || (isHost && selectedGame?.displayModes.includes('jackbox')));
   let gameSupportsAI = $derived(selectedGame?.supportsBots ?? false);
   let botCount = $derived(lobbyState.players.filter(p => p.isBot).length);
@@ -398,6 +401,22 @@
 
   function toggleReady() {
     if (me) readyAction(!me.isReady);
+  }
+
+  async function changeHouseRule(rule: HouseRule, input: HTMLSelectElement) {
+    if (!selectedGame) return;
+    const gameId = selectedGame.id;
+    const value = input.value;
+    input.value = houseRuleChoice(rule, houseRules?.[rule.id]).value;
+    houseRulePending = true;
+    houseRuleError = '';
+    try {
+      await setHouseRuleAction(roomCode, gameId, rule.id, value);
+    } catch (error) {
+      if (selectedGame?.id === gameId) houseRuleError = (error as Error).message;
+    } finally {
+      houseRulePending = false;
+    }
   }
 
   function startGame() {
@@ -979,6 +998,30 @@
 
     <!-- Actions -->
     <section class="actions" aria-label="Lobby actions">
+      {#if selectedGame?.houseRules?.length}
+        <fieldset class="house-rules">
+          <legend>House rules</legend>
+          {#each selectedGame.houseRules as rule (rule.id)}
+            {@const choice = houseRuleChoice(rule, houseRules?.[rule.id])}
+            {#if isHost}
+              <label class="house-rule">
+                <span>{rule.label}</span>
+                <select value={choice.value} aria-describedby="rule-{rule.id}-description"
+                  disabled={houseRulePending || ballotPending || lobbyState.gameStarting || connectionState.status !== 'connected'}
+                  onchange={(event) => void changeHouseRule(rule, event.currentTarget)}>
+                  {#each rule.choices as option (option.value)}
+                    <option value={option.value}>{option.label}</option>
+                  {/each}
+                </select>
+              </label>
+            {:else}
+              <p class="house-rule"><span>{rule.label}</span><strong>{choice.label}</strong></p>
+            {/if}
+            <p class="house-rule-description" id="rule-{rule.id}-description" aria-live="polite">{choice.description}</p>
+          {/each}
+          {#if houseRuleError}<p class="action-error" role="alert">{houseRuleError}</p>{/if}
+        </fieldset>
+      {/if}
       {#if lobbyState.gameStarting}
         <p class="starting" role="status">Game starting…</p>
       {/if}
@@ -999,7 +1042,8 @@
         {#if inviteFirst && !showSharedScreen}
           {@render inviteBar()}
         {:else if !inviteFirst}
-          <button type="button" class="btn btn-primary" onclick={startGame} disabled={!canStart}>Start Game</button>
+          <button type="button" class="btn btn-primary" onclick={startGame}
+            disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
         {/if}
       {:else if selectedGame}
         {#if guestHint}<p class="hint" aria-live="polite">{guestHint}</p>{/if}
@@ -1043,6 +1087,7 @@
     gameId={rulesGameId}
     gameName={rulesGame?.name ?? ''}
     onclose={() => (rulesGameId = null)}
+    houseRules={rulesGameId === selectedGame?.id ? houseRules : undefined}
     voted={!!rulesGameId && ballot?.myVote === rulesGameId}
     onvote={ballot && me && rulesGame && ((isHost ? canPlay(rulesGame) : seatCount <= rulesGame.maxPlayers) || ballot.myVote === rulesGameId)
       ? () => { if (rulesGameId) voteFor(rulesGameId); rulesGameId = null; }
@@ -2027,6 +2072,46 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .house-rules {
+    min-width: 0;
+    margin: 0;
+    padding: 10px 14px 12px;
+    border: 1px solid currentColor;
+    border-radius: 12px;
+  }
+
+  .house-rules legend {
+    padding: 0 6px;
+    font-family: var(--font-heading);
+    font-weight: 800;
+  }
+
+  .house-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    margin: 0;
+    font-weight: 700;
+  }
+
+  .house-rule select {
+    max-width: 100%;
+    min-height: 44px;
+    padding: 4px 8px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    background: var(--color-cream);
+    color: var(--color-espresso);
+    font: inherit;
+  }
+
+  .house-rule-description {
+    margin: 6px 0 0;
+    font-size: 0.875rem;
   }
 
   .btn {

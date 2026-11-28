@@ -22,6 +22,7 @@ export interface RoundResult {
 }
 
 export interface EuchreView {
+  stickTheDealer: boolean;
   phase: EuchrePhase;
   round: number;
   trickNumber: number;

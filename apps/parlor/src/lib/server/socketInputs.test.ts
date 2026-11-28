@@ -105,6 +105,7 @@ const cases = {
 	'lobby:join': { reply: [{ success: false, error: 'Invalid room code or player name' }] },
 	'lobby:spectate': { reply: [false, 'Invalid room code'] },
 	'lobby:ready': { reply: [false, 'Invalid ready value'] },
+	'lobby:setHouseRule': { reply: [false, 'Only the host can change house rules'] },
 	'lobby:selectGame': { reply: [false, 'Invalid game'] },
 	'lobby:vote': { reply: [false, 'This vote has closed. Use the current lobby to vote again.'] },
 	'lobby:confirmGame': { reply: [false, 'This vote has closed. Use the current lobby to vote again.'] },
@@ -154,6 +155,7 @@ it.each(fuzzCases)('$event rejects $value at argument $position and keeps servin
 
 	const wireArgs: unknown[] = [];
 	if (event === 'lobby:vote' || event === 'lobby:confirmGame') wireArgs.push(null, 'quixx');
+	if (event === 'lobby:setHouseRule') wireArgs.push(seat.roomCode, 'liars-dice', 'scoring', 'exact-only');
 	if (event === 'lobby:join') wireArgs.push(seat.roomCode, 'Visitor');
 	if (event === 'player:reconnect') wireArgs.push(seat.roomCode, seat.playerId, seat.reconnectToken);
 	wireArgs[position] = value;

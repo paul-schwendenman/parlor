@@ -19,6 +19,11 @@ test('bids and plays through the first Oh Hell hand with bots', async ({ page })
     await addBot.click();
     await expect(page.getByRole('button', { name: /^Remove Bot / })).toHaveCount(count);
   }
+  const scoring = page.getByRole('combobox', { name: 'Scoring' });
+  await expect(scoring).toHaveValue('exact-plus-tricks');
+  await scoring.selectOption('exact-with-penalty');
+  await expect(scoring).toHaveValue('exact-with-penalty');
+  await expect(page.getByRole('group', { name: 'House rules' })).toContainText('Total bids may match the hand size.');
   await page.getByRole('button', { name: 'Start Game' }).click();
 
   await expect(page.getByText('Hand 1 of 9', { exact: false })).toBeVisible();
@@ -30,5 +35,6 @@ test('bids and plays through the first Oh Hell hand with bots', async ({ page })
   await expect(card).toHaveAttribute('aria-pressed', 'true');
   await card.click();
   await expect(page.getByText('Hand scores', { exact: true })).toBeVisible();
+  await expect(page.getByText(/A missed bid loses 1 point per trick/)).toBeVisible();
   await expect(page.getByText('Hand 2 of 9', { exact: false })).toBeVisible({ timeout: 10_000 });
 });

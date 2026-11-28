@@ -4,7 +4,7 @@ import {
   type GameContext, type TypedGameDefinition, typeOnly, valid, validateByType,
 } from '@parlor/multiplayer';
 import { EuchreEngine } from './engine.js';
-import { euchreMeta } from './meta.js';
+import { euchreMeta, stickTheDealerRule } from './meta.js';
 import type { EuchreAction } from './types.js';
 
 const STEP = 'euchre-step';
@@ -48,9 +48,9 @@ function cardAction(type: 'discard' | 'play-card') {
 
 export const euchreGame: TypedGameDefinition<'euchre', EuchreEngine> = {
   meta: euchreMeta,
-  createState: (_room, players) => new EuchreEngine(players.map(({ id, name }) => ({
+  createState: (_room, players, houseRules) => new EuchreEngine(players.map(({ id, name }) => ({
     id, name, bot: RoomManager.isBotPlayer(id),
-  }))),
+  })), undefined, undefined, houseRules?.[stickTheDealerRule.id] !== 'off'),
   validateAction: (action) => validateByType<EuchreAction>(action, {
     pass: typeOnly('pass'),
     'order-up': (input) => hasExactKeys(input, ['type', 'alone']) && typeof input.alone === 'boolean'

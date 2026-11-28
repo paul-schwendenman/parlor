@@ -1,6 +1,6 @@
 import { secureRandomInt, type RandomInt } from './random.js';
 import { randomUUID } from 'node:crypto';
-import { MAX_BOTS, type GameMeta, type LobbyPlayer } from '@parlor/game-types';
+import { MAX_BOTS, type GameMeta, type HouseRules, type LobbyPlayer } from '@parlor/game-types';
 import { GameInstance } from './gameInstance.js';
 import { foldPlayerName } from './playerNames.js';
 import { GameRuleError } from './errors.js';
@@ -23,6 +23,7 @@ export interface GameRoom {
   spectators: Set<string>;
   gameData: unknown;
   gameId: string | null;
+  houseRules?: HouseRules;
   gameRules: GameRules | null;
   gameParticipants: Set<string>;
   defaultMaxPlayers: number;

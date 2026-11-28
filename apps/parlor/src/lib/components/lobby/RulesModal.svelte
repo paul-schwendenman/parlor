@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { houseRuleChoice, type HouseRules } from '@parlor/game-types';
+  import { stickTheDealerRule } from '@parlor/euchre/meta';
+  import { ohHellScoringRule } from '@parlor/oh-hell/meta';
   import { Modal } from '@parlor/ui';
   import FaceIcon from '@parlor/booty-dice/face-icon';
   import { findGame, playerCount } from '$lib/games/catalog.js';
@@ -13,11 +16,13 @@
     /** The lobby ballot: a toggle that reads "Vote", or "Your vote" when pressed. */
     onvote?: () => void;
     voted?: boolean;
+    houseRules?: HouseRules;
   }
 
-  let { open, gameId, gameName, onclose, onplay, onvote, voted = false }: Props = $props();
+  let { open, gameId, gameName, onclose, onplay, onvote, voted = false, houseRules }: Props = $props();
 
   let game = $derived(findGame(gameId));
+  let ohHellScoring = $derived(houseRuleChoice(ohHellScoringRule, houseRules?.[ohHellScoringRule.id]));
   /** "4 players · bots can fill seats", "2–5 players · no bots". */
   let fitLine = $derived(game ? `${playerCount(game)} · ${game.supportsBots ? 'bots can fill seats' : 'no bots'}` : '');
 </script>
@@ -403,7 +408,10 @@
       <section>
         <h3>Bidding</h3>
         <p>A trick is one card from each player. Whoever plays the best card takes them all.</p>
-        <p>Starting left of the dealer, bid exactly how many tricks you expect to win. The dealer bids last and must leave the total bids different from the number of tricks available.</p>
+        <p>Starting left of the dealer, bid exactly how many tricks you expect to win. The dealer bids last.
+          {#if ohHellScoring.value !== 'exact-with-penalty'}
+            The total bids must differ from the number of tricks available.
+          {/if}</p>
       </section>
       <section>
         <h3>Playing tricks</h3>
@@ -411,7 +419,7 @@
       </section>
       <section>
         <h3>Scoring</h3>
-        <p>Hit your bid exactly to score 10 points plus your tricks. A missed bid scores zero. Hand sizes grow from one to five cards, then shrink back to one. The highest score after nine hands wins, with ties shared.</p>
+        <p>{ohHellScoring.description} Hand sizes grow from one to five cards, then shrink back to one. The highest score after nine hands wins, with ties shared.</p>
       </section>
 
     {:else if gameId === 'euchre'}
@@ -419,7 +427,7 @@
         <h3>Calling trump</h3>
         <p>Partners sit across from each other and each player gets five cards. A trick is one card from each player, and the best card takes them all. Trump is the suit that beats all the others.</p>
         <p>Order up (say yes to) the face-up card to make its suit trump, then the dealer takes the card and discards one.</p>
-        <p>If everyone passes, choose from the other three suits. If the decision gets back to the dealer again, the dealer must name trump.</p>
+        <p>If everyone passes, choose from the other three suits. {houseRuleChoice(stickTheDealerRule, houseRules?.[stickTheDealerRule.id]).description}</p>
       </section>
       <section>
         <h3>The bowers</h3>

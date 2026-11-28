@@ -14,6 +14,9 @@
   import GameRenderer from '$lib/components/games/GameRenderer.svelte';
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
 
+  import { stickTheDealerRule } from '@parlor/euchre/meta';
+  import { ohHellScoringRule } from '@parlor/oh-hell/meta';
+  import type { HouseRules } from '@parlor/game-types';
   import { findGame } from '$lib/games/catalog.js';
 
   let roomCode = $derived(($page.params.roomCode ?? '').toUpperCase());
@@ -46,6 +49,10 @@
   });
 
   let view = $derived(inRoom ? gameState.state : null);
+  let houseRules = $derived.by((): HouseRules | undefined => {
+    if (view?.gameId === 'euchre') return { [stickTheDealerRule.id]: view.view.stickTheDealer ? 'on' : 'off' };
+    if (view?.gameId === 'oh-hell') return { [ohHellScoringRule.id]: view.view.scoring };
+  });
   let game = $derived(findGame(view?.gameId));
   let gameName = $derived(game?.name ?? '');
   let rulesOpen = $state(false);
@@ -117,7 +124,7 @@
   />
 {/if}
 
-<RulesModal open={rulesOpen} gameId={view?.gameId ?? null} {gameName} onclose={() => (rulesOpen = false)} />
+<RulesModal open={rulesOpen} gameId={view?.gameId ?? null} {gameName} {houseRules} onclose={() => (rulesOpen = false)} />
 
 <style>
   /* A slim lid: identity and the room code without taking the board's space. */

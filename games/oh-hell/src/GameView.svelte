@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { houseRuleChoice } from '@parlor/game-types';
+  import { ohHellScoringRule } from './meta.js';
   import { cardEquals, type Card } from '@parlor/cards';
   import type { GameSocket } from '@parlor/multiplayer/client';
   import { Button, CardBoard, CardHand, Felt, GameOver, PlayingCard, SeatChip, SuitIcon, TrickTable, TurnBanner, cardName, SUIT_NAMES } from '@parlor/ui';
@@ -77,9 +79,9 @@
     {#if bidding}
       <TurnBanner mine={myTurn}
         title={myTurn ? 'How many tricks will you take?' : `${active?.name} is bidding`}
-        detail={myTurn && view.dealerId === playerId ? 'Your bid must leave the total different from the hand size.' : undefined} />
+        detail={myTurn && view.dealerId === playerId && view.scoring !== 'exact-with-penalty' ? 'Your bid must leave the total different from the hand size.' : undefined} />
     {:else if scoring}
-      <TurnBanner mine={false} title="Hand scores" detail="An exact bid earns 10 points plus tricks taken." />
+      <TurnBanner mine={false} title="Hand scores" detail={houseRuleChoice(ohHellScoringRule, view.scoring).description} />
     {:else}
       <TurnBanner mine={myTurn}
         title={trickWinner ? `${trickWinner.name} took the trick` : myTurn ? 'Your turn' : `${active?.name} to play`}
@@ -91,7 +93,10 @@
     <ul class="seats" aria-label="Scores and bids">
       {#each view.players as player, seat (player.id)}
         {@const progress = player.bid === null ? 'Waiting to bid' : `${player.tricks}/${player.bid} tricks`}
-        {@const score = scoring ? `${progress} · +${player.roundPoints} · ${player.score} pts` : `${progress} · ${player.score} pts`}
+        {@const points = player.roundPoints}
+        {@const score = scoring && points !== null
+          ? `${progress} · ${points >= 0 ? '+' : ''}${points} · ${player.score} pts`
+          : `${progress} · ${player.score} pts`}
         <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
           active={player.id === view.activePlayerId} stat={player.id === view.dealerId ? `Dealer · ${score}` : score} /></li>
       {/each}

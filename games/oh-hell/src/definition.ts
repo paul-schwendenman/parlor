@@ -1,10 +1,11 @@
+import { houseRuleChoice } from '@parlor/game-types';
 import { parseCard } from '@parlor/cards';
 import {
   defineGame, hasExactKeys, invalid, RoomManager, type GameContext,
   type TypedGameDefinition, valid, validateByType,
 } from '@parlor/multiplayer';
 import { OhHellEngine } from './engine.js';
-import { ohHellMeta } from './meta.js';
+import { ohHellMeta, ohHellScoringRule } from './meta.js';
 import type { OhHellAction } from './types.js';
 
 const STEP = 'oh-hell-step';
@@ -31,9 +32,9 @@ function drive(game: GameContext<OhHellEngine>): void {
 
 export const ohHellGame: TypedGameDefinition<'oh-hell', OhHellEngine> = {
   meta: ohHellMeta,
-  createState: (_room, players) => new OhHellEngine(players.map(({ id, name }) => ({
+  createState: (_room, players, houseRules) => new OhHellEngine(players.map(({ id, name }) => ({
     id, name, bot: RoomManager.isBotPlayer(id),
-  }))),
+  })), undefined, houseRuleChoice(ohHellScoringRule, houseRules?.[ohHellScoringRule.id]).value),
   validateAction: (action) => validateByType<OhHellAction>(action, {
     bid: (input) => hasExactKeys(input, ['type', 'tricks']) &&
       typeof input.tricks === 'number' && Number.isInteger(input.tricks) && input.tricks >= 0

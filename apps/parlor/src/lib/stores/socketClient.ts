@@ -33,6 +33,9 @@ export function getSocket(): GameSocket {
 	const socket = runtime.getSocket();
 	if (socket !== boundSocket) {
 		boundSocket = socket;
+		socket.on('lobby:houseRules', (roomCode, gameId, values) => {
+			if (playerState.roomCode === roomCode) lobbyState.houseRules = { gameId, values };
+		});
 		socket.on('lobby:ballot', (roomCode, ballot) => {
 			if (playerState.roomCode === roomCode) lobbyState.ballot = ballot;
 		});
@@ -164,6 +167,17 @@ export function lookupRoomAction(roomCode: string): Promise<{ exists: boolean; g
 	return new Promise((resolve) => {
 		socket.timeout(5000).emit('lobby:roomExists', roomCode.trim().toUpperCase(), (timeout, exists, error, gameId, preview) => {
 			resolve(timeout || error ? null : { exists, gameId, preview });
+		});
+	});
+}
+
+export async function setHouseRuleAction(roomCode: string, gameId: string, ruleId: string, value: string): Promise<void> {
+	const socket = getSocket();
+	if (!socket.connected) throw new Error('Reconnect to change house rules.');
+	await new Promise<void>((resolve, reject) => {
+		socket.timeout(5000).emit('lobby:setHouseRule', roomCode, gameId, ruleId, value, (timeout, ok, message) => {
+			if (timeout || !ok) reject(new Error(message ?? 'Could not update house rules. Try again.'));
+			else resolve();
 		});
 	});
 }
