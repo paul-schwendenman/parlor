@@ -632,3 +632,29 @@ describe('RoomManager host grace (plan 8.7)', () => {
     expect(rm.getRoom(host.roomCode)?.hostId).toBe(guest.playerId);
   });
 });
+
+describe('host-only rooms', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps the room open without players and restores a disconnected host during grace', () => {
+    vi.useFakeTimers();
+    const rooms = new RoomManager(60_000);
+    const { roomCode, playerId, reconnectToken } = rooms.createRoom('laptop', 'Host', 8, undefined, true);
+    rooms.handleDisconnect('laptop');
+    vi.advanceTimersByTime(15_000);
+    const guest = rooms.joinRoom(roomCode, 'phone', 'Host');
+    expect(guest.success).toBe(true);
+    expect(rooms.getRoom(roomCode)?.hostId).toBe(playerId);
+    expect(rooms.canManageRoom(roomCode, playerId, 'phone')).toBe(false);
+
+    expect(rooms.handleReconnect(roomCode, playerId, reconnectToken, 'new-laptop')).toBeTruthy();
+    expect(rooms.canManageRoom(roomCode, playerId, 'new-laptop')).toBe(true);
+    expect(rooms.isSeatedPlayer(roomCode, playerId, 'new-laptop')).toBe(false);
+
+    rooms.leaveRoom('phone');
+    expect(rooms.getPlayersInRoom(roomCode)).toEqual([]);
+    rooms.handleDisconnect('new-laptop');
+    vi.advanceTimersByTime(60_000);
+    expect(rooms.getRoom(roomCode)).toBeUndefined();
+  });
+});

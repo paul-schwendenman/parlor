@@ -73,7 +73,7 @@
     <span class="wordmark"><ParlorMark /> PARLOR</span>
     <h1>{game?.name ?? 'Shared screen'}</h1>
     <div class="display-actions">
-      <span class="code" aria-label={`Room code ${roomCode}`}>{roomCode}</span>
+      <span class="room-code-pill" aria-label={`Room code ${roomCode}`}>{roomCode}</span>
       {#if fullscreenAvailable}
         <button type="button" onclick={() => toggleFullscreen().catch(() => {})}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
       {/if}
@@ -110,8 +110,7 @@
   .wordmark, h1 { color: var(--color-cream); font: 900 clamp(1.5rem, 2.6vw, 2.8rem)/1 var(--font-heading); }
   h1 { margin: 0; }
   .display-actions { margin-left: auto; }
-  .code, button { padding: .4rem .75rem; border: 2px solid var(--color-espresso); font: 900 1rem var(--font-heading); }
-  .code { background: var(--color-mustard); border-radius: 8px; letter-spacing: .12em; }
+  button { padding: .4rem .75rem; border: 2px solid var(--color-espresso); font: 900 1rem var(--font-heading); }
   button { border-radius: 999px; background: var(--color-cream); color: var(--color-espresso); cursor: pointer; min-height: 44px; }
   .waiting { display: grid; justify-items: center; align-content: center; width: 100%; min-height: min(55vh, 510px); gap: 16px; text-align: center; }
   .waiting h2 { font: 900 clamp(2rem, 4vw, 4rem)/1 var(--font-heading); }
