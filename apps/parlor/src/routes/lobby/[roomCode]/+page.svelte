@@ -15,6 +15,7 @@
   import { seatTone, initial } from '@parlor/ui';
   import LeaveRoomButton from '$lib/components/LeaveRoomButton.svelte';
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
+  import RulesContent from '$lib/components/lobby/RulesContent.svelte';
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
   import FindGameSheet from '$lib/components/lobby/FindGameSheet.svelte';
@@ -36,6 +37,14 @@
   let houseRulePending = $state(false);
   let houseRuleError = $state('');
   let gameHeading = $state<HTMLHeadingElement>();
+  /** Room notices sit just under the lid here, so they never cover Leave room or the code. */
+  let lidHeight = $state(0);
+  $effect(() => {
+    if (!lidHeight) return;
+    const root = document.documentElement;
+    root.style.setProperty('--room-toast-top', `${lidHeight + 8}px`);
+    return () => root.style.removeProperty('--room-toast-top');
+  });
   let ballotHeading = $state<HTMLHeadingElement>();
 
   onMount(() => {
@@ -193,7 +202,9 @@
   /** How often this room has played each game, for "Played here" notes. */
   let playedCounts = $derived(new Map((ballot?.played ?? []).map(entry => [entry.gameId, entry.count])));
   /** Games the room could play, or grow into with bots: the sheet's starting count. */
-  let findableCount = $derived(availableGames.filter(game => seatCount <= game.maxPlayers).length);
+  // The whole shelf: it doesn't change as people join (the sheet's own
+  // heading says how many seat the room).
+  let findableCount = $derived(availableGames.length);
   let findOpen = $state(false);
   /** A game just suggested from the sheet: brought into view once it lands on the table. */
   let revealGameId = $state<string | null>(null);
@@ -693,7 +704,7 @@
 {:else}
   <!-- One line for everyone: the code is a pill, and tapping it opens the
        invite sheet (QR, share or copy), so guests can invite from here. -->
-  <header class="lid" class:wide={!!selectedGame || !!ballot}>
+  <header class="lid" class:wide={!!selectedGame || !!ballot} bind:clientHeight={lidHeight}>
     <div class="lid-inner">
       <div class="lid-bar">
         <a href={resolve('/')} class="wordmark"><ParlorMark /><span class="wordmark-text">PARLOR</span></a>
@@ -954,9 +965,13 @@
               {@render inviteBar()}
             {:else if !inviteFirst}
               {#if playLine}<p class="hint" aria-live="polite">{playLine}</p>{/if}
-              <button type="button" class="btn btn-primary" disabled={!playEnabled}
-                aria-disabled={ballotPending || undefined}
-                onclick={() => playTarget && playGame(playTarget.id)}>{playTarget && !playKeeps ? `Play ${playTarget.name}` : 'Play'}</button>
+              <!-- When the target is the current game, Keep on its panel is the
+                   one way to say so; a disabled PLAY here would be a second. -->
+              {#if !playKeeps}
+                <button type="button" class="btn btn-primary" disabled={!playEnabled}
+                  aria-disabled={ballotPending || undefined}
+                  onclick={() => playTarget && playGame(playTarget.id)}>{playTarget ? `Play ${playTarget.name}` : 'Play'}</button>
+              {/if}
             {/if}
           </div>
         {/if}
@@ -1130,6 +1145,15 @@
         <p class="action-error" role="alert">{connectionState.actionError}</p>
       {/if}
     </section>
+
+    {#if selectedGame}
+      <!-- Wide screens: while the table gets ready, the rules are right there
+           (phones open them from "How to play"). -->
+      <section class="table-rules" aria-labelledby="table-rules-title">
+        <h2 id="table-rules-title" class="section-title">How to play {selectedGame.name}</h2>
+        <RulesContent gameId={selectedGame.id} {houseRules} />
+      </section>
+    {/if}
   </div>
 
   <QrModal open={qrOpen} url={inviteUrl} {roomCode}
@@ -1285,6 +1309,10 @@
 
   .own-vote {
     margin-top: 4px;
+  }
+
+  .table-rules {
+    display: none;
   }
 
   /* Contents */
@@ -2032,12 +2060,11 @@
 
   /* Long names (up to 20 characters) end in an ellipsis rather than clip or
      wrap mid-word; the full name is in the title and the accessible text. */
+  /* A long name wraps rather than losing its end ("Grandma Ru…"). */
   .name-text {
     min-width: 0;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .roles {
@@ -2533,8 +2560,8 @@
       max-width: 920px;
       display: grid;
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-areas: 'panel players' 'actions players';
-      grid-template-rows: auto 1fr;
+      grid-template-areas: 'panel players' 'actions players' 'rules players';
+      grid-template-rows: auto auto 1fr;
       align-items: start;
       column-gap: 32px;
       row-gap: 20px;
@@ -2561,6 +2588,19 @@
 
     .content.confirmed .players {
       grid-area: players;
+    }
+
+    .content.confirmed .table-rules {
+      grid-area: rules;
+      display: block;
+      padding: 20px 22px 22px;
+      border: 2px solid var(--color-espresso);
+      border-radius: 18px;
+      background: var(--color-paper);
+    }
+
+    .table-rules .section-title {
+      margin-bottom: 12px;
     }
 
     .content.confirmed .actions {
