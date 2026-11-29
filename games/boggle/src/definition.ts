@@ -8,20 +8,32 @@ import type { BoggleAction } from './types.js';
 
 const STEP = 'boggle-step';
 
+function commit(game: GameContext<BoggleEngine>, kind: string, actorId?: string, details?: unknown) {
+  if (game.state.gameOver) game.roomManager.finishGame(game.roomCode, game.state);
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
+
+export { BoggleEngine };
+
 function drive(game: GameContext<BoggleEngine>) {
   const { state, instance } = game;
   instance.cancel(STEP);
   if (state.gameOver) return;
   instance.schedule(() => {
+    const phase = state.currentPhase;
     state.advance();
-    game.broadcast();
     drive(game);
+    if (phase !== state.currentPhase) {
+      commit(game, 'deadline', undefined, { phase });
+      game.broadcast();
+    }
   }, Math.max(1, state.deadline - Date.now()), STEP);
 }
 
 function act(game: PlayerContext<BoggleEngine>, action: BoggleAction) {
   game.state.act(game.playerId, action);
   drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const round = (value: unknown): value is number => isIntInRange(value, 1, 20);
@@ -44,12 +56,23 @@ const game: TypedGameDefinition<'boggle', BoggleEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => game.state.setConnected(game.playerId, false),
-  onPlayerReconnect: (game) => game.state.setConnected(game.playerId, true),
+  beforeFirstBroadcast: (game) => {
+    drive(game);
+    commit(game, 'initial-deal');
+  },
+  onPlayerDisconnect: (game) => {
+    game.state.setConnected(game.playerId, false);
+    commit(game, 'seat-disconnected', game.playerId);
+  },
+  onPlayerReconnect: (game) => {
+    game.state.setConnected(game.playerId, true);
+    drive(game);
+    commit(game, 'player-connected', game.playerId);
+  },
   onPlayerRemoved: (game) => {
     game.state.remove(game.playerId);
     drive(game);
+    commit(game, 'player-removed', game.playerId);
   },
   onRoomDestroyed: () => undefined,
 };

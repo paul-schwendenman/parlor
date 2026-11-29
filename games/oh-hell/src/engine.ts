@@ -1,4 +1,4 @@
-import { aceHighRankValue, cardEquals, createDeck, type Card, type Suit } from '@parlor/cards';
+import { aceHighRankValue, cardEquals, createDeck, parseCard, type Card, type Suit } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { ohHellMeta, type OhHellScoring } from './meta.js';
@@ -38,6 +38,7 @@ export class OhHellEngine {
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly scoring: OhHellScoring = 'exact-plus-tricks',
+    restoredTrump?: Card,
   ) {
     if (players.length < ohHellMeta.minPlayers || players.length > ohHellMeta.maxPlayers) {
       throw new GameRuleError('Oh Hell requires three to six players.');
@@ -45,7 +46,50 @@ export class OhHellEngine {
     this.seats = players.map((player) => ({
       ...player, connected: true, hand: [], bid: null, tricks: 0, score: 0, roundPoints: null,
     }));
-    this.trumpCard = this.deal();
+    this.trumpCard = restoredTrump ?? this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  snapshot() {
+    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt } = this;
+    return { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt };
+  }
+
+  static restore(data: unknown): OhHellEngine {
+    const state = data as ReturnType<OhHellEngine['snapshot']>;
+    const integer = (value: unknown) => Number.isSafeInteger(value);
+    if (!state || !Array.isArray(state.seats) ||
+      state.seats.length < ohHellMeta.minPlayers || state.seats.length > ohHellMeta.maxPlayers ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== state.seats.length ||
+      !state.seats.every((seat) => seat && typeof seat.id === 'string' && typeof seat.name === 'string' &&
+        typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean' && Array.isArray(seat.hand) &&
+        seat.hand.every((card) => !!parseCard(card)) && (seat.bid === null || integer(seat.bid)) &&
+        integer(seat.tricks) && integer(seat.score) && (seat.roundPoints === null || integer(seat.roundPoints))) ||
+      !integer(state.round) || state.round < 0 || state.round >= HAND_SIZES.length ||
+      ![state.dealer, state.active].every((index) => integer(index) && index >= 0 && index < state.seats.length) ||
+      !['bidding', 'playing', 'trick-won', 'round-scoring', 'game-over'].includes(state.phase) ||
+      !parseCard(state.trumpCard) || !Array.isArray(state.trick) || state.trick.length > state.seats.length ||
+      !state.trick.every((play) => play && state.seats.some(({ id }) => id === play.playerId) && !!parseCard(play.card)) ||
+      (state.trickWinnerId !== null && !state.seats.some(({ id }) => id === state.trickWinnerId)) ||
+      !['exact-plus-tricks', 'tricks-plus-bonus', 'exact-with-penalty'].includes(state.scoring) ||
+      (state.pendingAt !== null && !integer(state.pendingAt))) {
+      throw new Error('Invalid Oh Hell snapshot');
+    }
+
+    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt } = structuredClone(state);
+    const engine = new OhHellEngine(seats, secureRandomInt, scoring, trumpCard);
+    engine.seats.splice(0, engine.seats.length, ...seats);
+    Object.assign(engine, { round, dealer, active, phase, trick, trickWinnerId, pendingAt });
+    return engine;
+  }
+
+  hasConnectedHuman(): boolean {
+    return this.seats.some((seat) => seat.connected && !seat.bot);
+  }
+
+  isBot(id: string): boolean {
+    return this.seats.some((seat) => seat.id === id && seat.bot);
   }
 
   get currentPhase(): OhHellPhase { return this.phase; }

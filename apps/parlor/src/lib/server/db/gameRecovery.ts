@@ -1,6 +1,9 @@
 import { HeartsEngine, heartsDefinition } from '@parlor/hearts/server-definition';
 import { SpadesEngine, spadesDefinition } from '@parlor/spades/server-definition';
 import { EuchreEngine, euchreDefinition } from '@parlor/euchre/server-definition';
+import { OhHellEngine, ohHellDefinition } from '@parlor/oh-hell/server-definition';
+import { BoggleEngine, boggleDefinition } from '@parlor/boggle/server-definition';
+import { WordSplitEngine, wordSplitDefinition } from '@parlor/word-split/server-definition';
 import type { RoomManager, TypedServerGameDefinition } from '@parlor/multiplayer';
 
 interface RecoverableState {
@@ -34,6 +37,9 @@ const games = {
   hearts: recovery(HeartsEngine, heartsDefinition),
   spades: recovery(SpadesEngine, spadesDefinition),
   euchre: recovery(EuchreEngine, euchreDefinition),
+  'oh-hell': recovery(OhHellEngine, ohHellDefinition),
+  boggle: recovery(BoggleEngine, boggleDefinition),
+  'word-split': recovery(WordSplitEngine, wordSplitDefinition),
 };
 
 export function gameRecovery(gameId: unknown) {

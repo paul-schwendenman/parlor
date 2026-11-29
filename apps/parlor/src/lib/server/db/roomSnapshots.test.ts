@@ -32,18 +32,24 @@ async function start(path: string) {
   });
   const address = http.address();
   if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-  const socket: Socket<ServerToClientEvents, GameClientEvents> = io(
-    `http://127.0.0.1:${address.port}`, { reconnection: false },
-  );
-  await new Promise<void>((resolve, reject) => {
-    socket.once('connect', resolve);
-    socket.once('connect_error', reject);
-  });
+  const { port } = address;
+  const sockets: Socket<ServerToClientEvents, GameClientEvents>[] = [];
+  async function connect() {
+    const socket: Socket<ServerToClientEvents, GameClientEvents> = io(
+      `http://127.0.0.1:${port}`, { reconnection: false },
+    );
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('connect_error', reject);
+    });
+    return socket;
+  }
   return {
-    rooms, store, socket,
+    rooms, store, socket: await connect(), connect,
     async close() {
       rooms.drain();
-      socket.close();
+      for (const socket of sockets) socket.close();
       await server.close();
       store.close();
     },
@@ -146,7 +152,7 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
   }
 }, 12000);
 
-it.each(['spades', 'euchre'] as const)('restores %s private views and resumes a pending bot action', async (gameId) => {
+it.each(['spades', 'euchre', 'oh-hell'] as const)('restores %s private views and resumes a pending bot action', async (gameId) => {
   const directory = mkdtempSync(join(tmpdir(), `parlor-${gameId}-`));
   const path = join(directory, 'parlor.sqlite');
   const audit = new Database(path);
@@ -179,7 +185,7 @@ it.each(['spades', 'euchre'] as const)('restores %s private views and resumes a 
     expect(after.view.myHand).toEqual(before.view.myHand);
     expect(after.view.phase).toBe(before.view.phase);
     expect(after.view.activePlayerId).toBe(before.view.activePlayerId);
-    expect(after.view.teams).toEqual(before.view.teams);
+    expect(after.view.players).toEqual(before.view.players);
     const firstBotMove = audit.prepare(`
       SELECT actor_id, state_json, details_json FROM room_snapshot_history
       WHERE event_kind = 'bot-move' ORDER BY revision LIMIT 1
@@ -201,6 +207,50 @@ it.each(['spades', 'euchre'] as const)('restores %s private views and resumes a 
     `);
     const committed = firstBotMove.get() as { actor_id: string; details_json: string };
     expect(duplicate.get(committed.actor_id, committed.details_json)).toEqual({ count: 1 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it.each(['boggle', 'word-split'] as const)('restores the %s deadline and scores the expired round once', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), `parlor-${gameId}-`));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!seat) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    const guest = await app.connect();
+    expect(await guest.timeout(1000).emitWithAck('lobby:join', seat.roomCode, 'Guest')).toMatchObject({ success: true });
+    expect(await guest.timeout(1000).emitWithAck('lobby:ready', true)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('game:action', gameId === 'boggle'
+      ? { type: 'done', round: 1, done: true }
+      : { type: 'finish', round: 1 })).toEqual({ ok: true });
+    await app.close();
+    app = undefined;
+    audit.prepare("UPDATE room_snapshots SET snapshot_json = json_set(snapshot_json, '$.game.deadline', ?)").run(Date.now() - 1);
+
+    app = await start(path);
+    const deadlineCount = () => audit.prepare(
+      "SELECT count(*) AS count FROM room_snapshot_history WHERE event_kind = 'deadline'",
+    ).get();
+    expect(deadlineCount()).toEqual({ count: 0 });
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    await expect.poll(deadlineCount).toEqual({ count: 1 });
+    expect(audit.prepare(`SELECT json_extract(state_json, '$.game.phase') AS phase
+      FROM room_snapshot_history WHERE event_kind = 'deadline'`).get()).toEqual({ phase: 'reveal' });
+    await app.close();
+    app = undefined;
+    app = await start(path);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    expect(deadlineCount()).toEqual({ count: 1 });
   } finally {
     await app?.close();
     audit.close();

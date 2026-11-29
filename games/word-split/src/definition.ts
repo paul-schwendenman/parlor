@@ -8,14 +8,25 @@ import type { WordSplitAction } from './types.js';
 
 const STEP = 'word-split-step';
 
+function commit(game: GameContext<WordSplitEngine>, kind: string, actorId?: string, details?: unknown) {
+  if (game.state.gameOver) game.roomManager.finishGame(game.roomCode, game.state);
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
+
+export { WordSplitEngine };
+
 function drive(game: GameContext<WordSplitEngine>) {
   const { state, instance } = game;
   instance.cancel(STEP);
   if (state.gameOver) return;
   instance.schedule(() => {
+    const phase = state.currentPhase;
     state.advance();
-    game.broadcast();
     drive(game);
+    if (phase !== state.currentPhase) {
+      commit(game, 'deadline', undefined, { phase });
+      game.broadcast();
+    }
   }, Math.max(1, state.deadline - Date.now()), STEP);
 }
 
@@ -26,6 +37,7 @@ function parseRound(round: unknown): number | null {
 function act(game: PlayerContext<WordSplitEngine>, action: WordSplitAction) {
   game.state.act(game.playerId, action);
   drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'word-split', WordSplitEngine> = {
@@ -47,10 +59,24 @@ const game: TypedGameDefinition<'word-split', WordSplitEngine> = {
   getPlayerView: (engine, id) => engine.view(id),
   getSpectatorView: (engine) => engine.view(),
   isGameOver: (engine) => engine.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => game.state.setConnected(game.playerId, false),
-  onPlayerReconnect: (game) => game.state.setConnected(game.playerId, true),
-  onPlayerRemoved: (game) => { game.state.remove(game.playerId); drive(game); },
+  beforeFirstBroadcast: (game) => {
+    drive(game);
+    commit(game, 'initial-deal');
+  },
+  onPlayerDisconnect: (game) => {
+    game.state.setConnected(game.playerId, false);
+    commit(game, 'seat-disconnected', game.playerId);
+  },
+  onPlayerReconnect: (game) => {
+    game.state.setConnected(game.playerId, true);
+    drive(game);
+    commit(game, 'player-connected', game.playerId);
+  },
+  onPlayerRemoved: (game) => {
+    game.state.remove(game.playerId);
+    drive(game);
+    commit(game, 'player-removed', game.playerId);
+  },
   onRoomDestroyed: () => undefined,
 };
 
