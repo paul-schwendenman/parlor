@@ -673,6 +673,23 @@ describe('shared-screen rooms', () => {
     expect(rooms.getRoom(roomCode)?.hostId).toBe(next.playerId);
   });
 
+  it('starts over once its last player leaves: no game, house rules or bots', () => {
+    const rooms = new RoomManager(60_000);
+    const { roomCode } = rooms.createScreenRoom('screen');
+    const shared = { id: 'oh-hell', minPlayers: 3, maxPlayers: 7, supportsBots: true, displayModes: ['jackbox' as const] };
+    rooms.joinRoom(roomCode, 'phone-a', 'Alex');
+    expect(rooms.selectGame(roomCode, shared)).toBe(true);
+    rooms.getRoom(roomCode)!.houseRules = { scoring: 'exact-only' };
+    rooms.addBot(roomCode, 'Bot Ada');
+    expect(rooms.resetEmptyScreenRoom(roomCode)).toBe(false);
+
+    rooms.leaveRoom('phone-a');
+    expect(rooms.resetEmptyScreenRoom(roomCode)).toBe(true);
+    expect(rooms.getRoom(roomCode)).toMatchObject({ gameId: null, gameRules: null, maxPlayers: 8, hostId: '' });
+    expect(rooms.getRoom(roomCode)?.houseRules).toBeUndefined();
+    expect(rooms.getPlayersInRoom(roomCode)).toEqual([]);
+  });
+
   it('closes when the last player leaves and no screen is watching', () => {
     const rooms = new RoomManager(60_000);
     const { roomCode } = rooms.createScreenRoom('screen');

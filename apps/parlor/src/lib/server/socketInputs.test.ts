@@ -215,7 +215,7 @@ it('opens a room from a shared screen and makes the first phone the host', async
 	expect(await returned).toBe('word-split');
 });
 
-it('opens a shared screen with its game chosen, and goes back to the lobby when the last player leaves', async () => {
+it('opens a shared screen with its game chosen, and starts over when the last player leaves', async () => {
 	const display = await connect();
 	const guest = await connect();
 	const otherGuest = await connect();
@@ -231,7 +231,10 @@ it('opens a shared screen with its game chosen, and goes back to the lobby when 
 
 	await request(otherGuest, 'room:leave');
 	const returned = new Promise(resolve => display.once('lobby:returned', resolve));
+	const cleared = new Promise(resolve => display.on('lobby:gameSelected', (id) => { if (id === null) resolve(id); }));
 	await request(guest, 'room:leave');
 	expect(await returned).toBe('word-split');
-	expect(rooms.getRoom(roomCode)).toMatchObject({ status: 'waiting', hostId: '' });
+	// Nobody is left, so the screen starts over for the next group.
+	expect(await cleared).toBeNull();
+	expect(rooms.getRoom(roomCode)).toMatchObject({ status: 'waiting', hostId: '', gameId: null });
 });

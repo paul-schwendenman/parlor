@@ -72,7 +72,7 @@
   });
 
   let nextStep = $derived.by(() => {
-    if (humans.length === 0) return 'The first one in picks the game.';
+    if (humans.length === 0) return game ? `The first one in hosts ${game.name}.` : 'The first one in picks the game.';
     const who = capitalise(hostName);
     if (!game) return `Suggest a game on your phone. ${who} picks.`;
     if (openSeats > 0) return `${game.name} needs ${openSeats} more ${openSeats === 1 ? 'player' : 'players'}.`;

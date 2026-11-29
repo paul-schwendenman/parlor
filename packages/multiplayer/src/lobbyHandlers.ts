@@ -79,12 +79,14 @@ function emitExpiry(
   }
 
   if (!outcome.roomDestroyed) {
-    // The last player left a shared screen mid-game: the screen goes back to
-    // the lobby and waits for someone new to host.
+    // The last player left a shared screen: the screen goes back to the lobby
+    // (mid-game) and starts over for whoever joins next.
     const room = roomManager.getRoom(outcome.roomCode);
-    if (room?.sharedScreen && room.status !== 'waiting'
-      && ![...room.players.values()].some((player) => !player.isBot)) {
-      returnRoomToLobby(io, roomManager, outcome.roomCode, callbacks);
+    if (room?.sharedScreen && ![...room.players.values()].some((player) => !player.isBot)) {
+      if (room.status !== 'waiting') returnRoomToLobby(io, roomManager, outcome.roomCode, callbacks);
+      if (roomManager.resetEmptyScreenRoom(outcome.roomCode)) {
+        io.to(outcome.roomCode).emit('lobby:gameSelected', null);
+      }
     }
     const players = roomManager.getPlayersInRoom(outcome.roomCode);
     io.to(outcome.roomCode).emit(

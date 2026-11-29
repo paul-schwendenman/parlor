@@ -608,6 +608,21 @@ export class RoomManager {
     return true;
   }
 
+  /**
+   * A shared screen's room with nobody left in it starts over for the next
+   * group: no game chosen, no house rules, no leftover bots. Only between games.
+   */
+  resetEmptyScreenRoom(roomCode: string): boolean {
+    const room = this.getRoom(roomCode);
+    if (!room?.sharedScreen || room.status !== 'waiting' || this.hasHumans(room)) return false;
+    for (const [id, player] of room.players) {
+      if (player.isBot) room.players.delete(id);
+    }
+    delete room.houseRules;
+    this.selectGame(room.code, null);
+    return true;
+  }
+
   getGameId(roomCode: string): string | null {
     const room = this.rooms.get(roomCode.toUpperCase());
     return room?.gameId ?? null;

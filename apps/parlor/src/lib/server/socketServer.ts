@@ -52,6 +52,8 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const room = roomManager.getRoom(roomCode);
 		if (!room) return;
 		io.to(roomCode).emit('lobby:houseRules', roomCode, room.gameId, room.gameId ? room.houseRules ?? {} : {});
+		// An emptied shared-screen room starts a fresh ballot for the next group.
+		if (room.sharedScreen && ![...room.players.values()].some((player) => !player.isBot)) ballots.delete(room);
 		const ballot = room.gameId === null && room.status === 'waiting'
 			? ballots.get(room) ?? openBallot(room)
 			: undefined;
