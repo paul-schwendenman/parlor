@@ -190,6 +190,6 @@ Don't:
 Do:
 - Do outline every content surface in espresso (2–2.5px) and leave the cream ground un-outlined.
 - Do use Deep Clay (#A9532D) for any terracotta surface carrying text under 24px; Kiln Terracotta is for the lid.
-- Do show the room code as six mustard letter tiles, everywhere it appears.
+- Do show the room code as mustard letter tiles, one per letter, everywhere there is room (the phone lid uses a compact mustard pill).
 - (+4 more)
 Full: .impeccable/design-full.md (read a section when you need its detail)

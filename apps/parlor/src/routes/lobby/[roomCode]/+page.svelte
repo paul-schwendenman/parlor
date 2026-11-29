@@ -137,6 +137,11 @@
     lobbyState.players.length > STRIP_MAX ? lobbyState.players.slice(0, STRIP_MAX - 1) : lobbyState.players,
   );
   let stripRest = $derived(lobbyState.players.slice(stripShown.length));
+  /** Up to four people, by first name (bots keep their full "Bot Alice"); '' for a bigger room. */
+  const STRIP_NAMES_MAX = 4;
+  let stripNames = $derived(seatCount > 1 && seatCount <= STRIP_NAMES_MAX
+    ? nameList(lobbyState.players.map(p => ({ name: p.isBot ? p.name : p.name.trim().split(/\s+/)[0] })))
+    : '');
 
   // Ballot. Every game is ranked by votes, playable or not, so the summary
   // never hides a leader; what stands in its way is said alongside it.
@@ -693,7 +698,7 @@
       <div class="lid-bar">
         <a href={resolve('/')} class="wordmark"><ParlorMark /><span class="wordmark-text">PARLOR</span></a>
         <button type="button" class="room-code-pill code-button" aria-label={`Room code ${roomCode}`}
-          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{@render shareIcon(16)}{roomCode}</button>
+          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{@render shareIcon(16)}<span class="code-letters">{#each roomCode.split('') as letter, i (i)}<span class="code-letter">{letter}</span>{/each}</span></button>
         <span class="sr-only" id="code-hint">Opens the invite sheet</span>
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
@@ -825,17 +830,20 @@
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
     {#if selectedGame}
-      <section class="game-panel spine-{selectedGame.shelf}" aria-label="Selected game">
+      <section class="game-panel confirmed-panel spine-{selectedGame.shelf}" aria-label="Selected game">
         <div class="game-panel-text">
           <h2 class="game-panel-name" tabindex="-1" bind:this={gameHeading}>{selectedGame.name}</h2>
           <span class="game-panel-meta">{playerCount(selectedGame)} · <span class="play-time">{minutesRange(selectedGame)} min</span></span>
-          <!-- Wide screens only, where the panel heads a column of its own. -->
+          <!-- What the game is, before anyone readies up: the one-line tagline
+               on a phone, the full description where the panel has a column. -->
+          <p class="game-panel-tagline">{selectedGame.tagline}</p>
           <p class="game-panel-desc">{selectedGame.description}</p>
         </div>
         <div class="game-panel-actions">
-          <button type="button" class="icon-btn icon-on-spine" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
-            aria-label="How to play {selectedGame.name}" title="How to play {selectedGame.name}">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
+          <button type="button" class="pill pill-on-spine pill-help" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
+            aria-label="How to play {selectedGame.name}">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
+            How to play
           </button>
           {#if isHost}
             <button type="button" class="pill pill-on-spine" onclick={changeGame} disabled={ballotPending}>Change game</button>
@@ -884,7 +892,13 @@
               </li>
             {/if}
           </ul>
-          <p class="strip-count">{seatCount} {seatCount === 1 ? 'player' : 'players'}</p>
+          {#if stripNames}
+            <!-- A small table reads as people, not initials: "Margaret, Joe and Ruth".
+                 The avatars already give screen readers each name. -->
+            <p class="strip-count strip-names" aria-hidden="true">{stripNames}</p>
+          {:else}
+            <p class="strip-count">{seatCount} {seatCount === 1 ? 'player' : 'players'}</p>
+          {/if}
           {#if isHost && !seatsFull}
             <button type="button" class="pill pill-row" onclick={addBot} disabled={!!botBlockReason}>Add bot</button>
           {/if}
@@ -1247,8 +1261,15 @@
   }
 
   @media (hover: hover) {
-    .code-button:hover {
+    .code-button:hover,
+    .lid.wide .code-button:hover .code-letter {
       background: var(--color-mustard-tint);
+    }
+
+    @media (min-width: 900px) {
+      .lid.wide .code-button:hover {
+        background: transparent;
+      }
     }
   }
 
@@ -1332,19 +1353,41 @@
   }
 
   .game-panel-meta {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: var(--spine-fg);
   }
 
-  .game-panel-desc {
-    display: none;
+  .game-panel-desc,
+  .game-panel-tagline {
     margin: 8px 0 0;
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 500;
     line-height: 1.45;
     color: var(--spine-fg);
     text-wrap: pretty;
+  }
+
+  .game-panel-desc {
+    display: none;
+  }
+
+  /* Tonight's game: name and what it is on top, its two pills on one row
+     beneath, so the details never squeeze beside "Change game". */
+  .confirmed-panel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .confirmed-panel .game-panel-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pill-help {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .game-panel :focus-visible {
@@ -1535,7 +1578,7 @@
 
   .row-meta {
     flex-shrink: 0;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 700;
     padding: 2px 8px;
     border-radius: 999px;
@@ -1545,7 +1588,7 @@
   }
 
   .row-desc {
-    font-size: 0.8125rem;
+    font-size: 1rem;
     font-weight: 500;
     line-height: 1.4;
     text-wrap: pretty;
@@ -1559,7 +1602,7 @@
 
   .row-tagline {
     display: none;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.4;
     white-space: nowrap;
@@ -1850,6 +1893,13 @@
     font-size: 1rem;
     white-space: nowrap;
     color: var(--color-espresso);
+  }
+
+  .strip-names {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
+    text-wrap: balance;
   }
 
   .table-strip .seat-reason {
@@ -2407,9 +2457,39 @@
       display: none;
     }
 
-    /* The lid lines up with the wider page; the code keeps its phone size. */
+    /* The lid lines up with the wider page. With room to spare, the code
+       becomes its signature letter tiles, big enough to read out on a call. */
     .lid.wide .lid-inner {
       max-width: 920px;
+    }
+
+    .lid.wide .code-button {
+      padding: 0;
+      gap: 10px;
+      border: none;
+      background: transparent;
+      color: var(--color-cream);
+      letter-spacing: 0;
+    }
+
+    .lid.wide .code-letters {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .lid.wide .code-letter {
+      width: 44px;
+      height: 50px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--color-espresso);
+      border-radius: 10px;
+      background: var(--color-mustard);
+      color: var(--color-espresso);
+      font-size: 1.75rem;
+      font-variant-numeric: tabular-nums;
+      transition: background 0.15s ease-out;
     }
 
     /* Wide enough to cover a voted row's heavier edge as it scrolls under. */
@@ -2473,6 +2553,10 @@
     .content.confirmed .game-panel-desc {
       display: block;
       max-width: 44ch;
+    }
+
+    .content.confirmed .game-panel-tagline {
+      display: none;
     }
 
     .content.confirmed .players {

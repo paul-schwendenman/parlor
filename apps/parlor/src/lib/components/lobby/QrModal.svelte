@@ -34,7 +34,7 @@
       </svg>
     {/if}
     <p class="sr-only">Room code {roomCode}</p>
-    <div class="code-tiles" aria-hidden="true">
+    <div class="code-tiles" aria-hidden="true" style:--tiles={roomCode.length}>
       {#each roomCode.split('') as char, i (i)}
         <span class="tile">{char}</span>
       {/each}
@@ -92,7 +92,8 @@
   .code-tiles {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    /* One column per letter, so a four-letter code fills the row. */
+    grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr));
     gap: 6px;
   }
 

@@ -258,8 +258,18 @@
       </section>
       <section>
         <h3>The cards</h3>
-        <p><strong>0 Spy</strong> (2): does nothing when played. <strong>1 Guard</strong> (6): name a card other than Guard; if the player you pick holds it, they are out. <strong>2 Priest</strong> (2): look at someone's card. <strong>3 Baron</strong> (2): compare cards in secret; the lower card is out. <strong>4 Handmaid</strong> (2): nobody can pick you until your next turn.</p>
-        <p><strong>5 Prince</strong> (2): pick anyone, even yourself, to discard their card and draw a new one. <strong>6 Chancellor</strong> (2): draw two, keep one of your three, and put the others under the deck. <strong>7 King</strong> (1): swap cards with someone. <strong>8 Countess</strong> (1): you must play her if your other card is the King or a Prince. <strong>9 Princess</strong> (1): if she is played or discarded, you are out.</p>
+        <ul class="rule-list">
+          <li><strong>0 Spy</strong> (2): does nothing when played.</li>
+          <li><strong>1 Guard</strong> (6): name a card other than Guard; if the player you pick holds it, they are out.</li>
+          <li><strong>2 Priest</strong> (2): look at someone's card.</li>
+          <li><strong>3 Baron</strong> (2): compare cards in secret; the lower card is out.</li>
+          <li><strong>4 Handmaid</strong> (2): nobody can pick you until your next turn.</li>
+          <li><strong>5 Prince</strong> (2): pick anyone, even yourself, to discard their card and draw a new one.</li>
+          <li><strong>6 Chancellor</strong> (2): draw two, keep one of your three, and put the others under the deck.</li>
+          <li><strong>7 King</strong> (1): swap cards with someone.</li>
+          <li><strong>8 Countess</strong> (1): you must play her if your other card is the King or a Prince.</li>
+          <li><strong>9 Princess</strong> (1): if she is played or discarded, you are out.</li>
+        </ul>
       </section>
       <section>
         <h3>Winning a round</h3>
@@ -273,8 +283,15 @@
       </section>
       <section>
         <h3>Scoring</h3>
-        <p><strong>Tempura</strong>: 5 for each pair. <strong>Sashimi</strong>: 10 for each set of three. <strong>Dumplings</strong>: 1, 3, 6, 10 or 15 for one to five or more. <strong>Nigiri</strong>: egg 1, salmon 2, squid 3. <strong>Wasabi</strong> triples the next nigiri you put on your plate.</p>
-        <p><strong>Maki rolls</strong>: the most roll icons scores 6 and the next most scores 3. Ties split the points. <strong>Puddings</strong> stay on your plate until the end. The most puddings scores 6 and the fewest loses 6 (no loss with two players).</p>
+        <ul class="rule-list">
+          <li><strong>Tempura</strong>: 5 for each pair.</li>
+          <li><strong>Sashimi</strong>: 10 for each set of three.</li>
+          <li><strong>Dumplings</strong>: 1, 3, 6, 10 or 15 for one to five or more.</li>
+          <li><strong>Nigiri</strong>: egg 1, salmon 2, squid 3.</li>
+          <li><strong>Wasabi</strong> triples the next nigiri you put on your plate.</li>
+          <li><strong>Maki rolls</strong>: the most roll icons scores 6 and the next most scores 3. Ties split the points.</li>
+          <li><strong>Puddings</strong> stay on your plate until the end. The most puddings scores 6 and the fewest loses 6 (no loss with two players).</li>
+        </ul>
       </section>
       <section>
         <h3>Chopsticks</h3>
@@ -628,7 +645,7 @@
   p {
     margin: 0 0 0.5rem;
     color: var(--color-espresso);
-    font-size: 0.9rem;
+    font-size: 1rem;
     line-height: 1.5;
   }
 
@@ -646,12 +663,22 @@
     margin: 0 0 0.5rem;
     padding-left: 1.25rem;
     color: var(--color-espresso);
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
 
   li {
     margin-bottom: 0.3rem;
-    line-height: 1.4;
+    line-height: 1.45;
+  }
+
+  /* Cards and scoring, one per line: easy to find "Baron" mid-game. */
+  .rule-list {
+    list-style: none;
+    padding-left: 0;
+  }
+
+  .rule-list li {
+    margin-bottom: 0.45rem;
   }
 
   strong {
