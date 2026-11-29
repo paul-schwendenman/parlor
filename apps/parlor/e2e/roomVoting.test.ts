@@ -146,11 +146,11 @@ test('rules open from the confirmed game, and a room that outgrows it cannot kee
 		await guest.getByLabel('Your name').fill('Guest');
 		await guest.getByRole('button', { name: 'Join', exact: true }).click();
 		await expect(guest.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
-		// A second player: PLAY is back, and the invite lives on the lid again.
+		// A second player: PLAY is back, and the invite lives in the lid's code pill.
 		await expect(playBar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 		await expect(playBar.getByRole('button', { name: 'Copy invite link', exact: true })).toHaveCount(0);
 		await expect(guest.locator('.play-bar')).toHaveCount(0);
-		await guest.getByRole('button', { name: 'Invite', exact: true }).click();
+		await guest.getByRole('button', { name: `Room code ${roomCode}`, exact: true }).click();
 		const invite = guest.getByRole('dialog', { name: 'Invite players' });
 		await expect(invite.getByRole('img')).toBeVisible();
 		await expect(invite.getByRole('button', { name: 'Copy invite link' })).toBeVisible();

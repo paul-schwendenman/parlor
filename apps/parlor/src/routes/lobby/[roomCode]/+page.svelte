@@ -122,7 +122,6 @@
     : games);
   let seatCount = $derived(lobbyState.players.length);
   let hostName = $derived(lobbyState.players.find(p => p.id === lobbyState.hostId)?.name ?? 'the host');
-  let codeChars = $derived(roomCode.split(''));
   /**
    * "Tap" on a touch screen, "Click" with a mouse. Phones are the common case,
    * so that's the default until the browser says otherwise.
@@ -625,13 +624,15 @@
     {/if}
   </div>
 {:else}
-  <header class="lid" class:wide={!!selectedGame || !!ballot} class:compact={showSharedScreen}>
+  <!-- One line for everyone: the code is a pill, and tapping it opens the
+       invite sheet (QR, share or copy), so guests can invite from here. -->
+  <header class="lid" class:wide={!!selectedGame || !!ballot}>
     <div class="lid-inner">
       <div class="lid-bar">
         <a href={resolve('/')} class="wordmark"><ParlorMark />PARLOR</a>
-        {#if showSharedScreen}
-          <span class="room-code-pill" aria-label={`Room code ${roomCode}`}>{roomCode}</span>
-        {/if}
+        <button type="button" class="room-code-pill code-button" aria-label={`Room code ${roomCode}`}
+          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{roomCode}</button>
+        <span class="sr-only" id="code-hint">Opens the invite sheet</span>
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
 
@@ -646,36 +647,6 @@
         </div>
       {/if}
 
-      {#if !showSharedScreen}
-        <div class="code" class:invite-first={inviteFirst}>
-          <p class="sr-only">Room code {roomCode}</p>
-          <p class="code-line" aria-hidden="true">{roomCode}</p>
-          <div class="code-tiles" aria-hidden="true">
-            {#each codeChars as char, i (i)}
-              <span class="tile">{char}</span>
-            {/each}
-          </div>
-          {#if !inviteFirst}
-            <button type="button" class="copy compact-invite" onclick={openInvite}>
-              {@render shareIcon(16)}
-              Invite
-            </button>
-            <div class="share-row">
-              <button type="button" class="copy" onclick={() => shareInvite('lid')}>
-                {@render shareIcon(16)}
-                {inviteLabel}
-              </button>
-              <button type="button" class="copy" onclick={() => (qrOpen = true)}>
-                {@render qrIcon(16)}
-                Show QR code
-              </button>
-            </div>
-          {/if}
-          {#if copyStatus === 'failed' && copyFrom === 'lid'}
-            <p class="copy-failed">Couldn't copy here. Read the code out instead.</p>
-          {/if}
-        </div>
-      {/if}
       <span class="sr-only" aria-live="polite">
         {copyStatus === 'copied' ? 'Invite link copied' : copyStatus === 'failed' ? "Couldn't copy the link. Read the code out instead." : ''}
       </span>
@@ -698,12 +669,21 @@
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
   {/snippet}
 
+  <!-- A seated host whose game has a table view: one more outlined button
+       beside the invite, never in place of it. -->
+  {#snippet sharedScreenLink()}
+    <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
+      {@render screenIcon(18)}
+      Open shared screen
+    </a>
+  {/snippet}
+
   <!-- While the host is alone, inviting is the next step: the bottom bar's
        shouted button shares the invite (it is the screen's one shout, since
        PLAY / START can't do anything yet), with the QR sheet beside it. -->
   {#snippet inviteBar()}
-    <div class="invite-actions" class:shared-invite={showSharedScreen}>
-      {#if showSharedScreen}
+    <div class="invite-actions" class:shared-invite={displayHost}>
+      {#if displayHost}
         <button type="button" class="pill invite-qr" onclick={() => shareInvite('bar')}>
           {@render shareIcon(18)}
           {inviteLabel}
@@ -717,10 +697,7 @@
         QR code
       </button>
       {#if showSharedScreen && !displayHost}
-        <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
-          {@render screenIcon(18)}
-          Open shared screen
-        </a>
+        {@render sharedScreenLink()}
       {/if}
     </div>
     {#if copyStatus === 'failed' && copyFrom === 'bar'}
@@ -934,7 +911,7 @@
           <!-- The one shouted action while voting: play the leader. Any other
                game the room fits can be played from its "?" rules sheet. -->
           <div class="play-bar">
-            {#if inviteFirst && !showSharedScreen}
+            {#if inviteFirst && !displayHost}
               {@render inviteBar()}
             {:else if !inviteFirst}
               {#if playLine}<p class="hint" aria-live="polite">{playLine}</p>{/if}
@@ -1079,7 +1056,7 @@
         {:else}
           <p class="hint" aria-live="polite">{startHint}</p>
         {/if}
-        {#if inviteFirst && !showSharedScreen}
+        {#if inviteFirst && !displayHost}
           {@render inviteBar()}
         {:else if !inviteFirst}
           <button type="button" class="btn btn-primary" onclick={startGame}
@@ -1102,8 +1079,11 @@
         {/if}
       {/if}
 
-      {#if showSharedScreen}
+      {#if displayHost}
         {@render inviteBar()}
+      {:else if showSharedScreen && !inviteFirst}
+        <!-- The lid already has the invite; this adds the table screen. -->
+        <div class="invite-actions">{@render sharedScreenLink()}</div>
       {/if}
 
       {#if ballotError}
@@ -1160,19 +1140,11 @@
   .lid-inner {
     max-width: 480px;
     margin: 0 auto;
-    padding: 16px 20px 22px;
+    padding: 12px 16px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 18px;
-  }
-
-  .lid.compact .lid-inner {
-    padding: 12px 16px;
-  }
-
-  .lid.compact .lid-bar {
-    gap: 8px;
   }
 
   /* Cream on the lid, so the label never sits on terracotta (Deep Clay Rule). */
@@ -1219,17 +1191,17 @@
     }
   }
 
-  @media (max-width: 380px) {
-    .lid.compact .wordmark {
-      font-size: 1.125rem;
-    }
-  }
-
   .lid-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
+  }
+
+  @media (max-width: 380px) {
+    .lid-bar .wordmark {
+      font-size: 1.125rem;
+    }
   }
 
   .wordmark {
@@ -1258,121 +1230,31 @@
     outline-color: var(--color-cream);
   }
 
-  .code {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
+  /* The code pill (app.css) as a button: same face, a press and a hover. */
+  .code-button {
+    min-height: 44px;
+    cursor: pointer;
+    transition: background 0.15s ease-out, transform 0.1s ease-out;
   }
 
-  .code-line,
-  .code .copy.compact-invite {
-    display: none;
-  }
-
-  .code.invite-first .code-line {
-    display: block;
-  }
-
-  .code.invite-first .code-tiles {
-    display: none;
-  }
-
-  .code-line {
-    margin: 0;
-    font-family: var(--font-heading);
-    font-size: 1.25rem;
-    font-weight: 900;
-    letter-spacing: 0.15em;
-  }
-
-  @media (max-width: 600px) {
-    .code {
-      flex-direction: row;
-      justify-content: space-between;
-      min-height: 44px;
+  @media (hover: hover) {
+    .code-button:hover {
+      background: var(--color-mustard-tint);
     }
+  }
 
-    .code .code-line,
-    .code .copy.compact-invite {
-      display: inline-flex;
-    }
+  .code-button:active {
+    transform: scale(0.97);
+  }
 
-    .code .code-tiles,
-    .code .share-row {
-      display: none;
+  @media (prefers-reduced-motion: reduce) {
+    .code-button {
+      transition: none;
     }
   }
 
   .own-vote {
     margin-top: 4px;
-  }
-
-  .code-tiles {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .tile {
-    height: 58px;
-    border-radius: 10px;
-    border: 2px solid var(--color-espresso);
-    background: var(--color-mustard);
-    color: var(--color-espresso);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-heading);
-    font-weight: 900;
-    font-size: 1.875rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .share-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-
-  .copy {
-    height: 44px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 2px solid var(--color-espresso);
-    background: var(--color-cream);
-    color: var(--color-espresso);
-    font-family: var(--font-body);
-    font-weight: 700;
-    font-size: 0.9375rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.2s ease, transform 0.1s ease;
-  }
-
-  @media (hover: hover) {
-    .copy:hover {
-      background: var(--color-paper);
-    }
-  }
-
-  .copy:active {
-    transform: scale(0.98);
-  }
-
-  .copy-failed {
-    margin: 0;
-    padding: 4px 12px;
-    border-radius: 999px;
-    background: var(--color-cream);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: var(--color-espresso);
   }
 
   /* Contents */
@@ -2392,10 +2274,18 @@
 
   /* Side by side when both fit, the shout taking the room; otherwise each
      fills its own row. */
+  /* The shout takes its own row; QR (and the shared screen) share the next
+     one when they fit, and stack on a phone. */
   .invite-actions .invite-main {
-    flex: 999 1 auto;
+    flex: 1 1 100%;
     padding: 0 16px;
     white-space: nowrap;
+  }
+
+  @media (max-width: 519px) {
+    .invite-actions:not(.shared-invite) .invite-qr {
+      flex-basis: 100%;
+    }
   }
 
   .invite-actions .invite-qr {
@@ -2545,10 +2435,6 @@
     /* The lid lines up with the wider page; the code keeps its phone size. */
     .lid.wide .lid-inner {
       max-width: 920px;
-    }
-
-    .lid.wide .code-tiles {
-      max-width: 440px;
     }
 
     /* Wide enough to cover a voted row's heavier edge as it scrolls under. */
