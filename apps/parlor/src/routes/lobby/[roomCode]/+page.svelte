@@ -18,7 +18,7 @@
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
   import FindGameSheet from '$lib/components/lobby/FindGameSheet.svelte';
-  import { pickTableGames } from '$lib/games/table.js';
+  import { tableFromDeal } from '$lib/games/table.js';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -180,15 +180,11 @@
    * shelf is one tap away in "Find another game". See DISCOVERY-PLAN Phase 5.
    */
   let suggestedIds = $derived(new Set(availableGames.filter(game => (ballot?.totals[game.id] ?? 0) > 0).map(game => game.id)));
-  let tableRows = $derived(ballot ? pickTableGames(availableGames, {
-    seatCount,
-    hasBots,
+  // Dealt by the server once per round, so it holds still as people join.
+  let shelfGames = $derived(ballot ? tableFromDeal(availableGames, ballot.table, {
     currentGameId: ballot.currentGameId,
-    played: ballot.played ?? [],
     suggested: suggestedIds,
-    roundId: ballot.roundId,
   }) : []);
-  let shelfGames = $derived(tableRows.map(row => row.game));
   /** How often this room has played each game, for "Played here" notes. */
   let playedCounts = $derived(new Map((ballot?.played ?? []).map(entry => [entry.gameId, entry.count])));
   /** Games the room could play, or grow into with bots: the sheet's starting count. */
@@ -298,8 +294,9 @@
     return /^bot\b/i.test(name.trim());
   }
 
+  /** A player's colour, kept from when they joined (see `LobbyPlayer.tone`). */
   function seatOf(player: LobbyPlayer): string {
-    return player.isBot ? 'ink' : seatTone(lobbyState.players.indexOf(player));
+    return player.isBot ? 'ink' : seatTone(player.tone ?? lobbyState.players.indexOf(player));
   }
 
   // The host's one Play button follows the host's pick. With no pick yet it

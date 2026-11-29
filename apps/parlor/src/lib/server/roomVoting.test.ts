@@ -117,10 +117,11 @@ it('shows every recipient who voted for what, and only their own vote as theirs'
 
 	const votes = { [hostId]: 'hearts', [guestId]: 'hearts', [friendId]: 'quixx' };
 	const totals = { hearts: 2, quixx: 1 };
-	await expect.poll(host.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [] });
-	await expect.poll(guest.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [] });
-	await expect.poll(friend.ballot).toEqual({ roundId: round, totals, votes, myVote: 'quixx', currentGameId: null, played: [] });
-	await expect.poll(watcher.ballot).toEqual({ roundId: round, totals, votes, myVote: null, currentGameId: null, played: [] });
+	const table = watcher.ballot()!.table;
+	await expect.poll(host.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [], table });
+	await expect.poll(guest.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [], table });
+	await expect.poll(friend.ballot).toEqual({ roundId: round, totals, votes, myVote: 'quixx', currentGameId: null, played: [], table });
+	await expect.poll(watcher.ballot).toEqual({ roundId: round, totals, votes, myVote: null, currentGameId: null, played: [], table });
 
 	// Clearing a vote removes the voter, not just the count.
 	expect(await friend.request.emitWithAck('lobby:vote', round, null)).toBe(true);
@@ -312,4 +313,32 @@ it('sends the games this room has played with the ballot, most recent first', as
 	await play('kings-corner');
 	await play('quixx');
 	expect(host.ballot()?.played).toEqual([{ gameId: 'quixx', count: 2 }, { gameId: 'kings-corner', count: 1 }]);
+});
+
+it('deals the table once per round and keeps it as people join and leave', async () => {
+	const host = await participant();
+	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
+	const first = await participant();
+	expect(await first.request.emitWithAck('lobby:join', roomCode, 'Ann')).toMatchObject({ success: true });
+	await expect.poll(() => first.ballot()?.table.length).toBe(8);
+	const dealt = first.ballot()!.table;
+	const round = first.ballot()!.roundId;
+
+	const guests = [first];
+	for (const name of ['Bea', 'Cal', 'Dee', 'Eve']) {
+		const guest = await participant();
+		expect(await guest.request.emitWithAck('lobby:join', roomCode, name)).toMatchObject({ success: true });
+		guests.push(guest);
+	}
+	await expect.poll(() => guests[4].ballot()?.table).toEqual(dealt);
+	expect(host.ballot()?.table).toEqual(dealt);
+	expect(await guests[0].request.emitWithAck('room:leave')).toBe(true);
+	await expect.poll(() => host.ballot()?.roundId).toBe(round);
+	expect(host.ballot()?.table).toEqual(dealt);
+
+	// A new round deals afresh.
+	expect(await host.request.emitWithAck('lobby:confirmGame', round, 'quixx')).toBe(true);
+	expect(await host.request.emitWithAck('lobby:selectGame', null)).toBe(true);
+	await expect.poll(() => host.ballot()?.roundId).not.toBe(round);
+	expect(host.ballot()?.table).toHaveLength(8);
 });

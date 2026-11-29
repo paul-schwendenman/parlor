@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from './catalog.js';
 import { seats } from './discovery.js';
-import { pickTableGames, TABLE_PLAYED_MAX, TABLE_SIZE, type TableOptions } from './table.js';
+import { pickTableGames, tableFromDeal, TABLE_PLAYED_MAX, TABLE_SIZE, type TableOptions } from './table.js';
 
 const base: TableOptions = {
   seatCount: 4,
@@ -75,8 +75,29 @@ describe('pickTableGames', () => {
     for (const { game } of withBots) expect(game.supportsBots).toBe(true);
   });
 
-  it('picks from what the room could grow into when nothing seats it yet', () => {
+  it('deals a host on their own games for two or more', () => {
     const rows = pickTableGames(catalog, { ...base, seatCount: 1 });
     expect(rows).toHaveLength(TABLE_SIZE);
+    for (const { game } of rows) expect(seats(game, 2)).toBe(true);
+  });
+});
+
+describe('tableFromDeal', () => {
+  const dealt = ['hearts', 'quixx', 'boggle'];
+  const names = (options: Partial<Pick<TableOptions, 'currentGameId' | 'suggested'>> = {}) =>
+    tableFromDeal(catalog, dealt, { currentGameId: null, suggested: new Set(), ...options }).map((game) => game.id);
+
+  it('keeps the dealt rows in order, whoever has joined since', () => {
+    expect(names()).toEqual(dealt);
+  });
+
+  it('leaves out the current game and unknown ids', () => {
+    expect(tableFromDeal(catalog, [...dealt, 'no-such-game'], { currentGameId: 'quixx', suggested: new Set() }).map((game) => game.id))
+      .toEqual(['hearts', 'boggle']);
+  });
+
+  it('adds suggestions after the deal, in shelf order, without repeating a dealt row', () => {
+    const extra = catalog.filter((game) => !dealt.includes(game.id)).slice(0, 2).map((game) => game.id);
+    expect(names({ suggested: new Set([...extra].reverse().concat('hearts')) })).toEqual([...dealt, ...extra]);
   });
 });

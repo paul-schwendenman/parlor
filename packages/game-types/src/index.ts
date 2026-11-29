@@ -15,6 +15,12 @@ export interface Player {
 export interface LobbyPlayer extends Player {
   isReady: boolean;
   isBot: boolean;
+  /**
+   * The player's seat colour (an index into the seat tones), given at join
+   * and kept while they stay, so colours don't shift when someone leaves.
+   * The lowest one nobody in the room is using.
+   */
+  tone?: number;
 }
 
 export interface SessionData {
@@ -197,6 +203,12 @@ export interface GameBallotSnapshot {
   currentGameId: string | null;
   /** Games this room has started, most recently played first, with how often. */
   played?: { gameId: string; count: number }[];
+  /**
+   * The round's table: game ids dealt once when the ballot opens (games
+   * played here, then a few picks) and kept as people join and leave, so a
+   * game someone named aloud doesn't vanish. Suggestions are added client-side.
+   */
+  table: string[];
 }
 
 /** Why the host role moved, sent with `lobby:hostChanged`. */

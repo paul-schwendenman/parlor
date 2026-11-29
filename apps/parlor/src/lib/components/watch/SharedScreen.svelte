@@ -90,7 +90,7 @@
   }
 
   function seatOf(player: LobbyPlayer): string {
-    return player.isBot ? 'ink' : seatTone(players.indexOf(player));
+    return player.isBot ? 'ink' : seatTone(player.tone ?? players.indexOf(player));
   }
 
   function votersFor(entry: CatalogGame): LobbyPlayer[] {

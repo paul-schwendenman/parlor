@@ -14,6 +14,10 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 	await dialog.getByRole('button', { name: 'Create Room' }).click();
 	await expect(page.getByRole('heading', { name: 'Pick a game' })).toBeVisible();
 	const roomCode = new URL(page.url()).pathname.split('/').pop();
+	// The table is dealt once for the round, so a game the host names aloud
+	// is still there when the people they're talking to arrive.
+	await expect(tableRows(page)).toHaveCount(8);
+	const dealt = await tableNames(page);
 
 	const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 390, height: 844 } })));
 	try {
@@ -29,6 +33,7 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 		// Everyone sees the same short table, whatever the size of the shelf.
 		await expect(tableRows(page)).toHaveCount(8);
 		const table = await tableNames(page);
+		expect(table).toEqual(dealt);
 		expect(await tableNames(guest)).toEqual(table);
 		await expect(page.getByRole('button', { name: /^Find another game/ })).toContainText(/\d+ games/);
 

@@ -296,7 +296,7 @@ The critique at `apps/parlor/.impeccable/critique/2026-11-27T21-10-15Z__src-rout
 Critique: `apps/parlor/.impeccable/critique/2026-11-29T19-20-46Z__src-routes-lobby-roomcode-page-svelte.md`. Order agreed with the user: one commit per item, each green on CI.
 
 1. **Host decides (P1).** **Done:** the host's ballot entry is their pick, not a vote: PLAY follows it, and only falls back to the most-suggested game when the host hasn't picked. Tallies, the standing line, voter coins and the "Keep X anyway" note count guests' suggestions only. Copy: "Pick a game" / "Suggest a game" / "Choosing a game" (spectators); rows are "Pick X" / "Suggest X"; "Your pick" / "You suggested" chips; guests see "Margaret's pick: X" and a "Margaret's pick" tag on the row. The host's rules sheet drops its vote toggle (Play is there); a guest's reads "Suggest" / "You suggested". The shared screen counts suggestions too. No protocol change.
-2. **Stable table (P1).** Deal the table once per round; mark rows that stop fitting instead of replacing them. Seat colours fixed at join.
+2. **Stable table (P1).** **Done:** the server deals the table (`pickTableGames`) the first time a round's ballot is published and keeps it on the ballot (`GameBallotSnapshot.table`), so it holds still as people join and leave; the lobby adds suggestions after it (`tableFromDeal`). A row the room outgrows stays, crowded, with its "Seats 4" note. A host on their own is dealt games for two or more. Seat colours: `LobbyPlayer.tone` is the lowest colour nobody in the room is using, given at join and kept; the lobby and shared screen use it. Deferral: game boards still colour by seat position, which matches `tone` until someone leaves mid-evening.
 3. **Start anyway (P2).** Keep guest Ready; after a short wait the host can start without everyone.
 4. **Legibility (P2).** Desktop descriptions 15–16px, code tiles in the desktop lid, first names in the phone strip, tagline on the guest's confirmed panel, labelled help, readable rules lists.
 5. **Desktop and minor layout.** Confirmed-state desktop void, panel meta wrap, sticky bar covering rows, 29↔28 count, Keep + disabled PLAY, stale panel after a host hand-off, rules sheet Close.
@@ -322,6 +322,7 @@ Critique: `apps/parlor/.impeccable/critique/2026-11-29T19-20-46Z__src-routes-lob
 | 2026-11-27 | 9 (9.3, 9.6) | Per-row player options with Make host, host-change toasts with a reason on `lobby:hostChanged`, Leave room confirmation; merged with the page items, e2e 27/27 | uncommitted |
 | 2026-11-27 | — | Fourth critique 28/40 (trend 21 → 28 → 29 → 28); findings and the voting decision recorded as an unscheduled backlog; stopping here for now | — |
 | 2026-11-29 | 5.1 | Fifth critique 27/40; host picks and guests suggest (PLAY follows the host's pick, tallies count suggestions only) | committed |
+| 2026-11-29 | 5.2 | Server-dealt table held for the round; stable seat colours (`tone`) in the lobby and shared screen | committed |
 
 ## Notes
 

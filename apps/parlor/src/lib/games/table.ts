@@ -3,10 +3,11 @@
  * whatever the size of the shelf. The rest of the shelf is a private browse
  * sheet. See docs/DISCOVERY-PLAN.md, Phase 5.
  *
- * Rows never move under a finger: the table's base rows (games played here,
- * then a few picks) depend only on the round and the room, not on votes, so
- * voting for a row leaves it where it is. A game suggested from the sheet is
- * added after them.
+ * Rows never move under a finger, and never vanish while someone is talking
+ * about them: the server deals the base rows (games played here, then a few
+ * picks) once per round and keeps them, even as people join or leave. A row
+ * the room outgrows stays and says why. Voting for a row leaves it where it
+ * is; a game suggested from the sheet is added after them.
  */
 import type { GameMeta } from '@parlor/game-types';
 import { seats } from './discovery.js';
@@ -96,15 +97,37 @@ export function pickTableGames<G extends TableGame>(games: readonly G[], options
   }
 
   // Picks seat the room exactly as it is: no surprise "needs a bot" rows on
-  // the shared list. A host on their own seats nothing yet, so fall back to
-  // anything the room could grow into.
+  // the shared list. A host on their own is about to have company, so they
+  // are dealt games for two or more; failing that, anything the room could
+  // grow into.
   const open = games.filter((game) => game.id !== currentGameId && !listed.has(game.id) && fitsRoom(game));
-  const exact = open.filter((game) => seats(game, seatCount));
+  const exact = open.filter((game) => seats(game, Math.max(seatCount, 2)));
   const pool = exact.length ? exact : open;
   for (const game of variedOrder(pool, roundId).slice(0, Math.max(0, TABLE_SIZE - rows.length))) add(game);
 
   for (const game of games) {
     if (suggested.has(game.id) && !listed.has(game.id)) add(game);
+  }
+  return rows;
+}
+
+/**
+ * The table as the lobby shows it: the round's dealt rows (from the ballot),
+ * minus the current game, then any other suggested game in shelf order.
+ */
+export function tableFromDeal<G extends Pick<GameMeta, 'id'>>(
+  games: readonly G[],
+  dealt: readonly string[],
+  options: Pick<TableOptions, 'currentGameId' | 'suggested'>,
+): G[] {
+  const byId = new Map(games.map((game) => [game.id, game]));
+  const rows = dealt
+    .filter((id) => id !== options.currentGameId)
+    .map((id) => byId.get(id))
+    .filter((game): game is G => !!game);
+  const listed = new Set(rows.map((game) => game.id));
+  for (const game of games) {
+    if (options.suggested.has(game.id) && !listed.has(game.id)) rows.push(game);
   }
   return rows;
 }

@@ -153,6 +153,24 @@ describe('RoomManager disconnect + leave', () => {
   });
 });
 
+describe('RoomManager seat colours', () => {
+  it('gives each player a colour at join and keeps it when someone leaves', () => {
+    const rm = new RoomManager();
+    const host = rm.createRoom('sockA', 'Ann');
+    rm.joinRoom(host.roomCode, 'sockB', 'Bob');
+    rm.joinRoom(host.roomCode, 'sockC', 'Cat');
+    const tones = () => Object.fromEntries(rm.getPlayersInRoom(host.roomCode).map((p) => [p.name, p.tone]));
+    expect(tones()).toEqual({ Ann: 0, Bob: 1, Cat: 2 });
+
+    // Bob leaves: Cat keeps hers, and the next arrival takes Bob's free colour.
+    rm.leaveRoom('sockB');
+    expect(tones()).toEqual({ Ann: 0, Cat: 2 });
+    rm.joinRoom(host.roomCode, 'sockD', 'Dan');
+    rm.addBot(host.roomCode, 'Bot Eve');
+    expect(tones()).toEqual({ Ann: 0, Cat: 2, Dan: 1, 'Bot Eve': 3 });
+  });
+});
+
 describe('RoomManager disconnect grace', () => {
   afterEach(() => {
     vi.useRealTimers();

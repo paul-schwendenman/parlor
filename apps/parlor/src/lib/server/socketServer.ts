@@ -13,6 +13,8 @@ import {
 import type { AppServer, AppSocket, GameIo, GameRoom, LobbyCallbacks } from '@parlor/multiplayer';
 import { registerAllGames } from './games/index.js';
 import { getGameDefinition } from './gameRegistry.js';
+import { catalog } from '../games/catalog.js';
+import { pickTableGames } from '../games/table.js';
 
 interface Ballot {
 	roundId: string;
@@ -23,6 +25,8 @@ interface Ballot {
 	 * ballot is open, so keeping this game restores the room exactly.
 	 */
 	currentGameId: string | null;
+	/** The round's dealt table (game ids), set on first publish and then kept. */
+	table: string[] | null;
 }
 
 export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomManager()): void {
@@ -31,7 +35,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 	const ballots = new WeakMap<GameRoom, Ballot>();
 
 	function openBallot(room: GameRoom, currentGameId: string | null = null): Ballot {
-		const ballot = { roundId: randomUUID(), votes: new Map<string, string>(), currentGameId };
+		const ballot: Ballot = { roundId: randomUUID(), votes: new Map<string, string>(), currentGameId, table: null };
 		ballots.set(room, ballot);
 		return ballot;
 	}
@@ -69,6 +73,8 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const counts = Object.fromEntries(totals);
 		const votes = Object.fromEntries(ballot.votes);
 		const played = playedGames(room.playHistory);
+		// Dealt once per round, for the room as it is now, then held still.
+		ballot.table ??= dealTable(room, ballot, played);
 		for (const socketId of io.sockets.adapter.rooms.get(roomCode) ?? []) {
 			const playerId = roomManager.getPlayerIdBySocket(socketId);
 			io.to(socketId).emit('lobby:ballot', roomCode, {
@@ -78,9 +84,23 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				votes,
 				myVote: playerId ? ballot.votes.get(playerId) ?? null : null,
 				currentGameId: ballot.currentGameId,
-				played
+				played,
+				table: ballot.table
 			});
 		}
+	}
+
+	function dealTable(room: GameRoom, ballot: Ballot, played: { gameId: string; count: number }[]): string[] {
+		const players = [...room.players.values()];
+		const pool = room.sharedScreen ? catalog.filter((game) => game.displayModes.includes('jackbox')) : catalog;
+		return pickTableGames(pool, {
+			seatCount: players.length,
+			hasBots: players.some((player) => player.isBot),
+			currentGameId: ballot.currentGameId,
+			played,
+			suggested: new Set(),
+			roundId: ballot.roundId
+		}).map((row) => row.game.id);
 	}
 
 	/** The room's history as the ballot shows it: most recently played first, with counts. */

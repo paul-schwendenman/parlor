@@ -159,7 +159,7 @@ export class RoomManager {
     const playerId = randomUUID();
     const reconnectToken = randomUUID();
     const room = this.openRoom(playerId, maxPlayers, false, onDestroyed);
-    room.players.set(playerId, { id: playerId, name: hostName, connected: true, isReady: false, isBot: false });
+    room.players.set(playerId, { id: playerId, name: hostName, connected: true, isReady: false, isBot: false, tone: 0 });
     room.reconnectTokens.set(playerId, reconnectToken);
     this.playerToRoom.set(playerId, room.code);
     const previousSeat = this.replaceSeat(hostSocketId, playerId);
@@ -260,6 +260,14 @@ export class RoomManager {
     this.emptyRoomTimers.set(room.code, timer);
   }
 
+  /** The lowest seat colour nobody in the room is using (see `LobbyPlayer.tone`). */
+  private freeTone(room: GameRoom): number {
+    const used = new Set([...room.players.values()].map((player) => player.tone));
+    let tone = 0;
+    while (used.has(tone)) tone++;
+    return tone;
+  }
+
   joinRoom(code: string, socketId: string, name: string): JoinRoomResult {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) return { success: false, error: 'Room not found' };
@@ -279,6 +287,7 @@ export class RoomManager {
       connected: true,
       isReady: false,
       isBot: false,
+      tone: this.freeTone(room),
     };
     room.players.set(playerId, player);
     room.reconnectTokens.set(playerId, reconnectToken);
@@ -316,6 +325,7 @@ export class RoomManager {
       connected: true,
       isReady: true,
       isBot: true,
+      tone: this.freeTone(room),
     };
     room.players.set(botId, bot);
     return { success: true, botId };
