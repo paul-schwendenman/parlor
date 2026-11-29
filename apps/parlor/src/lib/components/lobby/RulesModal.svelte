@@ -49,7 +49,7 @@
 <style>
   .fit {
     margin: -6px 0 16px;
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 600;
     color: var(--color-ink-muted);
   }

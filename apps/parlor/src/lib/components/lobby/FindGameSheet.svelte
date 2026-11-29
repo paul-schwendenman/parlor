@@ -20,9 +20,11 @@
     seatCount: number;
     /** One ballot row; `crowded` when the room is too big for the game. */
     row: Snippet<[G, boolean]>;
+    /** The host picks from here; everyone else suggests. */
+    picking?: boolean;
   }
 
-  let { open, onclose, games, seatCount, row }: Props = $props();
+  let { open, onclose, games, seatCount, row, picking = false }: Props = $props();
 
   /** Past this many results, group them under kind headings. */
   const GROUP_FROM = 15;
@@ -129,7 +131,9 @@
       <section class="results" aria-labelledby="find-count">
         <h3 id="find-count" class="count" aria-live="polite" aria-atomic="true">{countLine}</h3>
         {#if results.length}
-          <p class="how">Choose a game to suggest it. It goes on everyone's list. Use ? for the rules.</p>
+          <p class="how">{picking
+            ? 'Choose a game to pick it. It goes on everyone’s list. Use ? for the rules.'
+            : 'Choose a game to suggest it. It goes on everyone’s list. Use ? for the rules.'}</p>
           {#each groups as group (group.kind ?? 'all')}
             {#if group.kind}<h4 class="kind">{kindHeadings[group.kind]}</h4>{/if}
             <ul class="list">
@@ -218,7 +222,7 @@
     margin: 0;
     font-family: var(--font-heading);
     font-weight: 900;
-    font-size: 1.625rem;
+    font-size: 1.5rem;
     line-height: 1.1;
     letter-spacing: -0.01em;
     color: var(--color-cream);

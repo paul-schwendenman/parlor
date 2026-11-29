@@ -58,6 +58,24 @@ typography:
     fontWeight: 900
     lineHeight: 1
     letterSpacing: "0.02em"
+  row-name:
+    fontFamily: "Nunito, system-ui, sans-serif"
+    fontSize: "1.3125rem"
+    fontWeight: 900
+    lineHeight: 1.1
+    letterSpacing: "-0.01em"
+  code-input:
+    fontFamily: "Nunito, system-ui, sans-serif"
+    fontSize: "1.625rem"
+    fontWeight: 900
+    lineHeight: 1
+    letterSpacing: "0.32em"
+    fontFeature: "\"tnum\""
+  button-secondary:
+    fontFamily: "DM Sans, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 700
+    lineHeight: 1.2
   body:
     fontFamily: "DM Sans, system-ui, sans-serif"
     fontSize: "1rem"

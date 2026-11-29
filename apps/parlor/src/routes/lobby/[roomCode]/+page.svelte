@@ -1169,6 +1169,7 @@
       games={availableGames}
       {seatCount}
       row={sheetRow}
+      picking={isHost}
     />
   {/if}
   <RulesModal
@@ -1228,7 +1229,7 @@
      wordmark and pill tighten first, then the wordmark keeps only its mark. */
   @media (max-width: 380px) {
     .lid-bar .wordmark {
-      font-size: 1.125rem;
+      font-size: 1.0625rem;
     }
 
     .lid-bar .code-button {
@@ -1714,7 +1715,7 @@
     justify-content: center;
     font-family: var(--font-heading);
     font-weight: 900;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--color-cream);
     animation: vote-land 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
@@ -1892,7 +1893,7 @@
     margin-left: -8px;
     box-sizing: border-box;
     border: 2px solid var(--color-paper);
-    font-size: 0.9375rem;
+    font-size: 1rem;
   }
 
   /* Ready while the ballot is reopened: a small felt check on the avatar. */
@@ -1993,7 +1994,7 @@
     border: 2px dashed var(--color-espresso);
     box-sizing: border-box;
     color: var(--color-ink-muted);
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-variant-numeric: tabular-nums;
   }
 
@@ -2574,7 +2575,7 @@
     }
 
     .content.confirmed .game-panel-name {
-      font-size: 2rem;
+      font-size: 1.875rem;
     }
 
     .content.confirmed .game-panel-desc {

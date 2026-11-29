@@ -619,21 +619,36 @@
   }
 
   .note {
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     color: var(--color-ink-muted);
     font-style: italic;
   }
 
+  /* Lists keep their markers (the app's reset strips them). */
   ul, ol {
     margin: 0 0 0.5rem;
     padding-left: 1.25rem;
+    list-style: disc;
     color: var(--color-espresso);
     font-size: 1rem;
+  }
+
+  ol {
+    list-style: decimal;
+  }
+
+  li::marker {
+    color: var(--color-ink-muted);
   }
 
   li {
     margin-bottom: 0.3rem;
     line-height: 1.45;
+  }
+
+  /* Quixx's rows carry their own ink dots instead of a marker. */
+  .quixx-inks {
+    list-style: none;
   }
 
   /* Cards and scoring, one per line: easy to find "Baron" mid-game. */
@@ -729,7 +744,7 @@
     padding: 0.4rem 0.5rem;
     background: var(--color-linen);
     border-radius: 10px;
-    font-size: 0.85rem;
+    font-size: 1rem;
     color: var(--color-espresso);
   }
 
@@ -759,7 +774,7 @@
     background: var(--color-mustard-tint);
     border: 1.5px solid var(--color-espresso);
     border-radius: 10px;
-    font-size: 0.85rem;
+    font-size: 1rem;
     color: var(--color-espresso);
   }
 
