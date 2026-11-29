@@ -7,7 +7,7 @@
   let { children } = $props();
 </script>
 
-{#if page.route.id !== '/watch/[roomCode]'}
+{#if !page.route.id?.startsWith('/watch')}
   <ConnectionStatus />
   <RoomToast />
 {/if}

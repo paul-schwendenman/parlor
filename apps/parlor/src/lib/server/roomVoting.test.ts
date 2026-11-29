@@ -246,9 +246,9 @@ it('refuses to keep a current game the room has outgrown, and keeps it once it f
 	expect(rm.getPlayersInRoom(roomCode).find(p => p.name === 'Guest')?.isReady).toBe(true);
 });
 
-it.each([false, true])('applies and preserves house rules with host-only mode %s, then clears them on a switch', async (hostOnly) => {
+it('applies and preserves house rules, then clears them on a switch', async () => {
 	const host = await participant();
-	const { roomCode } = await host.request.emitWithAck('lobby:create', hostOnly ? { name: 'Host', hostOnly } : 'Host');
+	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
 	expect(await host.request.emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
 	const guests = [];
 	for (const name of ['Guest', 'Friend', 'Neighbor']) {

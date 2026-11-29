@@ -42,13 +42,19 @@
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (loading) return;
-    const playerName = hostOnly ? null : name.trim();
+    if (hostOnly) {
+      // The screen opens the room itself and shows the code; phones do the rest.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/watch') plus a query string
+      await goto(`${resolve('/watch')}${gameId ? `?game=${encodeURIComponent(gameId)}` : ''}`);
+      return;
+    }
+    const playerName = name.trim();
     if (playerName === '') { error = 'Add a name so everyone knows who’s hosting.'; return; }
     loading = true;
     error = '';
     try {
-      const roomCode = await createRoomAction(playerName ?? 'Host', gameId, playerName === null);
-      if (playerName !== null) rememberPlayerName(playerName);
+      const roomCode = await createRoomAction(playerName, gameId);
+      rememberPlayerName(playerName);
       await goto(resolve('/lobby/[roomCode]', { roomCode }));
     } catch (err) {
       // The server's own reason when it gives one; otherwise say what to try.
@@ -77,7 +83,7 @@
     <form class="create-form" onsubmit={create} novalidate>
       <h2 id="create-title" class="create-title">{game ? `Play ${game.name}` : 'Create a room'}</h2>
       <p id="create-desc" class="create-desc">{hostOnly
-        ? 'This screen shows the table. Everyone, you included, plays from a phone.'
+        ? 'This screen shows the code and the table. Everyone plays from a phone, and the first to join picks the game.'
         : game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
       {#if !game || game.displayModes.includes('jackbox')}
         <label class="host-option">
@@ -85,7 +91,7 @@
           <span class="host-box" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
           </span>
-          Host on this screen and join from a phone
+          Use this screen as the shared table
         </label>
       {/if}
       {#if !hostOnly}
@@ -108,7 +114,7 @@
       {/if}
       <div class="create-actions">
         <button type="button" class="pill" onclick={cancel}>Cancel</button>
-        <button type="submit" class="btn-accent" disabled={loading}>{loading ? 'Creating…' : 'Create room'}</button>
+        <button type="submit" class="btn-accent" disabled={loading}>{loading ? 'Creating…' : hostOnly ? 'Open shared screen' : 'Create room'}</button>
       </div>
     </form>
   {/if}

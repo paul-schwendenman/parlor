@@ -67,7 +67,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 			const playerId = roomManager.getPlayerIdBySocket(socketId);
 			io.to(socketId).emit('lobby:ballot', roomCode, {
 				roundId: ballot.roundId,
-				sharedScreenOnly: room.displayHost ? true : undefined,
+				sharedScreenOnly: room.sharedScreen || undefined,
 				totals: counts,
 				votes,
 				myVote: playerId ? ballot.votes.get(playerId) ?? null : null,
@@ -144,7 +144,9 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		};
 
 		// Set up lobby handlers with dynamic callbacks
-		setupLobbyHandlers(io, socket, roomManager, dynamicCallbacks);
+		setupLobbyHandlers(io, socket, roomManager, dynamicCallbacks, {
+			findGame: (gameId) => getGameDefinition(gameId)?.meta
+		});
 
 		function updateGameChoice(
 			action: 'select' | 'confirm' | 'vote',
@@ -189,7 +191,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 					ack(false, 'Unknown game');
 					return;
 				}
-				if (definition && room.displayHost && !definition.meta.displayModes.includes('jackbox')) {
+				if (definition && room.sharedScreen && !definition.meta.displayModes.includes('jackbox')) {
 					ack(false, 'Choose a game with a shared screen');
 					return;
 				}

@@ -22,7 +22,6 @@ export interface SessionData {
   playerName: string;
   roomCode: string;
   reconnectToken?: string;
-  hostOnly?: boolean;
 }
 
 /** Result of a successful `lobby:create`. */
@@ -232,9 +231,17 @@ export type LobbyClientEvents = {
   /** Leave the room for good. */
   'room:leave': (callback?: (success: boolean, error?: string) => void) => void;
   'lobby:create': (
-    request: string | { name: string; hostOnly: true },
+    playerName: string,
     callback: (result: CreateRoomResult | null, error?: string) => void,
     gameId?: string,
+  ) => void;
+  /**
+   * Open a room from a shared screen, which watches it with no seat. The first
+   * player to join hosts. `gameId` (or null to vote) must have a table view.
+   */
+  'lobby:createScreen': (
+    gameId: string | null,
+    callback: (roomCode: string | null, error?: string) => void,
   ) => void;
   'lobby:vote': (roundId: string, gameId: string | null, callback: (success: boolean, error?: string) => void) => void;
   'lobby:confirmGame': (roundId: string, gameId: string, callback: (success: boolean, error?: string) => void) => void;

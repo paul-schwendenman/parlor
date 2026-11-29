@@ -28,6 +28,8 @@ export interface LobbyHandlerOptions {
   defaultMaxPlayers?: number;
   /** Standalone servers create rooms with their only game selected. */
   defaultGame?: GameMeta;
+  /** Look up a game a shared screen asks to open its room with. */
+  findGame?: (gameId: string) => GameMeta | undefined;
 }
 
 const UNEXPECTED_ARGUMENTS = 'Unexpected request arguments';
@@ -77,6 +79,13 @@ function emitExpiry(
   }
 
   if (!outcome.roomDestroyed) {
+    // The last player left a shared screen mid-game: the screen goes back to
+    // the lobby and waits for someone new to host.
+    const room = roomManager.getRoom(outcome.roomCode);
+    if (room?.sharedScreen && room.status !== 'waiting'
+      && ![...room.players.values()].some((player) => !player.isBot)) {
+      returnRoomToLobby(io, roomManager, outcome.roomCode, callbacks);
+    }
     const players = roomManager.getPlayersInRoom(outcome.roomCode);
     io.to(outcome.roomCode).emit(
       'lobby:state',
@@ -164,7 +173,7 @@ export function setupLobbyHandlers(
     }, callbacks);
   }
 
-  socket.on('lobby:create', (request, callback) => {
+  socket.on('lobby:createScreen', (gameId, callback) => {
     let acknowledged = false;
     try {
       if (typeof callback !== 'function') return;
@@ -172,8 +181,53 @@ export function setupLobbyHandlers(
         callback(null, RATE_LIMIT_MESSAGE);
         return;
       }
-      const hostOnly = typeof request === 'object' && request !== null && request.hostOnly === true;
-      const validated = validatePlayerName(hostOnly ? request.name : request);
+      if (gameId !== null && typeof gameId !== 'string') {
+        callback(null, 'Invalid game');
+        return;
+      }
+      const game = gameId === null ? options?.defaultGame : options?.findGame?.(gameId);
+      if (gameId !== null && !game) {
+        callback(null, 'Unknown game');
+        return;
+      }
+      if (game && !game.displayModes.includes('jackbox')) {
+        callback(null, 'Choose a game with a shared screen');
+        return;
+      }
+
+      const { roomCode, previousSeat } = roomManager.createScreenRoom(
+        socket.id,
+        options?.defaultMaxPlayers,
+        (code) => callbacks?.onRoomDestroyed?.(code, io),
+        (code) => {
+          io.to(code).emit('room:closed', code);
+          io.in(code).socketsLeave(code);
+        },
+      );
+      if (game) roomManager.selectGame(roomCode, game);
+      syncSeat(previousSeat, roomCode);
+      acknowledged = true;
+      callback(roomCode);
+      notifySeatReleased(previousSeat);
+
+      socket.emit('lobby:gameSelected', roomManager.getGameId(roomCode));
+      socket.emit('lobby:state', [], false);
+      callbacks?.onLobbyRosterChanged?.(roomCode);
+    } catch (err) {
+      const { message } = toPublicError(err, 'Failed to open a shared screen', context());
+      if (!acknowledged && typeof callback === 'function') callback(null, message);
+    }
+  });
+
+  socket.on('lobby:create', (playerName, callback) => {
+    let acknowledged = false;
+    try {
+      if (typeof callback !== 'function') return;
+      if (!allowSocketRequest(socket)) {
+        callback(null, RATE_LIMIT_MESSAGE);
+        return;
+      }
+      const validated = validatePlayerName(playerName);
       if (!validated.name) {
         callback(null, validated.error);
         return;
@@ -184,7 +238,6 @@ export function setupLobbyHandlers(
         validated.name,
         options?.defaultMaxPlayers,
         (code) => callbacks?.onRoomDestroyed?.(code, io),
-        hostOnly,
       );
       if (options?.defaultGame) roomManager.selectGame(roomCode, options.defaultGame);
       syncSeat(previousSeat, roomCode, playerId, validated.name);
@@ -632,7 +685,7 @@ export function setupLobbyHandlers(
       }
       const normalizedCode = roomCode.toUpperCase();
       const room = roomManager.getRoom(normalizedCode);
-      syncSeat(result.previousSeat, normalizedCode, playerId, (room?.displayHost?.id === playerId ? room.displayHost : room?.players.get(playerId))?.name);
+      syncSeat(result.previousSeat, normalizedCode, playerId, room?.players.get(playerId)?.name);
       acknowledged = true;
       ack(true, result.reconnectToken);
       notifySeatReleased(result.previousSeat);
@@ -652,9 +705,7 @@ export function setupLobbyHandlers(
       } else if (room) {
         socket.emit('lobby:hostChanged', room.hostId);
       }
-      if (room?.displayHost?.id !== playerId) {
-        runPlayerCallback(io, roomManager, callbacks, 'onPlayerReconnect', normalizedCode, playerId);
-      }
+      runPlayerCallback(io, roomManager, callbacks, 'onPlayerReconnect', normalizedCode, playerId);
     } catch (err) {
       if (!acknowledged) ack(false);
       logServerError('reconnect_failed', context(), err);

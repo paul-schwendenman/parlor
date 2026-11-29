@@ -111,6 +111,15 @@
     }
   }
 
+  /** A TV or laptop joins as the room's shared screen: no seat, just the table. */
+  async function handleShowOnScreen() {
+    const code = joinCode.trim().toUpperCase();
+    if (!code) { error = 'Enter the room code to show on this screen'; return; }
+    if (visiblePreview && !visiblePreview.exists) { error = 'Room not found. Check the code and try again.'; return; }
+    error = '';
+    await goto(resolve('/watch/[roomCode]', { roomCode: code }));
+  }
+
   function openCreateRoom(gameId?: string) {
     error = '';
     selectedGameForCreate = gameId;
@@ -240,16 +249,21 @@
     {#if prefillCode && !spectateOnly}
       <details class="invite-options">
         <summary>Not what you meant?</summary>
-        {@render watchButton()}
+        {@render otherWays()}
         <a href={resolve('/')}>Start a new room</a>
       </details>
-    {:else if !spectateOnly}
-      {@render watchButton()}
+    {:else}
+      {@render otherWays()}
     {/if}
   </section>
 
-  {#snippet watchButton()}
-    <button type="button" class="btn-watch" onclick={handleWatch} disabled={!interactive || loading}>Watch as spectator</button>
+  {#snippet otherWays()}
+    <div class="other-ways">
+      {#if !spectateOnly}
+        <button type="button" class="btn-watch" onclick={handleWatch} disabled={!interactive || loading}>Watch as spectator</button>
+      {/if}
+      <button type="button" class="btn-watch" onclick={() => handleShowOnScreen().catch(console.error)} disabled={!interactive || loading}>Show on this screen</button>
+    </div>
   {/snippet}
 
   {#if !prefillCode}
@@ -550,6 +564,14 @@
     text-decoration-thickness: 2px;
     text-underline-offset: 0.25em;
     cursor: pointer;
+  }
+
+  /* Quiet alternatives to joining: watch from here, or be the shared table. */
+  .other-ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 8px;
   }
 
   .btn-watch:disabled {

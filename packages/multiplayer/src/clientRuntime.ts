@@ -44,7 +44,7 @@ export interface RuntimeGameState {
 }
 
 export interface RuntimePlayerState {
-  set(data: { id: string; name: string; roomCode: string; hostOnly?: boolean }): void;
+  set(data: { id: string; name: string; roomCode: string }): void;
   reset(): void;
 }
 
@@ -81,7 +81,7 @@ export interface ParlorRuntimeAdapter {
  */
 export interface ParlorRuntime<Id extends GameId = GameId> {
   getSocket(): GameSocket<Id>;
-  createRoomAction(playerName: string, gameId?: string, hostOnly?: boolean): Promise<string>;
+  createRoomAction(playerName: string, gameId?: string): Promise<string>;
   joinRoomAction(
     roomCode: string,
     playerName: string,
@@ -159,7 +159,6 @@ export function createParlorRuntime<Id extends GameId = GameId>(adapter: ParlorR
               id: session.playerId,
               name: session.playerName,
               roomCode: session.roomCode,
-              ...(session.hostOnly && { hostOnly: true }),
             });
           }
         } else {
@@ -293,10 +292,10 @@ export function createParlorRuntime<Id extends GameId = GameId>(adapter: ParlorR
     });
   }
 
-  function createRoomAction(playerName: string, gameId?: string, hostOnly?: boolean): Promise<string> {
+  function createRoomAction(playerName: string, gameId?: string): Promise<string> {
     const s = getSocket();
     return new Promise((resolve, reject) => {
-      s.emit('lobby:create', hostOnly ? { name: playerName, hostOnly: true } : playerName, (result, error) => {
+      s.emit('lobby:create', playerName, (result, error) => {
         if (!result) {
           reject(new Error(error ?? 'Failed to create room'));
           return;
@@ -306,9 +305,9 @@ export function createParlorRuntime<Id extends GameId = GameId>(adapter: ParlorR
         const name = playerName.normalize('NFC').trim();
         gameState.reset();
         lobbyState.reset();
-        playerState.set({ id: playerId, name, roomCode, ...(hostOnly && { hostOnly: true }) });
+        playerState.set({ id: playerId, name, roomCode });
         lobbyState.setHost(playerId);
-        saveSession({ playerId, playerName: name, roomCode, reconnectToken, ...(hostOnly && { hostOnly: true }) });
+        saveSession({ playerId, playerName: name, roomCode, reconnectToken });
 
         // If a game was pre-selected, select it
         if (adapter.enableGameSelection && gameId) {

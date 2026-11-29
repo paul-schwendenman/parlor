@@ -633,28 +633,86 @@ describe('RoomManager host grace (plan 8.7)', () => {
   });
 });
 
-describe('host-only rooms', () => {
+describe('shared-screen rooms', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('keeps the room open without players and restores a disconnected host during grace', () => {
-    vi.useFakeTimers();
+  it('opens with no host and makes the first player to join the host', () => {
     const rooms = new RoomManager(60_000);
-    const { roomCode, playerId, reconnectToken } = rooms.createRoom('laptop', 'Host', 8, undefined, true);
-    rooms.handleDisconnect('laptop');
-    vi.advanceTimersByTime(15_000);
-    const guest = rooms.joinRoom(roomCode, 'phone', 'Host');
-    expect(guest.success).toBe(true);
-    expect(rooms.getRoom(roomCode)?.hostId).toBe(playerId);
-    expect(rooms.canManageRoom(roomCode, playerId, 'phone')).toBe(false);
-
-    expect(rooms.handleReconnect(roomCode, playerId, reconnectToken, 'new-laptop')).toBeTruthy();
-    expect(rooms.canManageRoom(roomCode, playerId, 'new-laptop')).toBe(true);
-    expect(rooms.isSeatedPlayer(roomCode, playerId, 'new-laptop')).toBe(false);
-
-    rooms.leaveRoom('phone');
+    const { roomCode } = rooms.createScreenRoom('screen');
+    expect(rooms.getRoom(roomCode)).toMatchObject({ hostId: '', sharedScreen: true });
     expect(rooms.getPlayersInRoom(roomCode)).toEqual([]);
-    rooms.handleDisconnect('new-laptop');
+    expect(rooms.isSpectator('screen')).toBe(true);
+    expect(rooms.canManageRoom(roomCode, '', 'screen')).toBe(false);
+
+    const first = rooms.joinRoom(roomCode, 'phone-a', 'Alex');
+    expect(first.newHostId).toBe(first.playerId);
+    const second = rooms.joinRoom(roomCode, 'phone-b', 'Sam');
+    expect(second.newHostId).toBeUndefined();
+    expect(rooms.canManageRoom(roomCode, first.playerId!, 'phone-a')).toBe(true);
+
+    expect(rooms.transferHost(roomCode, first.playerId!, second.playerId!)).toEqual({ success: true });
+    expect(rooms.getRoom(roomCode)?.hostId).toBe(second.playerId);
+  });
+
+  it('only selects games with a table view', () => {
+    const rooms = new RoomManager(60_000);
+    const { roomCode } = rooms.createScreenRoom('screen');
+    const peerOnly = { id: 'golf', minPlayers: 2, maxPlayers: 4, displayModes: ['peer' as const] };
+    const shared = { id: 'word-split', minPlayers: 2, maxPlayers: 8, displayModes: ['peer' as const, 'jackbox' as const] };
+    expect(rooms.selectGame(roomCode, peerOnly)).toBe(false);
+    expect(rooms.selectGame(roomCode, shared)).toBe(true);
+  });
+
+  it('waits with its screen after everyone leaves, and the next player hosts', () => {
+    const rooms = new RoomManager(60_000);
+    const { roomCode } = rooms.createScreenRoom('screen');
+    rooms.joinRoom(roomCode, 'phone-a', 'Alex');
+    rooms.leaveRoom('phone-a');
+    expect(rooms.getRoom(roomCode)?.hostId).toBe('');
+    const next = rooms.joinRoom(roomCode, 'phone-b', 'Sam');
+    expect(rooms.getRoom(roomCode)?.hostId).toBe(next.playerId);
+  });
+
+  it('closes when the last player leaves and no screen is watching', () => {
+    const rooms = new RoomManager(60_000);
+    const { roomCode } = rooms.createScreenRoom('screen');
+    rooms.joinRoom(roomCode, 'phone-a', 'Alex');
+    rooms.handleDisconnect('screen');
+    rooms.leaveRoom('phone-a');
+    expect(rooms.getRoom(roomCode)).toBeUndefined();
+  });
+
+  it('survives a screen reload, then closes once the screen stays away', () => {
+    vi.useFakeTimers();
+    const onAbandoned = vi.fn();
+    const rooms = new RoomManager(60_000);
+    const { roomCode } = rooms.createScreenRoom('screen', 8, undefined, onAbandoned);
+    rooms.handleDisconnect('screen');
+    vi.advanceTimersByTime(30_000);
+    expect(rooms.addSpectator(roomCode, 'screen-2').success).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(rooms.getRoom(roomCode)).toBeDefined();
+
+    rooms.handleDisconnect('screen-2');
     vi.advanceTimersByTime(60_000);
     expect(rooms.getRoom(roomCode)).toBeUndefined();
+    expect(onAbandoned).toHaveBeenCalledWith(roomCode);
+  });
+
+  it('closes a watched room nobody joins after the unclaimed wait', () => {
+    vi.useFakeTimers();
+    const onAbandoned = vi.fn();
+    const rooms = new RoomManager(60_000, undefined, undefined, 5 * 60_000);
+    const { roomCode } = rooms.createScreenRoom('screen', 8, undefined, onAbandoned);
+    vi.advanceTimersByTime(4 * 60_000);
+    rooms.joinRoom(roomCode, 'phone-a', 'Alex');
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(rooms.getRoom(roomCode)).toBeDefined();
+
+    rooms.leaveRoom('phone-a');
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(rooms.getRoom(roomCode)).toBeUndefined();
+    expect(onAbandoned).toHaveBeenCalledOnce();
+    expect(rooms.isSpectator('screen')).toBe(false);
   });
 });

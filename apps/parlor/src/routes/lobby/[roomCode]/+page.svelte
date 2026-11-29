@@ -17,7 +17,6 @@
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
-  import { Modal } from '@parlor/ui';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -99,25 +98,24 @@
   }
 
   $effect(() => {
-    if (playerState.roomCode === roomCode && !playerState.hostOnly && (lobbyState.gameStarting || gameState.view)) {
+    if (playerState.roomCode === roomCode && (lobbyState.gameStarting || gameState.view)) {
       goto(resolve('/game/[roomCode]', { roomCode })).catch(console.error);
     }
   });
 
   let isHost = $derived(!!playerState.id && lobbyState.hostId === playerState.id);
-  let displayHost = $derived(playerState.hostOnly && isHost);
   let spectator = $derived(playerState.roomCode === roomCode && !playerState.id);
   let me = $derived(lobbyState.players.find(p => p.id === playerState.id));
   let selectedGame = $derived(findGame(lobbyState.selectedGameId));
   let houseRules = $derived(lobbyState.houseRules?.gameId === selectedGame?.id ? lobbyState.houseRules?.values : undefined);
-  let showSharedScreen = $derived(displayHost || (isHost && selectedGame?.displayModes.includes('jackbox')));
+  let showSharedScreen = $derived(isHost && selectedGame?.displayModes.includes('jackbox'));
   let gameSupportsAI = $derived(selectedGame?.supportsBots ?? false);
   let botCount = $derived(lobbyState.players.filter(p => p.isBot).length);
   let hasBots = $derived(botCount > 0);
   let botsBlockStart = $derived(hasBots && !!selectedGame && !gameSupportsAI);
   let canStart = $derived(lobbyState.canStart && !!lobbyState.selectedGameId && !botsBlockStart);
   let ballot = $derived(lobbyState.ballot);
-  let availableGames = $derived(displayHost || ballot?.sharedScreenOnly
+  let availableGames = $derived(ballot?.sharedScreenOnly
     ? games.filter(game => game.displayModes.includes('jackbox'))
     : games);
   let seatCount = $derived(lobbyState.players.length);
@@ -309,7 +307,7 @@
     ? `Everyone gets ready again for ${playTarget.name}.`
     : '');
   let playLine = $derived([playHint, replaceNote].filter(Boolean).join(' '));
-  let ballotIntro = $derived(displayHost ? 'Players can suggest one from their phones. You pick what to play.' : spectator
+  let ballotIntro = $derived(spectator
     ? `${hostName} picks the game.`
     : `Suggest a game if you like. Select it again to undo. ${isHost ? 'You pick what to play.' : `${hostName} picks the game.`}`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
@@ -419,14 +417,6 @@
     }
   }
 
-  /** The host-only screen's in-progress view: ends the game for the table. */
-  let endConfirmOpen = $state(false);
-
-  function endGame() {
-    endConfirmOpen = false;
-    getSocket().emit('lobby:resetGame');
-  }
-
   function startGame() {
     startGameAction();
   }
@@ -531,7 +521,7 @@
   let canShare = $state(false);
   let inviteLabel = $derived(copyStatus === 'copied' ? 'Link copied' : canShare ? 'Share invite' : 'Copy invite link');
   /** The host is the only one here: the bottom bar invites instead of playing. */
-  let inviteFirst = $derived(isHost && (displayHost ? seatCount === 0 : alone));
+  let inviteFirst = $derived(isHost && alone);
   let qrOpen = $state(false);
   let inviteSheet = $state(false);
 
@@ -636,17 +626,6 @@
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
 
-      <!-- A host-only room exists to drive the shared screen, so opening it
-           heads the page instead of waiting under the game list. -->
-      {#if displayHost}
-        <div class="lid-display">
-          <a class="display-open" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
-            {@render screenIcon(20)}
-            Open shared screen
-          </a>
-        </div>
-      {/if}
-
       <span class="sr-only" aria-live="polite">
         {copyStatus === 'copied' ? 'Invite link copied' : copyStatus === 'failed' ? "Couldn't copy the link. Read the code out instead." : ''}
       </span>
@@ -682,21 +661,14 @@
        shouted button shares the invite (it is the screen's one shout, since
        PLAY / START can't do anything yet), with the QR sheet beside it. -->
   {#snippet inviteBar()}
-    <div class="invite-actions" class:shared-invite={displayHost}>
-      {#if displayHost}
-        <button type="button" class="pill invite-qr" onclick={() => shareInvite('bar')}>
-          {@render shareIcon(18)}
-          {inviteLabel}
-        </button>
-      {:else}
-        <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{@render shareIcon(20)}{inviteLabel}</button>
-      {/if}
+    <div class="invite-actions">
+      <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{@render shareIcon(20)}{inviteLabel}</button>
       <!-- "QR code" fits beside the shout at 390px; the name says what it does. -->
       <button type="button" class="pill invite-qr" aria-label="Show QR code" onclick={() => (qrOpen = true)}>
         {@render qrIcon(18)}
         QR code
       </button>
-      {#if showSharedScreen && !displayHost}
+      {#if showSharedScreen}
         {@render sharedScreenLink()}
       {/if}
     </div>
@@ -751,12 +723,7 @@
     {@const voters = votersFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
     <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted>
-      {#if displayHost && canPlay(game)}
-        <button type="button" class="spine-face" aria-label={`Select ${game.name}`}
-          aria-disabled={ballotPending || undefined} onclick={() => playGame(game.id)}>
-          {@render rowFace(game, voters, voted, crowded)}
-        </button>
-      {:else if me && !spectator && (!crowded || voted)}
+      {#if me && !spectator && (!crowded || voted)}
         <button type="button" class="spine-face" aria-pressed={voted} aria-label="Vote for {game.name}"
           aria-describedby="votes-{game.id}" aria-disabled={ballotPending || undefined} onclick={() => voteFor(game.id)}>
           {@render rowFace(game, voters, voted, crowded)}
@@ -771,27 +738,6 @@
     </li>
   {/snippet}
 
-  {#if displayHost && lobbyState.gameStarting}
-    <div class="content">
-      <section class="actions" aria-label="Host controls">
-        <p class="starting" role="status">{selectedGame?.name ?? 'Game'} is in progress</p>
-        <button type="button" class="pill" onclick={() => (endConfirmOpen = true)}>End game</button>
-        {@render inviteBar()}
-      </section>
-    </div>
-
-    <!-- A shared laptop is easy to tap by mistake, and this ends the game on
-         every phone at the table, so it asks first. -->
-    {#if endConfirmOpen}
-      <Modal open={true} onclose={() => (endConfirmOpen = false)} title={`End ${selectedGame?.name ?? 'the game'} for everyone?`}>
-        <p class="confirm-body">Everyone goes back to the lobby and this game’s progress is lost.</p>
-        <div class="confirm-footer">
-          <button type="button" class="pill" onclick={() => (endConfirmOpen = false)}>Keep playing</button>
-          <button type="button" class="pill pill-danger" onclick={endGame}>End game</button>
-        </div>
-      </Modal>
-    {/if}
-  {:else}
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
     {#if selectedGame}
@@ -863,7 +809,7 @@
       </section>
 
       <section class="picker" aria-labelledby="ballot-title">
-        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>{displayHost ? 'Choose a game' : 'Vote on a game'}</h2>
+        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>Vote on a game</h2>
         <p class="ballot-intro">{ballotIntro}</p>
         {#if alone && !spectator}
           <p class="ballot-summary invite-prompt">Share the code so others can join, or add a bot.</p>
@@ -911,7 +857,7 @@
           <!-- The one shouted action while voting: play the leader. Any other
                game the room fits can be played from its "?" rules sheet. -->
           <div class="play-bar">
-            {#if inviteFirst && !displayHost}
+            {#if inviteFirst}
               {@render inviteBar()}
             {:else if !inviteFirst}
               {#if playLine}<p class="hint" aria-live="polite">{playLine}</p>{/if}
@@ -936,10 +882,6 @@
           <span class="count">{seatCount}</span>
         {/if}
       </h2>
-      <!-- The host screen holds no seat, so an empty table says how to join. -->
-      {#if displayHost && seatCount === 0}
-        <p class="join-hint">No one has joined yet. Players scan the QR code, or enter code <span class="join-code">{roomCode}</span> on their phones.</p>
-      {/if}
       <ul class="player-list">
         {#each lobbyState.players as player (player.id)}
           {@const isHostRow = player.id === lobbyState.hostId}
@@ -973,7 +915,7 @@
                 <span class="status-wait">Not ready yet</span>
               {/if}
             {/if}
-            {#if isHost && !displayHost && !player.isBot && player.connected && player.id !== playerState.id}
+            {#if isHost && !player.isBot && player.connected && player.id !== playerState.id}
               <PlayerActions playerId={player.id} playerName={player.name} />
             {/if}
             {#if isHost && player.isBot}
@@ -1056,7 +998,7 @@
         {:else}
           <p class="hint" aria-live="polite">{startHint}</p>
         {/if}
-        {#if inviteFirst && !displayHost}
+        {#if inviteFirst}
           {@render inviteBar()}
         {:else if !inviteFirst}
           <button type="button" class="btn btn-primary" onclick={startGame}
@@ -1079,9 +1021,7 @@
         {/if}
       {/if}
 
-      {#if displayHost}
-        {@render inviteBar()}
-      {:else if showSharedScreen && !inviteFirst}
+      {#if showSharedScreen && !inviteFirst}
         <!-- The lid already has the invite; this adds the table screen. -->
         <div class="invite-actions">{@render sharedScreenLink()}</div>
       {/if}
@@ -1094,7 +1034,6 @@
       {/if}
     </section>
   </div>
-  {/if}
 
   <QrModal open={qrOpen} url={inviteUrl} {roomCode}
     shareLabel={inviteSheet ? inviteLabel : undefined}
@@ -1146,50 +1085,6 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
-  }
-
-  /* Cream on the lid, so the label never sits on terracotta (Deep Clay Rule). */
-  .display-open {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 52px;
-    padding: 0 24px;
-    border: 2px solid var(--color-espresso);
-    border-radius: 999px;
-    background: var(--color-cream);
-    color: var(--color-espresso);
-    font: 800 1.0625rem var(--font-heading);
-    text-decoration: none;
-    transition: background 0.15s ease-out, transform 0.1s ease-out;
-  }
-
-  @media (hover: hover) {
-    .display-open:hover {
-      background: var(--color-linen);
-    }
-  }
-
-  .display-open:active {
-    transform: scale(0.98);
-  }
-
-  .display-open:focus-visible {
-    outline: 3px solid var(--color-espresso);
-    outline-offset: 3px;
-  }
-
-  @media (min-width: 720px) {
-    .display-open {
-      display: inline-flex;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .display-open {
-      transition: none;
-    }
   }
 
   .lid-bar {
@@ -1919,25 +1814,6 @@
   }
 
   /* One quiet line under the list: room left, and the host's Add bot. */
-  .join-hint {
-    margin: 0 0 10px;
-    padding: 12px 14px;
-    border: 2px dashed var(--color-espresso);
-    border-radius: 14px;
-    background: var(--color-linen);
-    font-size: 0.9375rem;
-    line-height: 1.45;
-    text-wrap: pretty;
-  }
-
-  /* The code as it's read out: wide Nunito, never split across lines. */
-  .join-code {
-    font-family: var(--font-heading);
-    font-weight: 900;
-    letter-spacing: 0.08em;
-    white-space: nowrap;
-  }
-
   .seat-line {
     margin-top: 10px;
     display: flex;
@@ -2310,7 +2186,7 @@
   }
 
   @media (max-width: 519px) {
-    .invite-actions:not(.shared-invite) .invite-qr {
+    .invite-actions .invite-qr {
       flex-basis: 100%;
     }
   }
@@ -2324,10 +2200,6 @@
     justify-content: center;
     gap: 8px;
     white-space: nowrap;
-  }
-
-  .shared-invite .invite-qr {
-    height: 44px;
   }
 
   .shared-screen {
@@ -2374,41 +2246,6 @@
     font-size: 0.875rem;
     font-weight: 600;
     color: var(--color-danger);
-  }
-
-  .confirm-body {
-    margin: 0;
-    max-width: 26rem;
-    line-height: 1.45;
-    text-wrap: pretty;
-  }
-
-  .confirm-footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 20px;
-  }
-
-  /* Deep Clay: cream text at this size never sits on Kiln Terracotta. */
-  .pill-danger {
-    background: var(--color-terracotta-deep);
-    border-color: var(--color-terracotta-deep);
-    color: var(--color-cream);
-  }
-
-  @media (hover: hover) {
-    .pill-danger:hover {
-      background: var(--color-terracotta-press);
-      border-color: var(--color-terracotta-press);
-    }
-  }
-
-  @media (max-width: 519px) {
-    .confirm-footer .pill {
-      flex: 1 1 auto;
-    }
   }
 
   .starting {
