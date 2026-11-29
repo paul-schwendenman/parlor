@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { pickShelfGames, SHELF_CAPPED_LIMIT, SHELF_SHOW_ALL_UP_TO, type ShelfStrategy } from './shelf.js';
+import { catalog } from './catalog.js';
+import {
+  featuredGameIds,
+  featuredShelfOrder,
+  pickShelfGames,
+  SHELF_CAPPED_LIMIT,
+  SHELF_SHOW_ALL_UP_TO,
+  type ShelfStrategy,
+} from './shelf.js';
 
 const games = (n: number) => Array.from({ length: n }, (_, i) => `g${i + 1}`);
 
@@ -50,5 +58,27 @@ describe('pickShelfGames', () => {
     expect(calls).toBe(0);
     pickShelfGames(games(13), { strategy: counting });
     expect(calls).toBe(1);
+  });
+});
+
+describe('featured shelf', () => {
+  const shelf = featuredShelfOrder(catalog, SHELF_CAPPED_LIMIT);
+  const colours = shelf.map((game) => game.shelf);
+
+  it('finds every featured game in the catalogue', () => {
+    expect(shelf.map((game) => game.id)).toEqual(featuredGameIds);
+  });
+
+  it('shows no colour more than twice', () => {
+    for (const colour of new Set(colours)) {
+      expect(colours.filter((c) => c === colour).length, colour).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('never puts a colour beside or above itself in one or two columns', () => {
+    colours.forEach((colour, i) => {
+      expect(colours[i + 1], `${shelf[i].id} / next`).not.toBe(colour);
+      expect(colours[i + 2], `${shelf[i].id} / below`).not.toBe(colour);
+    });
   });
 });
