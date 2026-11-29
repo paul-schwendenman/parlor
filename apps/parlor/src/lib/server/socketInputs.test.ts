@@ -117,6 +117,7 @@ const cases = {
 	'player:reconnect': { reply: [false] },
 	'lobby:addBot': {},
 	'lobby:startGame': { error: unexpectedArguments },
+	'lobby:startAnyway': { error: unexpectedArguments },
 	'lobby:resetGame': { error: unexpectedArguments, playing: true },
 	'lobby:restartGame': { error: unexpectedArguments, playing: true },
 	'room:leave': { error: unexpectedArguments, playing: true },

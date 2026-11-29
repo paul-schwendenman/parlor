@@ -186,8 +186,8 @@ export function readyAction(isReady: boolean): void {
 	runtime.readyAction(isReady);
 }
 
-export function startGameAction(): void {
-	runtime.startGameAction();
+export function startGameAction(anyway = false): void {
+	runtime.startGameAction(anyway);
 }
 
 export function disconnectSocket(): void {

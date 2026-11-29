@@ -277,6 +277,8 @@ export type LobbyClientEvents = {
   'lobby:spectate': (roomCode: string, callback: (success: boolean, error?: string) => void) => void;
   'lobby:ready': (isReady: boolean, callback?: (success: boolean, error?: string) => void) => void;
   'lobby:startGame': (callback?: (success: boolean, error?: string) => void) => void;
+  /** Host only: start without waiting for every guest's Ready (seats, bots and connections still apply). */
+  'lobby:startAnyway': (callback?: (success: boolean, error?: string) => void) => void;
   'lobby:resetGame': () => void;
   'lobby:restartGame': () => void;
   'lobby:addBot': (callback: (success: boolean, error?: string) => void) => void;

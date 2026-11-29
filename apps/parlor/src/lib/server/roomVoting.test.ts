@@ -342,3 +342,18 @@ it('deals the table once per round and keeps it as people join and leave', async
 	await expect.poll(() => host.ballot()?.roundId).not.toBe(round);
 	expect(host.ballot()?.table).toHaveLength(8);
 });
+
+it('lets the host start anyway while a guest has not tapped Ready, and nobody else', async () => {
+	const host = await participant();
+	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
+	const guest = await participant();
+	expect(await guest.request.emitWithAck('lobby:join', roomCode, 'Guest')).toMatchObject({ success: true });
+	await expect.poll(() => guest.ballot()?.roundId).toBeTruthy();
+	expect(await host.request.emitWithAck('lobby:confirmGame', guest.ballot()!.roundId, 'quixx')).toBe(true);
+
+	expect(await host.request.emitWithAck('lobby:startGame')).toEqual(false);
+	expect(await guest.request.emitWithAck('lobby:startAnyway')).toBe(false);
+	expect(rm.getRoom(roomCode)?.status).toBe('waiting');
+	expect(await host.request.emitWithAck('lobby:startAnyway')).toBe(true);
+	await expect.poll(() => rm.getRoom(roomCode)?.status).toBe('playing');
+});

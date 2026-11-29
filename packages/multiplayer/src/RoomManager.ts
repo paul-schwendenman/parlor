@@ -373,18 +373,22 @@ export class RoomManager {
     return true;
   }
 
-  canStartGame(roomCode: string): boolean {
+  /**
+   * Pressing START is the host's ready; every other seat must be connected
+   * and ready. `waitForReady: false` is the host's "Start anyway": readiness
+   * is skipped, but seats, bots and connections still have to be right.
+   */
+  canStartGame(roomCode: string, { waitForReady = true }: { waitForReady?: boolean } = {}): boolean {
     const room = this.getRoom(roomCode);
     if (!room || room.status !== 'waiting') return false;
     const players = [...room.players.values()];
-    // Pressing START is the host's ready; every other seat must be connected and ready.
     return this.meetsGameRequirements(room, players)
-      && players.every((p) => p.connected && (p.isReady || p.id === room.hostId));
+      && players.every((p) => p.connected && (!waitForReady || p.isReady || p.id === room.hostId));
   }
 
-  startGame(roomCode: string, onFailure?: () => void): LobbyPlayer[] | null {
+  startGame(roomCode: string, onFailure?: () => void, options?: { waitForReady?: boolean }): LobbyPlayer[] | null {
     const room = this.getRoom(roomCode);
-    if (!room || !this.canStartGame(roomCode)) return null;
+    if (!room || !this.canStartGame(roomCode, options)) return null;
 
     return this.beginGame(room, [...room.players.values()], onFailure);
   }

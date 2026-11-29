@@ -88,7 +88,8 @@ export interface ParlorRuntime<Id extends GameId = GameId> {
   ): Promise<{ success: boolean; error?: string }>;
   selectGameAction(gameId: string | null): void;
   readyAction(isReady: boolean): void;
-  startGameAction(): void;
+  /** START; `anyway` skips waiting for guests' Ready (host only). */
+  startGameAction(anyway?: boolean): void;
   /**
    * Send a `game:action` and wait for the server's verdict. Never rejects:
    * resolves `{ ok: false, code: 'TIMEOUT' }` if no ack arrives in time.
@@ -355,8 +356,8 @@ export function createParlorRuntime<Id extends GameId = GameId>(adapter: ParlorR
     ackAction('Ready', (s, ack) => s.emit('lobby:ready', isReady, ack));
   }
 
-  function startGameAction(): void {
-    ackAction('Start game', (s, ack) => s.emit('lobby:startGame', ack));
+  function startGameAction(anyway = false): void {
+    ackAction('Start game', (s, ack) => s.emit(anyway ? 'lobby:startAnyway' : 'lobby:startGame', ack));
   }
 
   function sendAction(action: GameAction<Id>): Promise<ActionResult> {

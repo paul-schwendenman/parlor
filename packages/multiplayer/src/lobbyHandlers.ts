@@ -528,8 +528,9 @@ export function setupLobbyHandlers(
     }
   });
 
-  socket.on('lobby:startGame', (callback) => {
-    const ack = safeAck(callback);
+  // START, and the host's "Start anyway" for a table waiting on someone's Ready.
+  const startGame = (callback: unknown, waitForReady: boolean) => {
+    const ack = safeAck(callback as ((success: boolean, error?: string) => void) | undefined);
     try {
       if (!allowSocketRequest(socket)) {
         ack(false, RATE_LIMIT_MESSAGE);
@@ -549,7 +550,7 @@ export function setupLobbyHandlers(
         return;
       }
 
-      const players = roomManager.startGame(roomCode, () => returnRoomToLobby(io, roomManager, roomCode, callbacks));
+      const players = roomManager.startGame(roomCode, () => returnRoomToLobby(io, roomManager, roomCode, callbacks), { waitForReady });
       if (!players) {
         ack(false, 'Cannot start the game yet');
         return;
@@ -572,7 +573,9 @@ export function setupLobbyHandlers(
     } catch (err) {
       ack(false, toPublicError(err, 'Failed to start game', context()).message);
     }
-  });
+  };
+  socket.on('lobby:startGame', (callback) => startGame(callback, true));
+  socket.on('lobby:startAnyway', (callback) => startGame(callback, false));
 
   socket.on('lobby:resetGame', (...args: unknown[]) => {
     try {

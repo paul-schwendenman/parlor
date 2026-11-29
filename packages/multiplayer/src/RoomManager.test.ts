@@ -336,6 +336,26 @@ describe('RoomManager.isSeatedPlayer', () => {
   });
 });
 
+describe('RoomManager start anyway', () => {
+  it('lets the host start past a missing Ready, but not past seats or connections', () => {
+    const rm = new RoomManager();
+    const host = rm.createRoom('sockA', 'Ann');
+    rm.joinRoom(host.roomCode, 'sockB', 'Bob');
+    rm.selectGame(host.roomCode, gameRules);
+    expect(rm.canStartGame(host.roomCode)).toBe(false);
+    expect(rm.canStartGame(host.roomCode, { waitForReady: false })).toBe(true);
+
+    // Someone away still blocks: their seat is waiting for them to come back.
+    rm.handleDisconnect('sockB');
+    expect(rm.canStartGame(host.roomCode, { waitForReady: false })).toBe(false);
+
+    // Too few seats blocks too.
+    const alone = rm.createRoom('sockC', 'Cat');
+    rm.selectGame(alone.roomCode, gameRules);
+    expect(rm.canStartGame(alone.roomCode, { waitForReady: false })).toBe(false);
+  });
+});
+
 describe('RoomManager.clearReadiness', () => {
   it('unreadies every human seat, keeps bots ready, and refuses once a game is running', () => {
     const rm = new RoomManager();

@@ -449,9 +449,27 @@
     }
   }
 
-  function startGame() {
-    startGameAction();
+  function startGame(anyway = false) {
+    startGameAction(anyway);
   }
+
+  /**
+   * The only thing between the host and START is someone not tapping Ready.
+   * The host has usually asked "everyone ready?" out loud by then, so after a
+   * short wait they can start anyway (seats, bots and connections still count).
+   */
+  const START_ANYWAY_DELAY_MS = 8000;
+  let waitingOnReady = $derived(isHost && !!selectedGame && !canStart && openSeats === 0 && overBy === 0
+    && !botsBlockStart && awayPlayers.length === 0 && notReady.length > 0);
+  let offerStartAnyway = $state(false);
+  $effect(() => {
+    if (!waitingOnReady) {
+      offerStartAnyway = false;
+      return;
+    }
+    const timer = setTimeout(() => (offerStartAnyway = true), START_ANYWAY_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
 
   let rulesGameId = $state<string | null>(null);
   let rulesOpen = $derived(rulesGameId !== null);
@@ -1057,12 +1075,16 @@
             Everyone's ready
           </p>
         {:else}
-          <p class="hint" aria-live="polite">{startHint}</p>
+          <p class="hint" id="start-hint" aria-live="polite">{startHint}</p>
+          {#if offerStartAnyway}
+            <button type="button" class="pill pill-row start-anyway" aria-describedby="start-hint"
+              onclick={() => startGame(true)} disabled={houseRulePending || ballotPending || lobbyState.gameStarting}>Start anyway</button>
+          {/if}
         {/if}
         {#if inviteFirst}
           {@render inviteBar()}
         {:else if !inviteFirst}
-          <button type="button" class="btn btn-primary" onclick={startGame}
+          <button type="button" class="btn btn-primary" onclick={() => startGame()}
             disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
         {/if}
       {:else if selectedGame}
@@ -2288,6 +2310,11 @@
 
   .shared-screen {
     text-decoration: none;
+  }
+
+  /* The host's way past a forgotten Ready: quiet, under the line that names who. */
+  .start-anyway {
+    align-self: center;
   }
 
   .hint {
