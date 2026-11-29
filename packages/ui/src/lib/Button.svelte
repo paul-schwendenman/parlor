@@ -20,11 +20,15 @@
 </button>
 
 <style>
-  /* DESIGN.md: every button is an ink-outlined pill. Tokens fall back for standalone games. */
+  /*
+   * DESIGN.md: every button is an ink-outlined pill. Tokens fall back for standalone games.
+   * The ink follows the surface: espresso on the cream page, cream on a Felt table
+   * (Felt sets the --surface-* ink, on-ink, ink-press, muted and disabled-fill).
+   */
   .btn {
     min-height: 46px;
     padding: 0 20px;
-    border: 2px solid var(--color-espresso, #3B2F2F);
+    border: 2px solid var(--surface-ink, var(--color-espresso, #3B2F2F));
     border-radius: 999px;
     font-family: var(--font-body, 'DM Sans', system-ui, sans-serif);
     font-size: 1rem;
@@ -38,9 +42,10 @@
   }
 
   .btn:disabled {
-    background: var(--color-linen, #F5EDE0);
+    background: var(--surface-disabled-fill, var(--color-linen, #F5EDE0));
+    border-color: var(--surface-muted, var(--color-espresso, #3B2F2F));
     border-style: dashed;
-    color: var(--color-ink-muted, #71625A);
+    color: var(--surface-muted, var(--color-ink-muted, #71625A));
     cursor: not-allowed;
   }
 
@@ -55,27 +60,31 @@
   }
 
   .btn-primary {
-    background: var(--color-espresso, #3B2F2F);
-    color: var(--color-cream, #FDF6EC);
+    background: var(--surface-ink, var(--color-espresso, #3B2F2F));
+    color: var(--surface-on-ink, var(--color-cream, #FDF6EC));
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: #2E2727;
+    background: var(--surface-ink-press, #2E2727);
   }
 
   .btn-secondary {
     background: transparent;
-    color: var(--color-espresso, #3B2F2F);
+    color: var(--surface-ink, var(--color-espresso, #3B2F2F));
   }
 
   .btn-secondary:hover:not(:disabled) {
-    background: rgba(59, 47, 47, 0.06);
+    background: color-mix(in srgb, var(--surface-ink, #3B2F2F) 10%, transparent);
   }
 
+  /* Pressed is printed on butter, so its ink is always espresso, whatever the surface. */
   .btn-secondary[aria-pressed='true'],
   .btn-secondary[aria-pressed='true']:hover:not(:disabled) {
     background: var(--color-mustard-tint, #F3E2B6);
+    border-color: var(--color-espresso, #3B2F2F);
     border-width: 3px;
+    color: var(--color-espresso, #3B2F2F);
+    box-shadow: 0 0 0 2px var(--surface-ink, transparent);
   }
 
   .btn-danger {

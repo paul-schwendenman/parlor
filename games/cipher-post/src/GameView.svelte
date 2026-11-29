@@ -127,6 +127,8 @@
   .seal { min-height: 50px; min-width: 78px; padding: 8px; border: 2px solid var(--color-espresso);
     border-radius: 10px; background: var(--color-linen); color: var(--color-espresso); font: 900 1rem var(--font-heading); }
   .seal:not(:disabled) { cursor: pointer; }
+  /* Your own clue, or seals once you're ready: printed on the table, not a tile to tap. */
+  .seal:disabled { border-style: dashed; border-color: var(--color-cream); background: transparent; color: var(--color-cream); }
   .seal[aria-pressed='true'] { outline: 3px solid var(--color-mustard); }
   .seal:focus-visible { outline: 3px solid var(--color-paper); outline-offset: 2px; }
   .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 7px; }
