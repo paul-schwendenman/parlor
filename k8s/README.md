@@ -38,6 +38,15 @@ ssh donnie.mesh-network.wg 'kubectl get pods -n parlor -l app=parlor -o custom-c
 curl -fsS https://parlor.whatsdoom.com/healthz
 ```
 
+The previous pod can still appear as ready while it terminates, even after
+`kubectl rollout status` succeeds. If both pods appear ready, compare their IPs
+with the Parlor Service's EndpointSlice. Confirm the slice lists only the new
+pod's IP, then check the public health endpoint.
+
+```bash
+ssh donnie.mesh-network.wg 'kubectl get pods -n parlor -l app=parlor -o wide; kubectl get endpointslices -n parlor -l kubernetes.io/service-name=parlor -o wide'
+```
+
 ## Crashes and restarts
 
 The Deployment uses Kubernetes' `restartPolicy: Always`. When the server logs an
