@@ -155,15 +155,25 @@
    * that is fixed after keeping, with an invite or a bot.
    */
   let keepableGame = $derived(currentGame && canPlay(currentGame) ? currentGame : undefined);
-  let anyVotes = $derived(availableGames.some(game => (ballot?.totals[game.id] ?? 0) > 0));
-  let votesCast = $derived(availableGames.reduce((sum, game) => sum + (ballot?.totals[game.id] ?? 0), 0));
-  let topVotes = $derived(Math.max(0, ...availableGames.map(game => ballot?.totals[game.id] ?? 0)));
+  /**
+   * The host picks; everyone else suggests. The host's own ballot entry is
+   * their pick (PLAY follows it), so it never counts as a suggestion.
+   */
+  let hostPick = $derived(lobbyState.hostId ? findGame(votes[lobbyState.hostId]) : undefined);
+  let suggesters = $derived(lobbyState.players.filter(p => p.id !== lobbyState.hostId));
+  function suggestionsFor(gameId: string): LobbyPlayer[] {
+    return suggesters.filter(p => votes[p.id] === gameId);
+  }
+  let suggestionTotals = $derived(new Map(availableGames.map(game => [game.id, suggestionsFor(game.id).length])));
+  let anyVotes = $derived(availableGames.some(game => (suggestionTotals.get(game.id) ?? 0) > 0));
+  let votesCast = $derived(availableGames.reduce((sum, game) => sum + (suggestionTotals.get(game.id) ?? 0), 0));
+  let topVotes = $derived(Math.max(0, ...availableGames.map(game => suggestionTotals.get(game.id) ?? 0)));
   let leaders = $derived.by(() => {
     if (!topVotes) return keepableGame ? [keepableGame] : [];
-    return availableGames.filter(game => (ballot?.totals[game.id] ?? 0) === topVotes);
+    return availableGames.filter(game => (suggestionTotals.get(game.id) ?? 0) === topVotes);
   });
-  let suggestionsAhead = $derived(currentGame && topVotes > (ballot?.totals[currentGame.id] ?? 0) ? leaders : []);
-  let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(votersFor(game.id))} suggested ${game.name}.`).join(' '));
+  let suggestionsAhead = $derived(currentGame && topVotes > (suggestionTotals.get(currentGame.id) ?? 0) ? leaders : []);
+  let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(suggestionsFor(game.id))} suggested ${game.name}.`).join(' '));
   /**
    * The table: a short list everyone sees (games played here, a few picks
    * that seat the room, then anything suggested from the sheet). The whole
@@ -225,9 +235,9 @@
     return '';
   }
 
-  /** "2 of 3 votes", "1 vote", "2 votes". */
+  /** "1 suggestion", "2 suggestions", "2 of 3 suggestions". */
   function voteCount(count: number): string {
-    return count === votesCast ? `${count} ${count === 1 ? 'vote' : 'votes'}` : `${count} of ${votesCast} votes`;
+    return count === votesCast ? `${count} ${count === 1 ? 'suggestion' : 'suggestions'}` : `${count} of ${votesCast} suggestions`;
   }
 
   /** What stands between the room and this game, as a short note ('' if nothing). */
@@ -240,14 +250,14 @@
 
   let leadSummary = $derived.by(() => {
     if (leaders.length > 1) {
-      return `Tied · ${leaders.map(game => game.name).join(', ')}, ${topVotes} ${topVotes === 1 ? 'vote' : 'votes'} each`;
+      return `Tied · ${leaders.map(game => game.name).join(', ')}, ${topVotes} ${topVotes === 1 ? 'suggestion' : 'suggestions'} each`;
     }
     const lead = leaders[0];
     // A reopened ballot whose current game no longer fits has no default.
-    if (!lead) return currentGame ? 'No votes yet' : '';
-    if (!anyVotes) return `Leading · ${lead.name} (current game)`;
+    if (!lead) return currentGame ? 'No suggestions yet' : '';
+    if (!anyVotes) return `Current game · ${lead.name}`;
     const note = seatCount > lead.maxPlayers ? 'too many players' : fitNote(lead).toLowerCase();
-    return `Leading · ${lead.name}, ${voteCount(topVotes)}${note ? ` (${note})` : ''}`;
+    return `Most suggested · ${lead.name}, ${voteCount(topVotes)}${note ? ` (${note})` : ''}`;
   });
 
   /**
@@ -264,7 +274,7 @@
     } else if (lastLeaderKey !== null && key !== lastLeaderKey) {
       leaderAnnouncement = untrack(() => leaders.length > 1
         ? `Tied: ${nameList(leaders)}.`
-        : leaders[0] ? `${leaders[0].name} is leading.` : 'No game is leading.');
+        : leaders[0] ? `Most suggested: ${leaders[0].name}.` : 'No game is suggested most.');
     }
     lastLeaderKey = key;
   });
@@ -275,15 +285,12 @@
     return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   }
 
-  function votersFor(gameId: string): LobbyPlayer[] {
-    return lobbyState.players.filter(p => votes[p.id] === gameId);
-  }
-
-  /** "Hearts: current game, 2 votes, Margaret and Joe. Needs 1 more player." */
+  /** "Hearts: current game, Margaret's pick, 2 suggestions, Joe and Ann. Needs 1 more player." */
   function rowLabel(game: CatalogGame, voters: LobbyPlayer[]): string {
-    const count = voters.length === 0 ? 'no votes' : `${voters.length} ${voters.length === 1 ? 'vote' : 'votes'}, ${nameList(voters)}`;
+    const count = voters.length === 0 ? 'no suggestions' : `${voters.length} ${voters.length === 1 ? 'suggestion' : 'suggestions'}, ${nameList(voters)}`;
+    const pick = game === hostPick ? (isHost ? 'your pick, ' : `${hostName}'s pick, `) : '';
     const note = fitNote(game);
-    return `${game.name}: ${game === currentGame ? 'current game, ' : ''}${count}.${note ? ` ${note}.` : ''}`;
+    return `${game.name}: ${game === currentGame ? 'current game, ' : ''}${pick}${count}.${note ? ` ${note}.` : ''}`;
   }
 
   /** Bot names already carry the word ("Bot Alice"), so the role isn't repeated. */
@@ -295,28 +302,27 @@
     return player.isBot ? 'ink' : seatTone(lobbyState.players.indexOf(player));
   }
 
-  // The host's one Play button follows the leader. A tie goes to the host's
-  // own vote if it is one of the tied games, then the current game, else the
-  // first one the room can play.
-  let playTarget = $derived(leaders.find(game => game.id === ballot?.myVote)
+  // The host's one Play button follows the host's pick. With no pick yet it
+  // offers what the room suggested most: the current game when it is tied
+  // in, else the first one the room can play.
+  let playTarget = $derived(hostPick
     ?? leaders.find(game => game === keepableGame)
     ?? leaders.find(canPlay) ?? leaders[0]);
   /**
-   * The leader is the game the room already has. Play stays off (Keep, on the
+   * The target is the game the room already has. Play stays off (Keep, on the
    * current-game panel, is how the host backs out) so there's one Keep, not two.
    */
   let playKeeps = $derived(!!playTarget && playTarget === keepableGame);
   let playHint = $derived.by(() => {
     const game = playTarget;
-    if (!game) return 'Vote to pick a game.';
-    if (playKeeps) return `${game.name} stays unless another game takes the lead.`;
+    if (!game) return 'Pick a game to play.';
+    if (playKeeps) return hostPick ? `${game.name} is already the game. Keep it above.` : `${game.name} stays unless you pick another game.`;
     if (seatCount > game.maxPlayers) {
-      return `${game.name} seats ${seatsPhrase(game.minPlayers, game.maxPlayers)}. ${hasBots ? 'Remove a bot or vote' : 'Vote'} for another game.`;
+      return `${game.name} seats ${seatsPhrase(game.minPlayers, game.maxPlayers)}. ${hasBots ? 'Remove a bot or pick' : 'Pick'} another game.`;
     }
-    if (hasBots && !game.supportsBots) return `${game.name} doesn't use bots. Remove them or vote for another game.`;
-    if (leaders.length > 1) {
-      const others = nameList(leaders.filter(g => g !== game));
-      return ballot?.myVote === game.id ? `Tied with ${others}. Your vote breaks the tie.` : `Tied with ${others}. Vote to break the tie.`;
+    if (hasBots && !game.supportsBots) return `${game.name} doesn't use bots. Remove them or pick another game.`;
+    if (!hostPick && leaders.length > 1) {
+      return `Tied with ${nameList(leaders.filter(g => g !== game))}. Pick one to settle it.`;
     }
     if (seatCount < game.minPlayers) {
       return `${game.name} ${playersNeeded(game.minPlayers - seatCount).toLowerCase()}. Invite someone or add a bot.`;
@@ -333,9 +339,12 @@
     ? `Everyone gets ready again for ${playTarget.name}.`
     : '');
   let playLine = $derived([playHint, replaceNote].filter(Boolean).join(' '));
+  let ballotTitle = $derived(isHost ? 'Pick a game' : spectator ? 'Choosing a game' : 'Suggest a game');
   let ballotIntro = $derived(spectator
     ? `${hostName} picks the game.`
-    : `Suggest a game if you like. Select it again to undo. ${isHost ? 'You pick what to play.' : `${hostName} picks the game.`}`);
+    : isHost
+      ? `${tapWord} a game to pick it.${alone ? '' : ' Everyone else can suggest one.'}`
+      : `${tapWord} a game to suggest it, and again to undo. ${hostName} picks what to play.`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
   // open seats, and says how much room is left up to its maximum.
   let openSeats = $derived(selectedGame ? Math.max(0, selectedGame.minPlayers - seatCount) : 0);
@@ -518,8 +527,10 @@
     }
     if (isHost) return 'Choosing again. Anyone ready stays ready if you keep it.';
     if (me?.isReady) {
-      // Another game is ahead and could be played: say what that would mean.
-      const ahead = leaders.length === 1 && leaders[0] !== currentGame && canPlay(leaders[0]) ? leaders[0] : undefined;
+      // The host picked (or the room suggested) another game that could be
+      // played: say what that would mean.
+      const next = hostPick ?? (leaders.length === 1 ? leaders[0] : undefined);
+      const ahead = next && next !== currentGame && canPlay(next) ? next : undefined;
       return ahead
         ? `${hostName} is choosing again. If ${ahead.name} is played, you'll get ready again.`
         : `${hostName} is choosing again. You stay ready if ${currentGame.name} stays.`;
@@ -744,9 +755,11 @@
     <!-- Phones get the one-line tagline; the description would be cut off. -->
     <span class="row-desc">{game.description}</span>
     <span class="row-tagline">{game.tagline}</span>
-    {#if note || voters.length || voted || current || played || onTable}
+    {@const picked = !isHost && game === hostPick}
+    {#if note || voters.length || voted || current || played || onTable || picked}
       <span class="row-foot">
         {#if current}<span class="row-current">Current</span>{/if}
+        {#if picked}<span class="row-current">{hostName}’s pick</span>{/if}
         {#if onTable}<span class="row-current">On the table</span>{/if}
         {#if played}<span class="row-current">Played here{played > 1 ? ` ${played}×` : ''}</span>{/if}
         {#if note}<span class="row-note">{note}</span>{/if}
@@ -754,7 +767,7 @@
           {#if voted}
             <span class="your-vote">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-              Your vote
+              {isHost ? 'Your pick' : 'You suggested'}
             </span>
           {/if}
           {#if voters.length}
@@ -770,12 +783,12 @@
   {/snippet}
 
   {#snippet ballotRow(game: CatalogGame, crowded: boolean, inSheet = false)}
-    {@const voters = votersFor(game.id)}
+    {@const voters = suggestionsFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
     {@const labelId = `${inSheet ? 'find-' : ''}votes-${game.id}`}
     <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted id={inSheet ? undefined : `table-row-${game.id}`}>
       {#if me && !spectator && (!crowded || voted)}
-        <button type="button" class="spine-face" aria-pressed={voted} aria-label="Vote for {game.name}"
+        <button type="button" class="spine-face" aria-pressed={voted} aria-label="{isHost ? 'Pick' : 'Suggest'} {game.name}"
           aria-describedby={labelId} aria-disabled={ballotPending || undefined}
           onclick={() => (inSheet ? suggestFromSheet(game.id) : voteFor(game.id))}>
           {@render rowFace(game, voters, voted, crowded, inSheet)}
@@ -865,7 +878,7 @@
       </section>
 
       <section class="picker" aria-labelledby="ballot-title">
-        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>Vote on a game</h2>
+        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>{ballotTitle}</h2>
         <p class="ballot-intro">{ballotIntro}</p>
         {#if alone && !spectator}
           <p class="ballot-summary invite-prompt">Share the code so others can join, or add a bot.</p>
@@ -877,9 +890,9 @@
           <p class="ballot-summary" class:lead-pin={!!pinned}>
             {#if pinned}<span class="lead-swatch spine-{pinned.shelf}" aria-hidden="true"></span>{/if}
             <span class="lead-text">{leadSummary}</span>
-            {#if pinned && votersFor(pinned.id).length}
+            {#if pinned && suggestionsFor(pinned.id).length}
               <span class="voters lead-voters" aria-hidden="true">
-                {#each votersFor(pinned.id) as voter (voter.id)}
+                {#each suggestionsFor(pinned.id) as voter (voter.id)}
                   <span class="voter seat-{seatOf(voter)}">{initial(voter.name)}</span>
                 {/each}
               </span>
@@ -887,7 +900,10 @@
           </p>
         {/if}
         {#if myVoteGame}
-          <p class="ballot-summary own-vote">Your vote: {myVoteGame.name}</p>
+          <p class="ballot-summary own-vote">{isHost ? 'Your pick' : 'You suggested'}: {myVoteGame.name}</p>
+        {/if}
+        {#if hostPick && !isHost}
+          <p class="ballot-summary own-vote">{hostName}’s pick: {hostPick.name}</p>
         {/if}
         <!-- Announced only when the leader changes; every vote would be noise. -->
         <p class="sr-only" aria-live="polite" aria-atomic="true">{leaderAnnouncement}</p>
@@ -1105,7 +1121,7 @@
     onclose={() => (rulesGameId = null)}
     houseRules={rulesGameId === selectedGame?.id ? houseRules : undefined}
     voted={!!rulesGameId && ballot?.myVote === rulesGameId}
-    onvote={ballot && me && rulesGame && ((isHost ? canPlay(rulesGame) : seatCount <= rulesGame.maxPlayers) || ballot.myVote === rulesGameId)
+    onvote={ballot && me && !isHost && rulesGame && (seatCount <= rulesGame.maxPlayers || ballot.myVote === rulesGameId)
       ? () => { if (rulesGameId) (findOpen ? suggestFromSheet : voteFor)(rulesGameId); rulesGameId = null; }
       : undefined}
     onplay={isHost && ballot && rulesGame && canPlay(rulesGame)

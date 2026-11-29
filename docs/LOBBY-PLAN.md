@@ -291,6 +291,18 @@ The critique at `apps/parlor/.impeccable/critique/2026-11-27T21-10-15Z__src-rout
 
 ---
 
+## Fifth-critique follow-up (27/40, 2026-11-29)
+
+Critique: `apps/parlor/.impeccable/critique/2026-11-29T19-20-46Z__src-routes-lobby-roomcode-page-svelte.md`. Order agreed with the user: one commit per item, each green on CI.
+
+1. **Host decides (P1).** **Done:** the host's ballot entry is their pick, not a vote: PLAY follows it, and only falls back to the most-suggested game when the host hasn't picked. Tallies, the standing line, voter coins and the "Keep X anyway" note count guests' suggestions only. Copy: "Pick a game" / "Suggest a game" / "Choosing a game" (spectators); rows are "Pick X" / "Suggest X"; "Your pick" / "You suggested" chips; guests see "Margaret's pick: X" and a "Margaret's pick" tag on the row. The host's rules sheet drops its vote toggle (Play is there); a guest's reads "Suggest" / "You suggested". The shared screen counts suggestions too. No protocol change.
+2. **Stable table (P1).** Deal the table once per round; mark rows that stop fitting instead of replacing them. Seat colours fixed at join.
+3. **Start anyway (P2).** Keep guest Ready; after a short wait the host can start without everyone.
+4. **Legibility (P2).** Desktop descriptions 15–16px, code tiles in the desktop lid, first names in the phone strip, tagline on the guest's confirmed panel, labelled help, readable rules lists.
+5. **Desktop and minor layout.** Confirmed-state desktop void, panel meta wrap, sticky bar covering rows, 29↔28 count, Keep + disabled PLAY, stale panel after a host hand-off, rules sheet Close.
+6. **Game colours.** 29 games on 5 colours: decide colour = family, or vary neighbours.
+7. **Polish.** Off-ramp type sizes and the 21px row name in DESIGN.md.
+
 ## Log
 
 | Date | Phase | Change | Commit / PR |
@@ -309,6 +321,7 @@ The critique at `apps/parlor/.impeccable/critique/2026-11-27T21-10-15Z__src-rout
 | 2026-11-27 | 9 (page items) | Lone host's bar shares the invite (with QR) instead of PLAY/START; guest Ready is a pressed toggle with undo hint, rows say "Not ready yet"; voters on a paper chip with ink-ringed coins; "Everyone gets ready again for X." on a reopened ballot; phone taglines in the catalogue; 9.8 minor fixes (bot role, full-table Add bot, rules sheet without Change game, not-found retry field, Tap/Click, two-column confirmed desktop, leader-only live region, Deep Clay focus ring); e2e updated (roomVoting, lobbyLink, inviteQr, crazyEights, bot-room specs) | uncommitted |
 | 2026-11-27 | 9 (9.3, 9.6) | Per-row player options with Make host, host-change toasts with a reason on `lobby:hostChanged`, Leave room confirmation; merged with the page items, e2e 27/27 | uncommitted |
 | 2026-11-27 | — | Fourth critique 28/40 (trend 21 → 28 → 29 → 28); findings and the voting decision recorded as an unscheduled backlog; stopping here for now | — |
+| 2026-11-29 | 5.1 | Fifth critique 27/40; host picks and guests suggest (PLAY follows the host's pick, tallies count suggestions only) | committed |
 
 ## Notes
 

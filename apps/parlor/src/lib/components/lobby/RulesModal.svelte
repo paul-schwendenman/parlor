@@ -14,7 +14,7 @@
     onclose: () => void;
     /** Omitted mid-game, where there is nothing to start. Labelled "Play <game>". */
     onplay?: () => void;
-    /** The lobby ballot: a toggle that reads "Vote", or "Your vote" when pressed. */
+    /** The lobby ballot: a guest's toggle that reads "Suggest", or "You suggested" when pressed. */
     onvote?: () => void;
     voted?: boolean;
     houseRules?: HouseRules;
@@ -586,9 +586,9 @@
       <button type="button" class="btn-close btn-vote" aria-pressed={voted} onclick={onvote}>
         {#if voted}
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-          Your vote
+          You suggested
         {:else}
-          Vote
+          Suggest
         {/if}
       </button>
     {/if}

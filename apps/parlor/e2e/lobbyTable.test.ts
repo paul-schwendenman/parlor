@@ -12,7 +12,7 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Your name').fill('Host');
 	await dialog.getByRole('button', { name: 'Create Room' }).click();
-	await expect(page.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Pick a game' })).toBeVisible();
 	const roomCode = new URL(page.url()).pathname.split('/').pop();
 
 	const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 390, height: 844 } })));
@@ -22,7 +22,7 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 			await player.goto('/?join=' + roomCode);
 			await player.getByLabel('Your name').fill(index === 0 ? 'Guest' : 'Friend');
 			await player.getByRole('button', { name: 'Join', exact: true }).click();
-			await expect(player.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
+			await expect(player.getByRole('heading', { name: 'Suggest a game' })).toBeVisible();
 			return player;
 		}));
 
@@ -35,7 +35,7 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 		// A room of three: under "3 or more", games bots can fill are offered and say so.
 		const sheet = await openFindGame(guest, 'hearts');
 		await expect(sheet.getByRole('heading', { name: /games? for 3 or more/ })).toBeVisible();
-		const hearts = sheet.getByRole('button', { name: 'Vote for Hearts', exact: true });
+		const hearts = sheet.getByRole('button', { name: 'Suggest Hearts', exact: true });
 		await expect(hearts).toContainText('Needs 1 more player · bots can fill');
 		// "Just the 3 of us" leaves only what the room can start as it is.
 		await sheet.getByRole('button', { name: /^More questions/ }).click();
@@ -59,19 +59,19 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 		// table, after the rows already there (nothing moves under a finger).
 		await hearts.click();
 		await expect(sheet).toBeHidden();
-		await expect(guest.getByRole('button', { name: 'Vote for Hearts', exact: true })).toBeFocused();
+		await expect(guest.getByRole('button', { name: 'Suggest Hearts', exact: true })).toBeFocused();
 		await expect.poll(() => tableNames(page)).toEqual([...table, 'Hearts']);
 		expect(await tableNames(friend)).toEqual([...table, 'Hearts']);
-		await expect(page.getByText('Leading · Hearts, 1 vote (needs 1 more player)', { exact: true })).toBeVisible();
+		await expect(page.getByText('Most suggested · Hearts, 1 suggestion (needs 1 more player)', { exact: true })).toBeVisible();
 
-		// A vote for a row already on the table leaves it where it is.
-		await friend.getByRole('button', { name: `Vote for ${table[2]}`, exact: true }).click();
+		// A suggestion for a row already on the table leaves it where it is.
+		await friend.getByRole('button', { name: `Suggest ${table[2]}`, exact: true }).click();
 		await expect.poll(() => tableNames(page)).toEqual([...table, 'Hearts']);
 
 		// The sheet marks what's on the table, and the host can play anything
 		// from its rules sheet.
 		const again = await openFindGame(page, 'hearts');
-		await expect(again.getByRole('button', { name: 'Vote for Hearts', exact: true })).toContainText('On the table');
+		await expect(again.getByRole('button', { name: 'Pick Hearts', exact: true })).toContainText('On the table');
 		await again.getByRole('button', { name: 'How to play Hearts', exact: true }).click();
 		await page.getByRole('dialog', { name: 'How to play Hearts' }).getByRole('button', { name: 'Play Hearts', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Hearts', exact: true })).toBeVisible();

@@ -279,7 +279,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				}
 				const definition = ballot.currentGameId ? getGameDefinition(ballot.currentGameId) : undefined;
 				if (!definition) {
-					ack(false, 'There is no current game to keep. Vote on a game instead.');
+					ack(false, 'There is no current game to keep. Pick a game instead.');
 					return;
 				}
 				const { name, maxPlayers } = definition.meta;

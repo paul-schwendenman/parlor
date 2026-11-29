@@ -223,10 +223,10 @@
                           <span class="ballot-name">{entry.name}</span>
                           {#if entry.id === ballot.currentGameId}<span class="tag">Current game</span>{/if}
                         </span>
-                        <span class="voters" aria-label={voters.length ? `Votes from ${nameList(voters)}` : 'No votes yet'}>
+                        <span class="voters" aria-label={voters.length ? `Suggested by ${nameList(voters)}` : 'No suggestions yet'}>
                           {#each voters as voter (voter.id)}{@render avatar(voter)}{/each}
                         </span>
-                        <span class="vote-count">{voters.length} {voters.length === 1 ? 'vote' : 'votes'}</span>
+                        <span class="vote-count">{voters.length} {voters.length === 1 ? 'suggestion' : 'suggestions'}</span>
                       </li>
                     {/each}
                   </ol>

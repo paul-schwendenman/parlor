@@ -13,15 +13,21 @@ export async function openFindGame(page: Page, query = ''): Promise<Locator> {
   return sheet;
 }
 
-/** Suggest (vote for) a game from the sheet; the sheet closes on the table. */
-export async function suggestGame(page: Page, name: string): Promise<void> {
-  const sheet = await openFindGame(page, name);
-  await sheet.getByRole('button', { name: `Vote for ${name}`, exact: true }).click();
-  await expect(sheet).toBeHidden();
-  await expect(page.getByRole('button', { name: `Vote for ${name}`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+/** A game's row button: "Pick X" for the host, "Suggest X" for everyone else. */
+export function gameRow(scope: Page | Locator, name: string): Locator {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return scope.getByRole('button', { name: new RegExp(`^(Pick|Suggest) ${escaped}$`) });
 }
 
-/** Open a game's rules sheet from the browse sheet, for Play this / Vote. */
+/** Pick (host) or suggest (guest) a game from the sheet; the sheet closes on the table. */
+export async function suggestGame(page: Page, name: string): Promise<void> {
+  const sheet = await openFindGame(page, name);
+  await gameRow(sheet, name).click();
+  await expect(sheet).toBeHidden();
+  await expect(gameRow(page, name)).toHaveAttribute('aria-pressed', 'true');
+}
+
+/** Open a game's rules sheet from the browse sheet, for Play this / Suggest. */
 export async function rulesFromSheet(page: Page, name: string): Promise<Locator> {
   const sheet = await openFindGame(page, name);
   await sheet.getByRole('button', { name: `How to play ${name}`, exact: true }).click();

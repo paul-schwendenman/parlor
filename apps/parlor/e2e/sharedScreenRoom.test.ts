@@ -42,19 +42,19 @@ test('a laptop opens a shared screen and the first phone to join hosts', async (
 
     // Alex hosts from the phone, and only games with a table view are offered.
     const offered = await openFindGame(alex.page);
-    await expect(offered.getByRole('button', { name: 'Vote for Crazy Eights' })).toBeVisible();
-    await expect(offered.getByRole('button', { name: 'Vote for Golf' })).toHaveCount(0);
+    await expect(offered.getByRole('button', { name: 'Pick Crazy Eights' })).toBeVisible();
+    await expect(offered.getByRole('button', { name: 'Pick Golf' })).toHaveCount(0);
     await closeFindGame(alex.page);
     await expect(alex.page.getByRole('button', { name: 'Options for Sam' })).toBeVisible();
     await expect(sam.page.getByRole('button', { name: 'Options for Alex' })).toHaveCount(0);
 
-    // The screen follows the lobby: votes as they come in, then the chosen game and who's ready.
+    // The screen follows the lobby: suggestions as they come in, then the chosen game and who's ready.
     await expect(page.getByText('No suggestions yet.')).toBeVisible();
     await suggestGame(sam.page, 'Crazy Eights');
     const ballot = page.getByRole('region', { name: 'Suggested games' });
     await expect(ballot).toContainText('Crazy Eights');
-    await expect(ballot.getByLabel('Votes from Sam')).toBeVisible();
-    await expect(ballot).toContainText('1 vote');
+    await expect(ballot.getByLabel('Suggested by Sam')).toBeVisible();
+    await expect(ballot).toContainText('1 suggestion');
 
     const play = alex.page.locator('.play-bar').getByRole('button', { name: 'Play Crazy Eights' });
     await expect(play).toBeEnabled();
