@@ -49,8 +49,8 @@ uncaught exception or unhandled promise rejection and exits non-zero, the kubele
 restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
-With the recovery volume mounted, started and finished Hearts games restore
-from the last committed snapshot. Players have 60 seconds after startup to
+With the recovery volume mounted, started and finished Hearts, Spades, and
+Euchre games restore from the last committed snapshot. Players have 60 seconds after startup to
 reconnect to those rooms. Lobby-only rooms and other games are held in process
 memory. Reconnects to expired or lost rooms show the room unavailable message.
 
@@ -162,7 +162,7 @@ reach the cluster directly. Options when this becomes worth automating:
 
 See `docs/SCALING.md` for broader infrastructure notes.
 
-## Hearts recovery and audit history
+## Game recovery and audit history
 
 Before applying the recovery manifests, check `kubectl get storageclass` for a
 default class that supports SQLite file locking and durable writes. Apply
@@ -171,7 +171,8 @@ after the pod is scheduled and that the running app can write to `/data`.
 A node-local volume covers pod replacement on that node. Recovery after disk
 or node loss depends on the provisioner and backups.
 
-The app migrates the database on startup. For local server testing, set
+The app migrates the database on startup. Use an image that supports all games
+with active snapshots on the volume when rolling back. For local server testing, set
 `PARLOR_DB_PATH` to a writable SQLite file path before starting the built app.
 History contains private cards and is kept for 14 days. Inspect an authorized
 consistent SQLite backup using a client with bound parameters:

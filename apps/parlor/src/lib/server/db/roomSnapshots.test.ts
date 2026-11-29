@@ -15,48 +15,50 @@ import { openRoomSnapshots } from './roomSnapshots.js';
 
 const migrations = fileURLToPath(new URL('../../../../drizzle', import.meta.url));
 
+async function start(path: string) {
+  const store = openRoomSnapshots(path, migrations, 'test-build');
+  const rooms = new RoomManager();
+  rooms.persistence = store;
+  for (const { room, install } of store.loadAll()) {
+    rooms.restoreRoom(room, () => undefined);
+    install(rooms, room.code);
+  }
+  const http = createServer();
+  const server: AppServer = new Server(http);
+  setupParlorSocketHandlers(server, rooms);
+  await new Promise<void>((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(0, '127.0.0.1', resolve);
+  });
+  const address = http.address();
+  if (!address || typeof address === 'string') throw new Error('Expected TCP address');
+  const socket: Socket<ServerToClientEvents, GameClientEvents> = io(
+    `http://127.0.0.1:${address.port}`, { reconnection: false },
+  );
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('connect_error', reject);
+  });
+  return {
+    rooms, store, socket,
+    async close() {
+      rooms.drain();
+      socket.close();
+      await server.close();
+      store.close();
+    },
+  };
+}
+
 it('restores a committed pass and its pending bot work through a new Socket.IO server', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-hearts-'));
   const path = join(directory, 'parlor.sqlite');
   const audit = new Database(path);
-  const start = async () => {
-    const store = openRoomSnapshots(path, migrations, 'test-build');
-    const rooms = new RoomManager();
-    rooms.persistence = store;
-    for (const { room, engine } of store.loadAll()) {
-      rooms.restoreRoom(room, () => undefined);
-      heartsDefinition.restoreState(rooms, room.code, engine);
-    }
-    const http = createServer();
-    const server: AppServer = new Server(http);
-    setupParlorSocketHandlers(server, rooms);
-    await new Promise<void>((resolve, reject) => {
-      http.once('error', reject);
-      http.listen(0, '127.0.0.1', resolve);
-    });
-    const address = http.address();
-    if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-    const socket: Socket<ServerToClientEvents, GameClientEvents> = io(
-      `http://127.0.0.1:${address.port}`, { reconnection: false },
-    );
-    await new Promise<void>((resolve, reject) => {
-      socket.once('connect', resolve);
-      socket.once('connect_error', reject);
-    });
-    return {
-      rooms, store, socket,
-      async close() {
-        rooms.drain();
-        socket.close();
-        await server.close();
-        store.close();
-      },
-    };
-  };
+
 
   let app: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    app = await start();
+    app = await start(path);
     const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
     if (!seat) throw new Error('Expected a host seat');
     expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', 'hearts')).toBe(true);
@@ -71,8 +73,9 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
       .toEqual({ ok: true });
     await app.close();
     app = undefined;
+    audit.exec("UPDATE room_snapshots SET snapshot_json = json_remove(snapshot_json, '$.gameId')");
 
-    app = await start();
+    app = await start(path);
     const view = new Promise<Parameters<ServerToClientEvents['game:state']>[0]>((resolve) => {
       app!.socket.once('game:state', resolve);
     });
@@ -101,7 +104,7 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
     expect(revealCount()).toBe(0);
     await app.close();
     app = undefined;
-    app = await start();
+    app = await start(path);
     expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
       .toBe(true);
     await expect.poll(revealCount, { timeout: 3500 }).toBe(1);
@@ -124,7 +127,7 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
     try {
       competitors.loadAll();
       app.store.save(persisted, { kind: 'test-commit' });
-      expect(() => competitors.save(persisted, { kind: 'stale' })).toThrow('Stale Hearts snapshot');
+      expect(() => competitors.save(persisted, { kind: 'stale' })).toThrow('Stale room snapshot');
     } finally {
       competitors.close();
     }
@@ -142,3 +145,65 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
     rmSync(directory, { recursive: true, force: true });
   }
 }, 12000);
+
+it.each(['spades', 'euchre'] as const)('restores %s private views and resumes a pending bot action', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), `parlor-${gameId}-`));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!seat) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    }
+    const initial = new Promise<Parameters<ServerToClientEvents['game:state']>[0]>((resolve) => {
+      app!.socket.once('game:state', resolve);
+    });
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    const before = await initial;
+    if (before.gameId !== gameId) throw new Error(`Expected ${gameId} view`);
+    await app.close();
+    app = undefined;
+
+    app = await start(path);
+    const restored = new Promise<Parameters<ServerToClientEvents['game:state']>[0]>((resolve) => {
+      app!.socket.once('game:state', resolve);
+    });
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    const after = await restored;
+    if (after.gameId !== gameId) throw new Error(`Expected restored ${gameId} view`);
+    expect(after.view.myHand).toEqual(before.view.myHand);
+    expect(after.view.phase).toBe(before.view.phase);
+    expect(after.view.activePlayerId).toBe(before.view.activePlayerId);
+    expect(after.view.teams).toEqual(before.view.teams);
+    const firstBotMove = audit.prepare(`
+      SELECT actor_id, state_json, details_json FROM room_snapshot_history
+      WHERE event_kind = 'bot-move' ORDER BY revision LIMIT 1
+    `);
+    await expect.poll(() => firstBotMove.get()).toMatchObject({
+      actor_id: before.view.activePlayerId,
+      state_json: expect.stringContaining(`"gameId":"${gameId}"`),
+      details_json: expect.stringContaining('"type"'),
+    });
+
+    await app.close();
+    app = undefined;
+    app = await start(path);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    const duplicate = audit.prepare(`
+      SELECT count(*) AS count FROM room_snapshot_history
+      WHERE event_kind = 'bot-move' AND actor_id = ? AND details_json = ?
+    `);
+    const committed = firstBotMove.get() as { actor_id: string; details_json: string };
+    expect(duplicate.get(committed.actor_id, committed.details_json)).toEqual({ count: 1 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

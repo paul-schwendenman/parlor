@@ -1,4 +1,4 @@
-import { aceHighRankValue, cardEquals, createDeck, SUITS, type Card, type Suit } from '@parlor/cards';
+import { aceHighRankValue, cardEquals, createDeck, parseCard, SUITS, type Card, type Suit } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { beats, effectiveSuit, legalCards, scoreRound, trumpRank, winningPlay } from './rules.js';
@@ -39,12 +39,71 @@ export class EuchreEngine {
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly goal = 10,
     private readonly stickTheDealer = true,
+    restoredUpCard?: Card,
   ) {
     if (players.length !== SEATS) throw new GameRuleError('Euchre requires four players.');
     this.seats = players.map((player, index) => ({
       ...player, team: index % 2 === 0 ? 0 : 1, connected: true, hand: [],
     }));
-    this.upCard = this.deal();
+    this.upCard = restoredUpCard ?? this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  snapshot() {
+    const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer } = this;
+    return { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer };
+  }
+
+  static restore(data: unknown): EuchreEngine {
+    const state = data as ReturnType<EuchreEngine['snapshot']>;
+    const integer = (value: unknown) => Number.isSafeInteger(value);
+    const seatIndex = (index: number) => integer(index) && index >= 0 && index < 4;
+    if (!state || !Array.isArray(state.seats) || state.seats.length !== 4 ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== 4 ||
+      !state.seats.every((seat, index) => seat && typeof seat.id === 'string' &&
+        typeof seat.name === 'string' && typeof seat.bot === 'boolean' &&
+        typeof seat.connected === 'boolean' && seat.team === index % 2 &&
+        Array.isArray(seat.hand) && seat.hand.every((card) => !!parseCard(card))) ||
+      !['order-up', 'name-trump', 'discard', 'playing', 'trick-won', 'round-scoring', 'game-over'].includes(state.phase) ||
+      !seatIndex(state.dealer) || !seatIndex(state.active) || !integer(state.round) || state.round < 1 ||
+      !integer(state.trickNumber) || state.trickNumber < 1 || state.trickNumber > HAND_SIZE ||
+      !Array.isArray(state.trick) || state.trick.length > 4 ||
+      !state.trick.every((play) => play && state.seats.some((seat) => seat.id === play.playerId) && !!parseCard(play.card)) ||
+      (state.trickWinnerId !== null && !state.seats.some((seat) => seat.id === state.trickWinnerId)) ||
+      (state.winningTeam !== null && ![0, 1].includes(state.winningTeam)) ||
+      !integer(state.goal) || state.goal <= 0 || (state.pendingAt !== null && !integer(state.pendingAt)) ||
+      !Array.isArray(state.teams) || state.teams.length !== 2 ||
+      typeof state.stickTheDealer !== 'boolean' || !parseCard(state.upCard) ||
+      (state.trump !== null && !SUITS.includes(state.trump)) ||
+      (state.maker !== null && !seatIndex(state.maker)) ||
+      (state.loner !== null && !seatIndex(state.loner)) ||
+      !state.teams.every(integer) || !Array.isArray(state.tricks) || state.tricks.length !== 2 ||
+      !state.tricks.every(integer) ||
+      (state.result !== null && (!state.result || ![0, 1].includes(state.result.team) ||
+        !integer(state.result.points) || !['made', 'march', 'euchred', 'lone-march'].includes(state.result.outcome)))) {
+      throw new Error('Invalid Euchre snapshot');
+    }
+
+    const engine = new EuchreEngine(state.seats, secureRandomInt, state.goal, state.stickTheDealer, state.upCard);
+    const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result } = structuredClone(state);
+    engine.seats.splice(0, engine.seats.length, ...seats);
+    engine.teams[0] = teams[0];
+    engine.teams[1] = teams[1];
+    Object.assign(engine, { phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result });
+    return engine;
+  }
+
+  hasConnectedHuman(): boolean {
+    return this.seats.some((seat) => seat.connected && !seat.bot);
+  }
+
+  isBot(id: string): boolean {
+    return this.seats.some((seat) => seat.id === id && seat.bot);
   }
 
   get currentPhase(): EuchrePhase { return this.phase; }

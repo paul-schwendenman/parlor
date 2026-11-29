@@ -1,7 +1,6 @@
 import express from 'express';
 import { createServer } from 'http';
 import { fileURLToPath } from 'node:url';
-import { heartsDefinition } from '@parlor/hearts/server-definition';
 import { openRoomSnapshots } from '../src/lib/server/db/roomSnapshots.js';
 import { RoomManager, emitExpiry, createSocketServer, registerHealthCheck, setupFatalProcessHandlers, setupGracefulShutdown } from '@parlor/multiplayer';
 import { handler } from '../build/handler.js';
@@ -32,16 +31,16 @@ if (databasePath) {
       try { store.delete(room, change); } catch (error) { fatalWrite(error, room.code); }
     },
   };
-  const callbacks = heartsDefinition.createLobbyCallbacks(rooms, io);
-  for (const { room, engine } of store.loadAll()) {
+  for (const { room, install, callbacks } of store.loadAll()) {
+    const roomCallbacks = callbacks(rooms, io);
     rooms.restoreRoom(room, (outcome) => {
       if (outcome.roomDestroyed) {
         io.to(room.code).emit('room:closed', room.code);
         io.in(room.code).socketsLeave(room.code);
       }
-      emitExpiry(io, rooms, outcome, callbacks);
+      emitExpiry(io, rooms, outcome, roomCallbacks);
     });
-    heartsDefinition.restoreState(rooms, room.code, engine);
+    install(rooms, room.code);
   }
   store.prune();
   setInterval(() => {
