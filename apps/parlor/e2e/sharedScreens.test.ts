@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test';
 
 const games = [
-  { name: "Liar's Dice", bots: 1, sidebar: 'Dice remaining' },
-  { name: "Quixx", bots: 1, sidebar: "Standings" },
+  { name: "Liar's Dice", bots: 1, sidebar: 'Dice left' },
+  { name: "Quixx", bots: 1, sidebar: "Score pad" },
   { name: "Booty Dice", bots: 1, sidebar: "Crews" },
-  { name: "Kings Corner", bots: 1, sidebar: "Cards remaining" },
-  { name: "Crazy Eights", bots: 1, sidebar: "Cards remaining" },
-  { name: "Hearts", bots: 3, sidebar: "Standings" },
-  { name: "Spades", bots: 3, sidebar: "Team scores" },
-  { name: "Euchre", bots: 3, sidebar: "Team scores" },
-  { name: "Oh Hell", bots: 2, sidebar: "Standings" },
+  { name: "Kings Corner", bots: 1, sidebar: "Score pad" },
+  { name: "Crazy Eights", bots: 1, sidebar: "Score pad" },
+  { name: "Hearts", bots: 3, sidebar: "Score pad" },
+  { name: "Spades", bots: 3, sidebar: "Score pad" },
+  { name: "Euchre", bots: 3, sidebar: "Score pad" },
+  { name: "Oh Hell", bots: 2, sidebar: "Score pad" },
 ];
 
 for (const { name, bots, sidebar } of games) {
@@ -33,6 +33,9 @@ for (const { name, bots, sidebar } of games) {
     await page.getByRole('button', { name: 'Start Game' }).click();
     await expect(display.getByRole('region', { name: 'Public table' })).toBeVisible();
     await expect(display.getByRole('heading', { name: sidebar })).toBeVisible();
+    // The scorer's rail: the score pad's table and the move log beside the table.
+    await expect(display.getByRole('region', { name: sidebar }).getByRole('table')).toBeVisible();
+    await expect(display.getByRole('region', { name: 'Latest moves' })).toBeVisible();
     await expect(display.getByRole('button', { name: 'Full screen' })).toBeVisible();
     await expect(display.getByRole('button')).toHaveCount(1);
   });
