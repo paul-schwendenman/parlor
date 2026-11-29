@@ -629,7 +629,7 @@
   <header class="lid" class:wide={!!selectedGame || !!ballot}>
     <div class="lid-inner">
       <div class="lid-bar">
-        <a href={resolve('/')} class="wordmark"><ParlorMark />PARLOR</a>
+        <a href={resolve('/')} class="wordmark"><ParlorMark /><span class="wordmark-text">PARLOR</span></a>
         <button type="button" class="room-code-pill code-button" aria-label={`Room code ${roomCode}`}
           aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{@render shareIcon(16)}{roomCode}</button>
         <span class="sr-only" id="code-hint">Opens the invite sheet</span>
@@ -1140,7 +1140,8 @@
   .lid-inner {
     max-width: 480px;
     margin: 0 auto;
-    padding: 12px 16px;
+    /* Same side padding as .content, so the wordmark lines up with the cards. */
+    padding: 12px 20px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -1198,9 +1199,27 @@
     gap: 8px;
   }
 
+  /* Wordmark, code pill and Leave room share one line down to 320px: the
+     wordmark and pill tighten first, then the wordmark keeps only its mark. */
   @media (max-width: 380px) {
     .lid-bar .wordmark {
       font-size: 1.125rem;
+    }
+
+    .lid-bar .code-button {
+      padding-inline: 0.5rem;
+      letter-spacing: 0.06em;
+    }
+  }
+
+  @media (max-width: 339px) {
+    .lid-bar .wordmark-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
     }
   }
 
@@ -1410,6 +1429,7 @@
       height: 28px;
       box-sizing: border-box;
       border: 2px solid var(--color-espresso);
+      /* A game row in miniature: the 14px row radius scaled to an 18px swatch. */
       border-radius: 5px;
       background: var(--spine-bg);
     }
@@ -1453,7 +1473,7 @@
 
   .spine-row {
     position: relative;
-    border-radius: 16px;
+    border-radius: 14px;
     color: var(--spine-fg);
   }
 
@@ -1466,7 +1486,7 @@
     margin: 0;
     padding: 8px 12px 10px 14px;
     border: 2.5px solid var(--color-espresso);
-    border-radius: 16px;
+    border-radius: 14px;
     background: var(--spine-bg);
     color: inherit;
     font: inherit;

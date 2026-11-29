@@ -4,6 +4,7 @@
   import { ohHellScoringRule } from '@parlor/oh-hell/meta';
   import { Modal } from '@parlor/ui';
   import FaceIcon from '@parlor/booty-dice/face-icon';
+  import '@parlor/quixx/inks.css';
   import { findGame, playerCount } from '$lib/games/catalog.js';
 
   interface Props {
@@ -40,9 +41,9 @@
       <section>
         <h3>The scoresheet</h3>
         <p>Four colored rows of numbers 2-12:</p>
-        <ul>
-          <li><span class="color-dot red"></span> <strong>Red</strong> and <span class="color-dot yellow"></span> <strong>Yellow</strong> — ascending (2 to 12)</li>
-          <li><span class="color-dot green"></span> <strong>Green</strong> and <span class="color-dot blue"></span> <strong>Blue</strong> — descending (12 to 2)</li>
+        <ul class="quixx-inks">
+          <li><span class="color-dot red" aria-hidden="true"></span> <strong>Red</strong> and <span class="color-dot yellow" aria-hidden="true"></span> <strong>Yellow</strong> — ascending (2 to 12)</li>
+          <li><span class="color-dot green" aria-hidden="true"></span> <strong>Green</strong> and <span class="color-dot blue" aria-hidden="true"></span> <strong>Blue</strong> — descending (12 to 2)</li>
         </ul>
         <p>Numbers must be crossed off <strong>left to right</strong> — you can skip numbers, but you can never go back.</p>
       </section>
@@ -666,10 +667,11 @@
     vertical-align: middle;
   }
 
-  .color-dot.red { background: #B8372B; }
-  .color-dot.yellow { background: #D4A843; }
-  .color-dot.green { background: #3F7350; }
-  .color-dot.blue { background: #2F5C8A; }
+  /* The board's own row inks (@parlor/quixx/inks.css), not copies of them. */
+  .color-dot.red { background: var(--row-red); }
+  .color-dot.yellow { background: var(--row-yellow); }
+  .color-dot.green { background: var(--row-green); }
+  .color-dot.blue { background: var(--row-blue); }
 
   /* Crosses over points, in two blocks of six so every number stays
      readable at phone width. */
@@ -734,7 +736,7 @@
     align-items: center;
     padding: 0.4rem 0.5rem;
     background: var(--color-linen);
-    border-radius: 6px;
+    border-radius: 10px;
     font-size: 0.85rem;
     color: var(--color-espresso);
   }
@@ -746,7 +748,7 @@
     height: 32px;
     box-sizing: border-box;
     border: 2px solid var(--color-espresso);
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--color-terracotta-deep);
     color: var(--color-cream);
     display: flex;
@@ -764,7 +766,7 @@
     padding: 0.4rem 0.6rem;
     background: var(--color-mustard-tint);
     border: 1.5px solid var(--color-espresso);
-    border-radius: 8px;
+    border-radius: 10px;
     font-size: 0.85rem;
     color: var(--color-espresso);
   }
