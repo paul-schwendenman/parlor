@@ -631,7 +631,7 @@
       <div class="lid-bar">
         <a href={resolve('/')} class="wordmark"><ParlorMark />PARLOR</a>
         <button type="button" class="room-code-pill code-button" aria-label={`Room code ${roomCode}`}
-          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{roomCode}</button>
+          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{@render shareIcon(16)}{roomCode}</button>
         <span class="sr-only" id="code-hint">Opens the invite sheet</span>
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
@@ -689,7 +689,7 @@
           {inviteLabel}
         </button>
       {:else}
-        <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{inviteLabel}</button>
+        <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{@render shareIcon(20)}{inviteLabel}</button>
       {/if}
       <!-- "QR code" fits beside the shout at 390px; the name says what it does. -->
       <button type="button" class="pill invite-qr" aria-label="Show QR code" onclick={() => (qrOpen = true)}>
@@ -1232,6 +1232,9 @@
 
   /* The code pill (app.css) as a button: same face, a press and a hover. */
   .code-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     min-height: 44px;
     cursor: pointer;
     transition: background 0.15s ease-out, transform 0.1s ease-out;
@@ -2280,6 +2283,10 @@
     flex: 1 1 100%;
     padding: 0 16px;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
   }
 
   @media (max-width: 519px) {
