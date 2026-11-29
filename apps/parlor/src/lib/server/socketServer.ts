@@ -52,8 +52,11 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const room = roomManager.getRoom(roomCode);
 		if (!room) return;
 		io.to(roomCode).emit('lobby:houseRules', roomCode, room.gameId, room.gameId ? room.houseRules ?? {} : {});
-		// An emptied shared-screen room starts a fresh ballot for the next group.
-		if (room.sharedScreen && ![...room.players.values()].some((player) => !player.isBot)) ballots.delete(room);
+		// An emptied shared-screen room starts a fresh ballot (and history) for the next group.
+		if (room.sharedScreen && ![...room.players.values()].some((player) => !player.isBot)) {
+			ballots.delete(room);
+			room.playHistory = [];
+		}
 		const ballot = room.gameId === null && room.status === 'waiting'
 			? ballots.get(room) ?? openBallot(room)
 			: undefined;
@@ -65,6 +68,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const totals = tallyVotes(room, ballot);
 		const counts = Object.fromEntries(totals);
 		const votes = Object.fromEntries(ballot.votes);
+		const played = playedGames(room.playHistory);
 		for (const socketId of io.sockets.adapter.rooms.get(roomCode) ?? []) {
 			const playerId = roomManager.getPlayerIdBySocket(socketId);
 			io.to(socketId).emit('lobby:ballot', roomCode, {
@@ -73,9 +77,18 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				totals: counts,
 				votes,
 				myVote: playerId ? ballot.votes.get(playerId) ?? null : null,
-				currentGameId: ballot.currentGameId
+				currentGameId: ballot.currentGameId,
+				played
 			});
 		}
+	}
+
+	/** The room's history as the ballot shows it: most recently played first, with counts. */
+	function playedGames(history: readonly string[]): { gameId: string; count: number }[] {
+		const counts = new Map<string, number>();
+		for (const gameId of history) counts.set(gameId, (counts.get(gameId) ?? 0) + 1);
+		const order = [...new Set([...history].reverse())];
+		return order.map((gameId) => ({ gameId, count: counts.get(gameId) ?? 0 }));
 	}
 
 	function getCallbacksForGame(gameId: string): LobbyCallbacks | null {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { closeFindGame, openFindGame, rulesFromSheet, suggestGame } from './lobbyHelpers.js';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -25,12 +26,17 @@ test('friends vote together and the host plays a tied game', async ({ page, brow
 			return player;
 		}));
 
+		// Any game can be suggested from the browse sheet, by keyboard too; it
+		// lands on everyone's table.
+		const sheet = await openFindGame(guest, 'quixx');
+		await sheet.getByRole('button', { name: 'Vote for Quixx' }).press('Space');
+		await expect(sheet).toBeHidden();
 		const quixxVote = guest.getByRole('button', { name: 'Vote for Quixx' });
-		await quixxVote.press('Space');
 		await expect(quixxVote).toHaveAttribute('aria-pressed', 'true');
+		await expect(quixxVote).toBeFocused();
 		await guest.reload();
 		await expect(quixxVote).toHaveAttribute('aria-pressed', 'true');
-		await friend.getByRole('button', { name: 'Vote for Crazy Eights' }).click();
+		await suggestGame(friend, 'Crazy Eights');
 
 		// Everyone sees who voted for what, not just how many.
 		await expect(page.getByRole('button', { name: 'Vote for Quixx', exact: true }))
@@ -52,12 +58,13 @@ test('friends vote together and the host plays a tied game', async ({ page, brow
 		await guest.keyboard.press('Escape');
 
 		// When the host's own vote is one of the tied games, Play follows it.
+		await suggestGame(page, 'Hearts');
 		const heartsVote = page.getByRole('button', { name: 'Vote for Hearts', exact: true });
-		await heartsVote.click();
 		await expect(page.getByText('Tied · Quixx, Crazy Eights, Hearts, 1 vote each', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Play Hearts', exact: true })).toBeEnabled();
 		await heartsVote.click();
-		await expect(heartsVote).toHaveAttribute('aria-pressed', 'false');
+		// Hearts was only on the table because of that vote.
+		await expect(heartsVote).toHaveCount(0);
 		await expect(page.getByText('Tied · Quixx, Crazy Eights, 1 vote each', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Play Quixx', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Quixx', exact: true })).toBeFocused();
@@ -85,16 +92,21 @@ test('friends vote together and the host plays a tied game', async ({ page, brow
 		await page.getByRole('button', { name: 'Change game', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Vote on a game' })).toBeFocused();
 		await expect(page.getByText('Leading · Quixx (current game)', { exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Vote for Quixx', exact: true }))
+		// Quixx has its panel, not a row on the table; the sheet marks it current.
+		await expect(page.locator('.picker-list').getByRole('button', { name: 'Vote for Quixx', exact: true })).toHaveCount(0);
+		const current = await openFindGame(page, 'quixx');
+		await expect(current.getByRole('button', { name: 'Vote for Quixx', exact: true }))
 			.toHaveAccessibleDescription('Quixx: current game, no votes.');
+		await closeFindGame(page);
 		await expect(guest.getByText('Host is choosing again. Quixx stays unless another game is played.', { exact: true })).toBeVisible();
 		await expect(friend.getByText('Host is choosing again. You stay ready if Quixx stays.', { exact: true })).toBeVisible();
-		await expect(guest.getByRole('button', { name: 'Vote for Hearts', exact: true })).toBeVisible();
+		await expect((await openFindGame(guest, 'hearts')).getByRole('button', { name: 'Vote for Hearts', exact: true })).toBeVisible();
+		await closeFindGame(guest);
 		await expect(guest.getByText(/^[1-9]\d* votes?$/)).toHaveCount(0);
 		await expect(guest.getByRole('button', { name: /^Keep / })).toHaveCount(0);
 		// A vote for another game: PLAY would un-ready Friend, and says so.
+		await suggestGame(page, 'Crazy Eights');
 		const eightsVote = page.getByRole('button', { name: 'Vote for Crazy Eights', exact: true });
-		await eightsVote.click();
 		await expect(page.locator('.play-bar').getByText('Everyone gets ready again for Crazy Eights.', { exact: true })).toBeVisible();
 		await expect(friend.getByText("Host is choosing again. If Crazy Eights is played, you'll get ready again.", { exact: true })).toBeVisible();
 		await eightsVote.click();
@@ -109,8 +121,8 @@ test('friends vote together and the host plays a tied game', async ({ page, brow
 		// The host can play any game the room fits from its rules sheet; a
 		// different game asks everyone to get ready again.
 		await page.getByRole('button', { name: 'Change game', exact: true }).click();
-		await page.getByRole('button', { name: 'How to play Crazy Eights', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Play Crazy Eights', exact: true }).click();
+		const rules = await rulesFromSheet(page, 'Crazy Eights');
+		await rules.getByRole('button', { name: 'Play Crazy Eights', exact: true }).click();
 		await expect(friend.getByRole('heading', { name: 'Crazy Eights', exact: true })).toBeVisible();
 		await expect(friend.getByRole('button', { name: 'Ready', exact: true, pressed: false })).toBeVisible();
 	} finally {
@@ -156,7 +168,7 @@ test('rules open from the confirmed game, and a room that outgrows it cannot kee
 		await expect(invite.getByRole('button', { name: 'Copy invite link' })).toBeVisible();
 		await invite.getByRole('button', { name: 'Close' }).click();
 
-		await guest.getByRole('button', { name: 'Vote for Hearts', exact: true }).click();
+		await suggestGame(guest, 'Hearts');
 		await expect(guest.getByText('Your vote: Hearts', { exact: true })).toBeVisible();
 		await expect(page.getByText('Leading · Hearts, 1 vote (needs 2 more players)', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Play Hearts', exact: true }).click();
@@ -196,7 +208,7 @@ test('rules open from the confirmed game, and a room that outgrows it cannot kee
 		await expect(page.getByText('Hearts seats 4. Remove 1 bot to keep it.', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: /^Remove Bot / }).first().click();
 		await expect(page.getByText('Leading · Hearts (current game)', { exact: true })).toBeVisible();
-		await guest.getByRole('button', { name: 'Vote for Crazy Eights', exact: true }).click();
+		await suggestGame(guest, 'Crazy Eights');
 		await expect(page.getByText('Guest suggested Crazy Eights.', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Keep Hearts anyway', exact: true }).click();
 		await expect(guest.getByTestId('room-toast')).toHaveText('Host kept Hearts.');

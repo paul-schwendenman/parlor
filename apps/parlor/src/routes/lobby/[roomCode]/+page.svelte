@@ -17,6 +17,8 @@
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
+  import FindGameSheet from '$lib/components/lobby/FindGameSheet.svelte';
+  import { pickTableGames } from '$lib/games/table.js';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -162,10 +164,28 @@
   });
   let suggestionsAhead = $derived(currentGame && topVotes > (ballot?.totals[currentGame.id] ?? 0) ? leaders : []);
   let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(votersFor(game.id))} suggested ${game.name}.`).join(' '));
-  /** Games the room fits (or could, with more players or a bot), in shelf order. */
-  let shelfGames = $derived(availableGames.filter(game => seatCount <= game.maxPlayers));
-  /** Games with too many people in the room: muted, at the bottom. */
-  let crowdedGames = $derived(availableGames.filter(game => seatCount > game.maxPlayers));
+  /**
+   * The table: a short list everyone sees (games played here, a few picks
+   * that seat the room, then anything suggested from the sheet). The whole
+   * shelf is one tap away in "Find another game". See DISCOVERY-PLAN Phase 5.
+   */
+  let suggestedIds = $derived(new Set(availableGames.filter(game => (ballot?.totals[game.id] ?? 0) > 0).map(game => game.id)));
+  let tableRows = $derived(ballot ? pickTableGames(availableGames, {
+    seatCount,
+    hasBots,
+    currentGameId: ballot.currentGameId,
+    played: ballot.played ?? [],
+    suggested: suggestedIds,
+    roundId: ballot.roundId,
+  }) : []);
+  let shelfGames = $derived(tableRows.map(row => row.game));
+  /** How often this room has played each game, for "Played here" notes. */
+  let playedCounts = $derived(new Map((ballot?.played ?? []).map(entry => [entry.gameId, entry.count])));
+  /** Games the room could play, or grow into with bots: the sheet's starting count. */
+  let findableCount = $derived(availableGames.filter(game => seatCount <= game.maxPlayers).length);
+  let findOpen = $state(false);
+  /** A game just suggested from the sheet: brought into view once it lands on the table. */
+  let revealGameId = $state<string | null>(null);
   /** The host is the only one here: invite first, and vote while waiting. */
   let alone = $derived(seatCount === 1);
   /**
@@ -179,6 +199,12 @@
     const notes = shelfGames.map(fitNote);
     return notes.every(note => note && note === notes[0]);
   });
+
+  /** The sheet's note: what a game still needs, and that bots can fill it. */
+  function sheetNote(game: CatalogGame): string {
+    const note = fitNote(game);
+    return note && seatCount < game.minPlayers && game.supportsBots ? `${note} · bots can fill` : note;
+  }
 
   function canPlay(game: CatalogGame): boolean {
     return seatCount <= game.maxPlayers && (!hasBots || !!game.supportsBots);
@@ -445,8 +471,28 @@
     void updateBallot('vote', ballot?.myVote === gameId ? null : gameId);
   }
 
+  /** A vote from the sheet puts the game on everyone's table; go back and show it there. */
+  function suggestFromSheet(gameId: string) {
+    const suggesting = ballot?.myVote !== gameId;
+    voteFor(gameId);
+    findOpen = false;
+    if (suggesting) revealGameId = gameId;
+  }
+
+  $effect(() => {
+    const id = revealGameId;
+    if (!id || findOpen || !shelfGames.some(game => game.id === id)) return;
+    revealGameId = null;
+    void tick().then(() => {
+      const row = document.getElementById(`table-row-${id}`);
+      row?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row?.querySelector<HTMLButtonElement>('button.spine-face')?.focus({ preventScroll: true });
+    });
+  });
+
   function playGame(gameId: string) {
     rulesGameId = null;
+    findOpen = false;
     void updateBallot(gameId === currentGame?.id ? 'keep' : 'confirm', gameId);
   }
 
@@ -686,9 +732,11 @@
     {/if}
   {/snippet}
 
-  {#snippet rowFace(game: CatalogGame, voters: LobbyPlayer[], voted: boolean, crowded: boolean)}
-    {@const note = hideFitNotes && !crowded ? '' : fitNote(game)}
+  {#snippet rowFace(game: CatalogGame, voters: LobbyPlayer[], voted: boolean, crowded: boolean, inSheet: boolean)}
+    {@const note = inSheet ? sheetNote(game) : hideFitNotes && !crowded ? '' : fitNote(game)}
     {@const current = game === currentGame}
+    {@const played = current ? 0 : playedCounts.get(game.id) ?? 0}
+    {@const onTable = inSheet && !current && shelfGames.includes(game)}
     <span class="row-head">
       <span class="row-name">{game.name}</span>
       <span class="row-meta">{playerCount(game)} · {minutesRange(game)} min</span>
@@ -696,9 +744,11 @@
     <!-- Phones get the one-line tagline; the description would be cut off. -->
     <span class="row-desc">{game.description}</span>
     <span class="row-tagline">{game.tagline}</span>
-    {#if note || voters.length || voted || current}
+    {#if note || voters.length || voted || current || played || onTable}
       <span class="row-foot">
         {#if current}<span class="row-current">Current</span>{/if}
+        {#if onTable}<span class="row-current">On the table</span>{/if}
+        {#if played}<span class="row-current">Played here{played > 1 ? ` ${played}×` : ''}</span>{/if}
         {#if note}<span class="row-note">{note}</span>{/if}
         <span class="row-votes">
           {#if voted}
@@ -719,23 +769,29 @@
     {/if}
   {/snippet}
 
-  {#snippet ballotRow(game: CatalogGame, crowded: boolean)}
+  {#snippet ballotRow(game: CatalogGame, crowded: boolean, inSheet = false)}
     {@const voters = votersFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
-    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted>
+    {@const labelId = `${inSheet ? 'find-' : ''}votes-${game.id}`}
+    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted id={inSheet ? undefined : `table-row-${game.id}`}>
       {#if me && !spectator && (!crowded || voted)}
         <button type="button" class="spine-face" aria-pressed={voted} aria-label="Vote for {game.name}"
-          aria-describedby="votes-{game.id}" aria-disabled={ballotPending || undefined} onclick={() => voteFor(game.id)}>
-          {@render rowFace(game, voters, voted, crowded)}
+          aria-describedby={labelId} aria-disabled={ballotPending || undefined}
+          onclick={() => (inSheet ? suggestFromSheet(game.id) : voteFor(game.id))}>
+          {@render rowFace(game, voters, voted, crowded, inSheet)}
         </button>
       {:else}
-        <div class="spine-face">{@render rowFace(game, voters, voted, crowded)}</div>
+        <div class="spine-face">{@render rowFace(game, voters, voted, crowded, inSheet)}</div>
       {/if}
-      <span class="sr-only" id="votes-{game.id}">{rowLabel(game, voters)}</span>
+      <span class="sr-only" id={labelId}>{rowLabel(game, voters)}</span>
       <button type="button" class="icon-btn row-help" onclick={() => (rulesGameId = game.id)} aria-label="How to play {game.name}" title="How to play {game.name}">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
       </button>
     </li>
+  {/snippet}
+
+  {#snippet sheetRow(game: CatalogGame, crowded: boolean)}
+    {@render ballotRow(game, crowded, true)}
   {/snippet}
 
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
@@ -837,22 +893,14 @@
         <p class="sr-only" aria-live="polite" aria-atomic="true">{leaderAnnouncement}</p>
         <ul class="picker-list">
           {#each shelfGames as game (game.id)}
-            {@render ballotRow(game, false)}
+            {@render ballotRow(game, seatCount > game.maxPlayers)}
           {/each}
         </ul>
-        {#if crowdedGames.length}
-          <details class="crowded-group">
-            <summary>
-              <svg class="chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-              Games with too few seats ({crowdedGames.length})
-            </summary>
-            <ul class="picker-list">
-              {#each crowdedGames as game (game.id)}
-                {@render ballotRow(game, true)}
-              {/each}
-            </ul>
-          </details>
-        {/if}
+        <button type="button" class="find-more" aria-haspopup="dialog" onclick={() => (findOpen = true)}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span class="find-label">Find another game</span>
+          <span class="find-count">{findableCount} {findableCount === 1 ? 'game' : 'games'}</span>
+        </button>
         {#if isHost}
           <!-- The one shouted action while voting: play the leader. Any other
                game the room fits can be played from its "?" rules sheet. -->
@@ -1041,6 +1089,15 @@
     shareFailed={inviteSheet && copyStatus === 'failed'}
     onclose={() => { qrOpen = false; inviteSheet = false; }} />
 
+  {#if ballot}
+    <FindGameSheet
+      open={findOpen}
+      onclose={() => (findOpen = false)}
+      games={availableGames}
+      {seatCount}
+      row={sheetRow}
+    />
+  {/if}
   <RulesModal
     open={rulesOpen}
     gameId={rulesGameId}
@@ -1049,7 +1106,7 @@
     houseRules={rulesGameId === selectedGame?.id ? houseRules : undefined}
     voted={!!rulesGameId && ballot?.myVote === rulesGameId}
     onvote={ballot && me && rulesGame && ((isHost ? canPlay(rulesGame) : seatCount <= rulesGame.maxPlayers) || ballot.myVote === rulesGameId)
-      ? () => { if (rulesGameId) voteFor(rulesGameId); rulesGameId = null; }
+      ? () => { if (rulesGameId) (findOpen ? suggestFromSheet : voteFor)(rulesGameId); rulesGameId = null; }
       : undefined}
     onplay={isHost && ballot && rulesGame && canPlay(rulesGame)
       ? () => { if (rulesGameId) playGame(rulesGameId); }
@@ -1583,39 +1640,53 @@
     outline-color: var(--color-cream);
   }
 
-  /* Too many people for these: muted, folded away at the bottom. */
-  .crowded-group {
-    margin-top: 14px;
-  }
-
-  .crowded-group summary {
+  /* The rest of the shelf: one dashed, private way in, under the table. */
+  .find-more {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 8px;
-    border-radius: 12px;
-    font-size: 0.875rem;
-    font-weight: 700;
-    color: var(--color-ink-muted);
+    gap: 10px;
+    width: 100%;
+    min-height: 56px;
+    margin-top: 12px;
+    padding: 0 16px;
+    box-sizing: border-box;
+    border: 2.5px dashed var(--color-espresso);
+    border-radius: 14px;
+    background: var(--color-linen);
+    color: var(--color-espresso);
+    font: inherit;
+    text-align: left;
     cursor: pointer;
-    list-style: none;
+    transition: background 0.2s ease, transform 0.1s ease;
   }
 
-  .crowded-group summary::-webkit-details-marker {
-    display: none;
+  .find-label {
+    font-family: var(--font-heading);
+    font-weight: 800;
+    font-size: 1.0625rem;
   }
 
-  .chevron {
-    transition: transform 0.2s ease;
+  .find-count {
+    margin-left: auto;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
   }
 
-  .crowded-group[open] .chevron {
-    transform: rotate(90deg);
+  .find-more:active {
+    transform: scale(0.99);
   }
 
-  .crowded-group .picker-list {
-    margin-top: 4px;
+  .find-more:focus-visible {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 4px;
+  }
+
+  @media (hover: hover) {
+    .find-more:hover {
+      background: var(--color-mustard-tint);
+    }
   }
 
   .spine-row.crowded {

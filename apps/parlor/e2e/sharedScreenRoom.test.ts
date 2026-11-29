@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { closeFindGame, openFindGame, suggestGame } from './lobbyHelpers.js';
 
 async function phonePage(browser: Browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -40,14 +41,16 @@ test('a laptop opens a shared screen and the first phone to join hosts', async (
     await expect(sam.page).toHaveURL(/\/lobby\//);
 
     // Alex hosts from the phone, and only games with a table view are offered.
-    await expect(alex.page.getByRole('button', { name: 'Vote for Crazy Eights' })).toBeVisible();
-    await expect(alex.page.getByRole('button', { name: 'Vote for Golf' })).toHaveCount(0);
+    const offered = await openFindGame(alex.page);
+    await expect(offered.getByRole('button', { name: 'Vote for Crazy Eights' })).toBeVisible();
+    await expect(offered.getByRole('button', { name: 'Vote for Golf' })).toHaveCount(0);
+    await closeFindGame(alex.page);
     await expect(alex.page.getByRole('button', { name: 'Options for Sam' })).toBeVisible();
     await expect(sam.page.getByRole('button', { name: 'Options for Alex' })).toHaveCount(0);
 
     // The screen follows the lobby: votes as they come in, then the chosen game and who's ready.
     await expect(page.getByText('No suggestions yet.')).toBeVisible();
-    await sam.page.getByRole('button', { name: 'Vote for Crazy Eights' }).click();
+    await suggestGame(sam.page, 'Crazy Eights');
     const ballot = page.getByRole('region', { name: 'Suggested games' });
     await expect(ballot).toContainText('Crazy Eights');
     await expect(ballot.getByLabel('Votes from Sam')).toBeVisible();

@@ -50,7 +50,7 @@ it('keeps one private vote per seat and rejects conflicting room changes', async
 	expect(await guest.request.emitWithAck('lobby:join', roomCode, 'Guest')).toMatchObject({ success: true });
 	const watcher = await participant();
 	expect(await watcher.request.emitWithAck('lobby:spectate', roomCode)).toBe(true);
-	await expect.poll(watcher.ballot).toMatchObject({ totals: {}, votes: {}, myVote: null, currentGameId: null });
+	await expect.poll(watcher.ballot).toMatchObject({ totals: {}, votes: {}, myVote: null, currentGameId: null, played: [] });
 	const round = watcher.ballot()!.roundId;
 
 	expect(await watcher.request.emitWithAck('lobby:vote', round, 'quixx')).toBe(false);
@@ -117,10 +117,10 @@ it('shows every recipient who voted for what, and only their own vote as theirs'
 
 	const votes = { [hostId]: 'hearts', [guestId]: 'hearts', [friendId]: 'quixx' };
 	const totals = { hearts: 2, quixx: 1 };
-	await expect.poll(host.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null });
-	await expect.poll(guest.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null });
-	await expect.poll(friend.ballot).toEqual({ roundId: round, totals, votes, myVote: 'quixx', currentGameId: null });
-	await expect.poll(watcher.ballot).toEqual({ roundId: round, totals, votes, myVote: null, currentGameId: null });
+	await expect.poll(host.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [] });
+	await expect.poll(guest.ballot).toEqual({ roundId: round, totals, votes, myVote: 'hearts', currentGameId: null, played: [] });
+	await expect.poll(friend.ballot).toEqual({ roundId: round, totals, votes, myVote: 'quixx', currentGameId: null, played: [] });
+	await expect.poll(watcher.ballot).toEqual({ roundId: round, totals, votes, myVote: null, currentGameId: null, played: [] });
 
 	// Clearing a vote removes the voter, not just the count.
 	expect(await friend.request.emitWithAck('lobby:vote', round, null)).toBe(true);
@@ -142,7 +142,7 @@ it('reopens the ballot with the current game kept, and Keep restores the room ex
 	const watcher = await participant();
 	expect(await watcher.request.emitWithAck('lobby:spectate', roomCode)).toBe(true);
 	expect(await host.request.emitWithAck('lobby:addBot')).toBe(true);
-	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null });
+	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null, played: [] });
 	const firstRound = guest.ballot()!.roundId;
 	expect(await host.request.emitWithAck('lobby:confirmGame', firstRound, 'quixx')).toBe(true);
 	await expect.poll(guest.ballot).toBeNull();
@@ -201,7 +201,7 @@ it('keeps readiness when the host plays the current game from a reopened ballot'
 	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
 	const guest = await participant();
 	expect(await guest.request.emitWithAck('lobby:join', roomCode, 'Guest')).toMatchObject({ success: true });
-	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null });
+	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null, played: [] });
 	expect(await host.request.emitWithAck('lobby:confirmGame', guest.ballot()!.roundId, 'quixx')).toBe(true);
 	expect(await guest.request.emitWithAck('lobby:ready', true)).toBe(true);
 	await expect.poll(guest.ballot).toBeNull();
@@ -220,7 +220,7 @@ it('refuses to keep a current game the room has outgrown, and keeps it once it f
 	const guest = await participant();
 	expect(await guest.request.emitWithAck('lobby:join', roomCode, 'Guest')).toMatchObject({ success: true });
 	for (let i = 0; i < 2; i++) expect(await host.request.emitWithAck('lobby:addBot')).toBe(true);
-	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null });
+	await expect.poll(guest.ballot).toMatchObject({ currentGameId: null, played: [] });
 	expect(await host.request.emitWithAck('lobby:confirmGame', guest.ballot()!.roundId, 'hearts')).toBe(true);
 	expect(await guest.request.emitWithAck('lobby:ready', true)).toBe(true);
 	await expect.poll(guest.ballot).toBeNull();
@@ -288,4 +288,28 @@ it('applies and preserves house rules, then clears them on a switch', async () =
 	expect(await host.request.emitWithAck('lobby:selectGame', 'euchre')).toBe(true);
 	expect(await host.request.emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
 	await expect.poll(guest.houseRules).toEqual({});
+});
+
+it('sends the games this room has played with the ballot, most recent first', async () => {
+	const host = await participant();
+	const { roomCode } = await host.request.emitWithAck('lobby:create', 'Host');
+	expect(await host.request.emitWithAck('lobby:addBot')).toBe(true);
+	await expect.poll(host.ballot).toMatchObject({ played: [] });
+
+	async function play(gameId: string) {
+		const round = host.ballot()!.roundId;
+		expect(await host.request.emitWithAck('lobby:confirmGame', round, gameId)).toBe(true);
+		const [started] = await new Promise<[boolean, string?]>((resolve) => host.socket.emit('lobby:startGame', (success: boolean, error?: string) => resolve([success, error])));
+		expect(started).toBe(true);
+		host.socket.emit('lobby:resetGame');
+		await expect.poll(() => rm.getRoom(roomCode)?.status).toBe('waiting');
+		expect(await host.request.emitWithAck('lobby:selectGame', null)).toBe(true);
+		await expect.poll(host.ballot).toMatchObject({ currentGameId: gameId });
+	}
+
+	await play('quixx');
+	expect(host.ballot()?.played).toEqual([{ gameId: 'quixx', count: 1 }]);
+	await play('kings-corner');
+	await play('quixx');
+	expect(host.ballot()?.played).toEqual([{ gameId: 'quixx', count: 2 }, { gameId: 'kings-corner', count: 1 }]);
 });

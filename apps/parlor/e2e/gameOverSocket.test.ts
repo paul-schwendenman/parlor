@@ -1,4 +1,5 @@
 import { test, expect, type Page, type WebSocket } from '@playwright/test';
+import { rulesFromSheet } from './lobbyHelpers.js';
 
 /**
  * Inside the parlor app, a game's GameOverScreen must reuse the page's socket.
@@ -71,9 +72,9 @@ for (const game of ['Crazy Eights', 'Quixx', 'Kings Corner']) {
 
       await host.getByRole('button', { name: 'Change game', exact: true }).click();
       await expect(host.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
-      // Any game the room fits can be played from its rules sheet.
-      await host.getByRole('button', { name: `How to play ${game}`, exact: true }).click();
-      await host.getByRole('dialog').getByRole('button', { name: `Play ${game}`, exact: true }).click();
+      // Any game the room fits can be played from its rules sheet, found in the browse sheet.
+      const rules = await rulesFromSheet(host, game);
+      await rules.getByRole('button', { name: `Play ${game}`, exact: true }).click();
       await expect(host.getByRole('heading', { name: game, exact: true })).toBeVisible();
     } finally {
       await hostContext.close();

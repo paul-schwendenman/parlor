@@ -17,6 +17,9 @@ const UNCLAIMED_SCREEN_MS = 30 * 60_000;
 
 type GameRules = Pick<GameMeta, 'id' | 'minPlayers' | 'maxPlayers' | 'supportsBots'> & Partial<Pick<GameMeta, 'displayModes'>>;
 
+/** How many game starts a room remembers for its ballot. */
+export const MAX_PLAY_HISTORY = 50;
+
 export interface GameRoom {
   code: string;
   /** Empty in a shared-screen room until the first player joins. */
@@ -39,6 +42,11 @@ export interface GameRoom {
   createdAt: number;
   /** playerId -> reconnect token. Never sent to clients. */
   reconnectTokens: Map<string, string>;
+  /**
+   * Game ids in the order this room started them (restarts count). The lobby
+   * survives between games, so the ballot can offer what the group has played.
+   */
+  playHistory: string[];
 }
 
 export interface DisconnectResult {
@@ -211,6 +219,7 @@ export class RoomManager {
       status: 'waiting',
       createdAt: Date.now(),
       reconnectTokens: new Map(),
+      playHistory: [],
     };
     this.rooms.set(code, room);
     recordMetric('rooms');
@@ -403,6 +412,11 @@ export class RoomManager {
     });
     this.instances.set(room, instance);
     room.status = 'playing';
+    if (room.gameId) {
+      room.playHistory.push(room.gameId);
+      // A marathon room only needs its recent games.
+      if (room.playHistory.length > MAX_PLAY_HISTORY) room.playHistory.shift();
+    }
     room.gameParticipants = new Set(players.map((player) => player.id));
     return players;
   }

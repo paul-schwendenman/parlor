@@ -195,6 +195,8 @@ export interface GameBallotSnapshot {
    * until the host plays another; `lobby:keepGame` restores it unchanged.
    */
   currentGameId: string | null;
+  /** Games this room has started, most recently played first, with how often. */
+  played?: { gameId: string; count: number }[];
 }
 
 /** Why the host role moved, sent with `lobby:hostChanged`. */
