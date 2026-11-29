@@ -103,7 +103,7 @@ export class KingsCornerEngine {
   }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as KingsCornerEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   private laid(player: Player, card: Card, target: PilePosition): void {

@@ -88,7 +88,7 @@ export class CrazyEightsEngine {
   }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as CrazyEightsEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   /** Rewrite this player's latest event (an eight gets its called suit; a draw becomes a pass). */

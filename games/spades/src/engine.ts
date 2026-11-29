@@ -56,7 +56,7 @@ export class SpadesEngine {
   }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as SpadesEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   get currentPhase(): SpadesPhase {

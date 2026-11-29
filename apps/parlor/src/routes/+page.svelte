@@ -56,7 +56,9 @@
   });
 
   onMount(() => {
-    joinName = readRememberedPlayerName();
+    // A name typed before the page finished loading wins over the remembered one.
+    const typed = nameInput?.value ?? joinName;
+    joinName = typed.trim() ? typed : readRememberedPlayerName();
     interactive = true;
     // An invite link (or a pasted lobby link) already has the code: the name is next.
     if (prefillCode) nameInput?.focus();

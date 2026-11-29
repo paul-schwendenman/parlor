@@ -55,7 +55,7 @@ export class OhHellEngine {
   }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as OhHellEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   get currentPhase(): OhHellPhase { return this.phase; }

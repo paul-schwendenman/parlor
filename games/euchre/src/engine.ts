@@ -58,7 +58,7 @@ export class EuchreEngine {
   get currentPhase(): EuchrePhase { return this.phase; }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as EuchreEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   private get sittingOut(): number | null {

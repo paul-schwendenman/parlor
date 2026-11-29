@@ -88,7 +88,7 @@ export class QuixxEngine {
   }
 
   private record(event: NewEvent): void {
-    this.log = [...this.log, { ...event, seq: ++this.seq } as QuixxEvent].slice(-LOG_LENGTH);
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   private mark(player: QuixxPlayer, row: RowColor, cellIndex: number): void {
