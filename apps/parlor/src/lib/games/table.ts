@@ -17,7 +17,10 @@ export const TABLE_SIZE = 8;
 /** At most this many "played here" rows, so the picks still offer something new. */
 export const TABLE_PLAYED_MAX = 4;
 
-type TableGame = Pick<GameMeta, 'id' | 'kind' | 'minPlayers' | 'maxPlayers' | 'supportsBots'>;
+type TableGame = Pick<GameMeta, 'id' | 'kind' | 'minPlayers' | 'maxPlayers' | 'supportsBots'> & {
+  /** The game's shelf colour (catalog), so neighbours on the table can differ. */
+  shelf?: string;
+};
 
 export interface TableOptions {
   /** Seated players, bots included. */
@@ -75,6 +78,33 @@ function variedOrder<G extends TableGame>(games: readonly G[], seed: string): G[
 }
 
 /**
+ * Reorder picks so no two neighbouring rows share a shelf colour when the
+ * picks allow it: with 29 games on five colours, colour can't tell games
+ * apart, but a run of three mustard rows reads as one block. Each slot takes
+ * a colour that differs from the row above, the one with the most picks left
+ * (so none is stranded at the end), earliest pick first.
+ */
+function spreadColours<G extends TableGame>(picks: readonly G[], above?: string): G[] {
+  const left = [...picks];
+  const out: G[] = [];
+  let previous = above;
+  while (left.length) {
+    const remaining = new Map<string | undefined, number>();
+    for (const game of left) remaining.set(game.shelf, (remaining.get(game.shelf) ?? 0) + 1);
+    let index = -1;
+    left.forEach((game, i) => {
+      if (game.shelf === previous && game.shelf !== undefined) return;
+      if (index < 0 || (remaining.get(game.shelf) ?? 0) > (remaining.get(left[index].shelf) ?? 0)) index = i;
+    });
+    if (index < 0) index = 0;
+    const [next] = left.splice(index, 1);
+    out.push(next);
+    previous = next.shelf;
+  }
+  return out;
+}
+
+/**
  * The table's rows, in display order: games played here (most recent first),
  * then picks that seat the room as it is, then any other suggested game.
  * Suggestions are never dropped, so the table can grow past TABLE_SIZE.
@@ -103,7 +133,8 @@ export function pickTableGames<G extends TableGame>(games: readonly G[], options
   const open = games.filter((game) => game.id !== currentGameId && !listed.has(game.id) && fitsRoom(game));
   const exact = open.filter((game) => seats(game, Math.max(seatCount, 2)));
   const pool = exact.length ? exact : open;
-  for (const game of variedOrder(pool, roundId).slice(0, Math.max(0, TABLE_SIZE - rows.length))) add(game);
+  const picks = variedOrder(pool, roundId).slice(0, Math.max(0, TABLE_SIZE - rows.length));
+  for (const game of spreadColours(picks, rows.at(-1)?.game.shelf)) add(game);
 
   for (const game of games) {
     if (suggested.has(game.id) && !listed.has(game.id)) add(game);

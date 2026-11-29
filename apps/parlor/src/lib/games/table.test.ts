@@ -75,6 +75,16 @@ describe('pickTableGames', () => {
     for (const { game } of withBots) expect(game.supportsBots).toBe(true);
   });
 
+  it('keeps neighbouring rows in different colours', () => {
+    for (const roundId of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+      for (const seatCount of [1, 2, 4, 6]) {
+        const shelves = pickTableGames(catalog, { ...base, seatCount, roundId }).map((row) => row.game.shelf);
+        const runs = shelves.filter((shelf, i) => i > 0 && shelf === shelves[i - 1]);
+        expect(runs, `${roundId}/${seatCount}: ${shelves.join(' ')}`).toEqual([]);
+      }
+    }
+  });
+
   it('deals a host on their own games for two or more', () => {
     const rows = pickTableGames(catalog, { ...base, seatCount: 1 });
     expect(rows).toHaveLength(TABLE_SIZE);
