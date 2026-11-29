@@ -38,14 +38,9 @@ ssh donnie.mesh-network.wg 'kubectl get pods -n parlor -l app=parlor -o custom-c
 curl -fsS https://parlor.whatsdoom.com/healthz
 ```
 
-The previous pod can still appear as ready while it terminates, even after
-`kubectl rollout status` succeeds. If both pods appear ready, compare their IPs
-with the Parlor Service's EndpointSlice. Confirm the slice lists only the new
-pod's IP, then check the public health endpoint.
+The Deployment uses the `Recreate` strategy. Expect a brief outage while the
+old pod shuts down and the new pod opens the SQLite volume.
 
-```bash
-ssh donnie.mesh-network.wg 'kubectl get pods -n parlor -l app=parlor -o wide; kubectl get endpointslices -n parlor -l kubernetes.io/service-name=parlor -o wide'
-```
 
 ## Crashes and restarts
 
@@ -54,11 +49,10 @@ uncaught exception or unhandled promise rejection and exits non-zero, the kubele
 restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
-**Every room and active game is lost when the process exits.** Room state and
-reconnect credentials are held in process memory. After the replacement server
-starts, it rejects reconnect requests for lost rooms. Clients clear their saved
-session and show a room or game unavailable message with a **Back to home** link.
-Players can create or join a room from there.
+With the recovery volume mounted, started and finished Hearts games restore
+from the last committed snapshot. Players have 60 seconds after startup to
+reconnect to those rooms. Lobby-only rooms and other games are held in process
+memory. Reconnects to expired or lost rooms show the room unavailable message.
 
 To inspect the logs from the previous container after a crash, use the affected
 pod's name from `kubectl get pods -n parlor`:
@@ -130,8 +124,9 @@ kubectl delete namespace parlor  # removes everything
 
 ## Scaling beyond one replica (not yet implemented)
 
-The deployment is pinned to `replicas: 1` because game state (`RoomManager`) lives
-in each pod's memory and Socket.io connections are stateful. Two prerequisites must
+The deployment is pinned to `replicas: 1` because each pod owns its in-memory
+`RoomManager` and Socket.io connections. Hearts snapshots let a replacement
+pod restore a room. Two prerequisites must
 land **before** raising the replica count, or players will be routed to pods that
 don't hold their room:
 
@@ -166,3 +161,25 @@ reach the cluster directly. Options when this becomes worth automating:
 - **Keel** — runs in-cluster, watches GHCR, triggers rollouts automatically (no runner needed)
 
 See `docs/SCALING.md` for broader infrastructure notes.
+
+## Hearts recovery and audit history
+
+Before applying the recovery manifests, check `kubectl get storageclass` for a
+default class that supports SQLite file locking and durable writes. Apply
+`k8s/pvc.yaml` along with the deployment. Check that `parlor-data` is bound
+after the pod is scheduled and that the running app can write to `/data`.
+A node-local volume covers pod replacement on that node. Recovery after disk
+or node loss depends on the provisioner and backups.
+
+The app migrates the database on startup. For local server testing, set
+`PARLOR_DB_PATH` to a writable SQLite file path before starting the built app.
+History contains private cards and is kept for 14 days. Inspect an authorized
+consistent SQLite backup using a client with bound parameters:
+
+```sql
+SELECT match_id, revision, committed_at_ms, build_version, event_kind, actor_id,
+       details_json, state_json
+FROM room_snapshot_history
+WHERE room_code = :room_code
+ORDER BY match_id, revision;
+```
