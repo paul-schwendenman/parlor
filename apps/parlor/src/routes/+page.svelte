@@ -12,6 +12,7 @@
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
   import GameCard from '$lib/components/games/GameCard.svelte';
   import CreateRoomDialog from '$lib/components/games/CreateRoomDialog.svelte';
+  import { readRememberedPlayerName, rememberPlayerName } from '$lib/rememberedPlayerName.js';
 
   let prefillCode = $derived(($page.url.searchParams.get('join') ?? '').trim().toUpperCase());
   let editingCode = $derived(prefillCode.length !== ROOM_CODE_LENGTH || !/^[A-Z0-9]+$/.test(prefillCode));
@@ -55,6 +56,7 @@
   });
 
   onMount(() => {
+    joinName = readRememberedPlayerName();
     interactive = true;
     // An invite link (or a pasted lobby link) already has the code: the name is next.
     if (prefillCode) nameInput?.focus();
@@ -72,13 +74,15 @@
 
   async function handleJoin() {
     if (loading || spectateOnly) return;
+    const playerName = joinName.trim();
     if (!joinCode.trim()) { error = 'Enter the room code from your invite'; return; }
-    if (!joinName.trim()) { error = 'Enter your name so the table knows who you are'; return; }
+    if (!playerName) { error = 'Enter your name so the table knows who you are'; return; }
     loading = true;
     error = '';
     try {
-      const result = await joinRoomAction(joinCode.trim(), joinName.trim());
+      const result = await joinRoomAction(joinCode.trim(), playerName);
       if (result.success) {
+        rememberPlayerName(playerName);
         await goto(resolve('/lobby/[roomCode]', { roomCode: joinCode.trim().toUpperCase() }));
       } else {
         error = result.error ?? 'Failed to join room';

@@ -4,6 +4,7 @@
   import { PLAYER_NAME_MAX_LENGTH } from '@parlor/game-types';
   import { createRoomAction } from '$lib/stores/socketClient.js';
   import { findGame } from '$lib/games/catalog.js';
+  import { readRememberedPlayerName, rememberPlayerName } from '$lib/rememberedPlayerName.js';
 
   interface Props {
     open: boolean;
@@ -24,7 +25,10 @@
   // Native <dialog>: focus moves inside, Escape closes, background is inert.
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      name = readRememberedPlayerName();
+      dialog.showModal();
+    }
     if (!open && dialog.open) dialog.close();
   });
 
@@ -38,11 +42,13 @@
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (loading) return;
-    if (!hostOnly && !name.trim()) { error = 'Add a name so everyone knows who’s hosting.'; return; }
+    const playerName = hostOnly ? null : name.trim();
+    if (playerName === '') { error = 'Add a name so everyone knows who’s hosting.'; return; }
     loading = true;
     error = '';
     try {
-      const roomCode = await createRoomAction(hostOnly ? 'Host' : name.trim(), gameId, hostOnly);
+      const roomCode = await createRoomAction(playerName ?? 'Host', gameId, playerName === null);
+      if (playerName !== null) rememberPlayerName(playerName);
       await goto(resolve('/lobby/[roomCode]', { roomCode }));
     } catch (err) {
       // The server's own reason when it gives one; otherwise say what to try.
