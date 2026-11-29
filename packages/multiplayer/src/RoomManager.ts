@@ -92,7 +92,57 @@ export interface ReconnectResult {
   newHostId?: string;
 }
 
+export interface RoomChange {
+  kind: string;
+  actorId?: string;
+  details?: unknown;
+}
+
+export interface RoomPersistence {
+  save(room: GameRoom, change: RoomChange): void;
+  delete(room: GameRoom, change: RoomChange): void;
+  has(room: GameRoom): boolean;
+}
+
 export class RoomManager {
+  persistence?: RoomPersistence;
+  draining = false;
+
+  commitRoom(roomCode: string, change: RoomChange): void {
+    const room = this.getRoom(roomCode);
+    if (room && !this.draining) this.persistence?.save(room, change);
+  }
+
+  drain(): void {
+    this.draining = true;
+    for (const room of this.rooms.values()) this.invalidateGame(room);
+    for (const id of this.disconnectTimers.keys()) this.clearDisconnectTimer(id);
+    for (const code of this.hostHandoffTimers.keys()) this.clearHostHandoff(code);
+  }
+
+  restoreRoom(room: GameRoom, onExpire: (outcome: ExpiryOutcome) => void): void {
+    const identities = [...room.players.values(), ...(room.displayHost ? [room.displayHost] : [])];
+    if (this.rooms.has(room.code) || identities.some(({ id }) => this.playerToRoom.has(id))) {
+      throw new Error('Duplicate restored room or seat');
+    }
+    this.rooms.set(room.code, room);
+    const status = room.status;
+    const participants = room.gameParticipants;
+    this.beginGame(room, []);
+    room.status = status;
+    room.gameParticipants = participants;
+    recordMetric('rooms');
+    for (const player of identities) {
+      if (RoomManager.isBotPlayer(player.id)) {
+        this.botCounter = Math.max(this.botCounter, Number(player.id.slice(4)) || 0);
+      } else {
+        this.playerToRoom.set(player.id, room.code);
+        player.connected = false;
+        this.scheduleDisconnectTimer(room.code, player.id, onExpire);
+      }
+    }
+  }
+
   private rooms = new Map<string, GameRoom>();
   private readonly instances = new WeakMap<GameRoom, GameInstance>();
   private readonly roomDestroyCallbacks = new WeakMap<GameRoom, () => void>();
@@ -293,7 +343,7 @@ export class RoomManager {
     const players = [...room.players.values()].filter((player) => player.connected);
     if (!this.meetsGameRequirements(room, players)) return null;
 
-    this.resetGame(roomCode);
+    this.resetGame(roomCode, true);
     onReset();
     for (const player of players) player.isReady = true;
     return this.beginGame(room, players, onFailure);
@@ -323,10 +373,11 @@ export class RoomManager {
     return players;
   }
 
-  resetGame(roomCode: string): boolean {
+  resetGame(roomCode: string, restarting = false): boolean {
     const room = this.rooms.get(roomCode.toUpperCase());
     if (!room) return false;
 
+    if (!restarting) this.persistence?.delete(room, { kind: 'return-to-lobby' });
     this.invalidateGame(room);
     room.gameData = null;
     room.status = 'waiting';
@@ -570,12 +621,14 @@ export class RoomManager {
       newHostId = nextHost.id;
     }
 
+    this.commitRoom(room.code, { kind: 'seat-removed', actorId: playerId });
     return { wasHost, newHostId, roomDestroyed: false };
   }
 
   /** Destroy a room, clearing every pending disconnect timer bound to its players. */
   private destroyRoom(room: GameRoom): void {
     const context = this.getErrorContext(room.code);
+    this.persistence?.delete(room, { kind: 'room-closed' });
     this.invalidateGame(room);
     const onDestroyed = this.roomDestroyCallbacks.get(room);
     this.roomDestroyCallbacks.delete(room);
@@ -643,6 +696,7 @@ export class RoomManager {
     const next = [...room.players.values()].find((p) => !p.isBot && p.connected);
     if (!next) return null;
     room.hostId = next.id;
+    this.commitRoom(room.code, { kind: 'host-handoff', actorId: next.id });
     return { roomCode, previousHostId: playerId, newHostId: next.id };
   }
 
@@ -705,7 +759,7 @@ export class RoomManager {
     }
 
     const playerId = this.socketToPlayer.get(socketId);
-    if (!playerId) return null;
+    if (!playerId || this.draining) return null;
     this.socketToPlayer.delete(socketId);
 
     const room = this.getRoomByPlayer(playerId);
@@ -785,7 +839,7 @@ export class RoomManager {
       }
     }
 
-    const reconnectToken = randomUUID();
+    const reconnectToken = this.persistence?.has(room) ? token : randomUUID();
     room.reconnectTokens.set(playerId, reconnectToken);
     this.clearDisconnectTimer(playerId);
     if (this.hostHandoffTimers.get(room.code)?.playerId === playerId) this.clearHostHandoff(room.code);
@@ -793,6 +847,7 @@ export class RoomManager {
     const previousSeat = this.replaceSeat(newSocketId, playerId);
 
     const newHostId = this.assignHostIfAbsent(room, playerId);
+    this.commitRoom(room.code, { kind: 'seat-reconnected', actorId: playerId });
     return { reconnectToken, supersededSocketId, previousSeat, newHostId };
   }
 

@@ -22,12 +22,40 @@ export class WordSplitEngine {
     seats: Seat[],
     private readonly random: RandomInt = secureRandomInt,
     private readonly now = Date.now,
+    restoredRacks?: string[],
   ) {
     this.players = seats.map((seat) => ({
       ...seat, connected: true, ready: false, score: 0, words: new Set(), removed: false,
     }));
-    this.racks = fisherYatesShuffle(RACKS, random);
-    this.startRound();
+    this.racks = restoredRacks ?? fisherYatesShuffle(RACKS, random);
+    if (!restoredRacks) this.startRound();
+  }
+
+  get currentPhase() { return this.phase; }
+
+  snapshot() {
+    const { players, racks, phase, round, letters, results, deadline } = this;
+    return { seats: players.map((seat) => ({ ...seat, bot: false, words: [...seat.words] })), racks, phase, round, letters, results, deadline };
+  }
+
+  static restore(data: unknown): WordSplitEngine {
+    const state = data as ReturnType<WordSplitEngine['snapshot']>;
+    const strings = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+    if (!state || !Array.isArray(state.seats) || state.seats.length < 2 || state.seats.length > 8 ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== state.seats.length ||
+      !state.seats.every((seat) => seat && typeof seat.id === 'string' && typeof seat.name === 'string' &&
+        typeof seat.connected === 'boolean' && typeof seat.removed === 'boolean' && Number.isSafeInteger(seat.score)) ||
+      !['writing', 'reveal', 'game-over'].includes(state.phase) || !Number.isSafeInteger(state.deadline) ||
+      !Number.isSafeInteger(state.round) || state.round < 1 || !Array.isArray(state.results) ||
+      !strings(state.racks) || state.racks.length < ROUNDS || !strings(state.letters) ||
+      state.round > ROUNDS || !state.seats.every((seat) => typeof seat.ready === 'boolean' && strings(seat.words))) {
+      throw new Error('Invalid WordSplit snapshot');
+    }
+    const { seats, phase, round, letters, results, deadline } = structuredClone(state);
+    const engine = new WordSplitEngine(seats, secureRandomInt, Date.now, [...state.racks]);
+    engine.players.splice(0, engine.players.length, ...seats.map((seat) => ({ ...seat, words: new Set(seat.words) })));
+    Object.assign(engine, { phase, round, letters, results, deadline });
+    return engine;
   }
 
   get gameOver() { return this.phase === 'game-over'; }

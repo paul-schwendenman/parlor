@@ -1,4 +1,4 @@
-import { aceHighRankValue, cardEquals, createDeck, SUITS, type Card } from '@parlor/cards';
+import { aceHighRankValue, cardEquals, createDeck, parseCard, SUITS, type Card } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { legalCards, scoreRound, winningPlay, winsAgainst } from './rules.js';
@@ -39,12 +39,69 @@ export class SpadesEngine {
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly goal = 500,
+    deal = true,
   ) {
     if (players.length !== NUM_SEATS) throw new GameRuleError('Spades requires four players.');
     this.seats = players.map((player, index) => ({
       ...player, team: index % 2 === 0 ? 0 : 1, connected: true, hand: [], bid: null, tricks: 0,
     }));
-    this.deal();
+    if (deal) this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  snapshot() {
+    const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, spadesBroken, goal } = this;
+    return { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, spadesBroken, goal };
+  }
+
+  static restore(data: unknown): SpadesEngine {
+    const state = data as ReturnType<SpadesEngine['snapshot']>;
+    const integer = (value: unknown) => Number.isSafeInteger(value);
+    const seatIndex = (index: number) => integer(index) && index >= 0 && index < 4;
+    if (!state || !Array.isArray(state.seats) || state.seats.length !== 4 ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== 4 ||
+      !state.seats.every((seat, index) => seat && typeof seat.id === 'string' &&
+        typeof seat.name === 'string' && typeof seat.bot === 'boolean' &&
+        typeof seat.connected === 'boolean' && seat.team === index % 2 &&
+        Array.isArray(seat.hand) && seat.hand.every((card) => !!parseCard(card))) ||
+      !['bidding', 'playing', 'trick-won', 'round-scoring', 'game-over'].includes(state.phase) ||
+      !seatIndex(state.dealer) || !seatIndex(state.active) || !integer(state.round) || state.round < 1 ||
+      !integer(state.trickNumber) || state.trickNumber < 1 || state.trickNumber > HAND_SIZE ||
+      !Array.isArray(state.trick) || state.trick.length > 4 ||
+      !state.trick.every((play) => play && state.seats.some((seat) => seat.id === play.playerId) && !!parseCard(play.card)) ||
+      (state.trickWinnerId !== null && !state.seats.some((seat) => seat.id === state.trickWinnerId)) ||
+      (state.winningTeam !== null && ![0, 1].includes(state.winningTeam)) ||
+      !integer(state.goal) || state.goal <= 0 || (state.pendingAt !== null && !integer(state.pendingAt)) ||
+      !Array.isArray(state.teams) || state.teams.length !== 2 ||
+      typeof state.spadesBroken !== 'boolean' ||
+      !state.teams.every((team, index) => team?.team === index && integer(team.score) && integer(team.bags) &&
+        (team.roundScore === null || ['bidPoints', 'bagPoints', 'nilPoints', 'bagPenalty', 'total', 'bags']
+          .every((key) => integer(team.roundScore?.[key as keyof RoundScore])))) ||
+      !state.seats.every(({ bid, tricks }) => (bid === null || integer(bid) && bid >= 0 && bid <= HAND_SIZE) &&
+        integer(tricks) && tricks >= 0 && tricks <= HAND_SIZE)) {
+      throw new Error('Invalid Spades snapshot');
+    }
+
+    const engine = new SpadesEngine(state.seats, secureRandomInt, state.goal, false);
+    const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, spadesBroken } = structuredClone(state);
+    engine.seats.splice(0, engine.seats.length, ...seats);
+    engine.teams[0] = teams[0];
+    engine.teams[1] = teams[1];
+    Object.assign(engine, { phase, dealer, active, round, trickNumber, trick, trickWinnerId,
+      winningTeam, pendingAt, spadesBroken });
+    return engine;
+  }
+
+  hasConnectedHuman(): boolean {
+    return this.seats.some((seat) => seat.connected && !seat.bot);
+  }
+
+  isBot(id: string): boolean {
+    return this.seats.some((seat) => seat.id === id && seat.bot);
   }
 
   get currentPhase(): SpadesPhase {

@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795932411013,
+      "tag": "0000_hearts_recovery",
+      "breakpoints": true
+    }
+  ]
+}
