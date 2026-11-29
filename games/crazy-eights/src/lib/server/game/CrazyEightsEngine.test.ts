@@ -204,3 +204,50 @@ describe('CrazyEightsEngine absent seats and the draw pile (plan 3.9)', () => {
     expect(engine.getPlayerView('player-0').winner).toEqual({ id: 'player-1', name: 'Player 1' });
   });
 });
+
+describe('table log for the shared screen', () => {
+  it('records plays with the called suit, draws, and passes, and tallies each seat', () => {
+    const engine = createTestEngine(2);
+    engine['discardPile'] = [{ suit: 'spades', rank: '5' }];
+    engine['players'][0].hand = [{ suit: 'spades', rank: '8' }, { suit: 'clubs', rank: '2' }];
+    engine['players'][1].hand = [{ suit: 'diamonds', rank: '9' }, { suit: 'clubs', rank: '3' }];
+    engine['drawPile'] = [{ suit: 'clubs', rank: 'K' }, { suit: 'diamonds', rank: '4' }];
+
+    engine.playCard('player-0', { suit: 'spades', rank: '8' });
+    engine.chooseSuit('player-0', 'hearts');
+    engine.drawCard('player-1'); // the 4 of diamonds: not hearts, so the turn passes
+    engine.drawCard('player-0'); // the king of clubs: no hearts either
+
+    const view = engine.getSpectatorView();
+    expect(view.log.map(({ seq: _seq, ...event }) => event)).toEqual([
+      { kind: 'play', playerId: 'player-0', card: { suit: 'spades', rank: '8' }, called: 'hearts' },
+      { kind: 'draw', playerId: 'player-1', passed: true },
+      { kind: 'draw', playerId: 'player-0', passed: true },
+    ]);
+    expect(view.players.map(({ played, eights, drawn }) => ({ played, eights, drawn }))).toEqual([
+      { played: 1, eights: 1, drawn: 1 },
+      { played: 0, eights: 0, drawn: 1 },
+    ]);
+  });
+
+  it('turns a draw into a pass when the player keeps a playable card', () => {
+    const engine = createTestEngine(2);
+    engine['discardPile'] = [{ suit: 'spades', rank: '5' }];
+    engine['players'][0].hand = [{ suit: 'clubs', rank: '2' }];
+    engine['drawPile'] = [{ suit: 'spades', rank: '9' }];
+    engine.drawCard('player-0');
+    expect(engine.getSpectatorView().log.at(-1)).toMatchObject({ kind: 'draw', passed: false });
+    engine.pass('player-0');
+    const log = engine.getSpectatorView().log;
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ kind: 'draw', playerId: 'player-0', passed: true });
+  });
+
+  it('keeps only the latest 16 events', () => {
+    const engine = createTestEngine(2);
+    for (let i = 0; i < 20; i++) engine['record']({ kind: 'away', playerId: 'player-0' });
+    const log = engine.getSpectatorView().log;
+    expect(log).toHaveLength(16);
+    expect(log.at(-1)?.seq).toBe(20);
+  });
+});

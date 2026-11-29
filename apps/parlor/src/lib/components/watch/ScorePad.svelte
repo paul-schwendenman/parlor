@@ -24,6 +24,8 @@
     id: string;
     name: string;
     seat: number;
+    /** A team row: each partner's seat colour, overlapped, in place of the single dot. */
+    members?: { name: string; seat: number }[];
     cells: PadCell[];
     total: string | number;
     /** Holding the lead (or the win, at the end). */
@@ -46,12 +48,15 @@
     /** The full-width finale size. */
     large?: boolean;
   } = $props();
+
+  // Header text runs at 0.85 of the cell size, so the widest value usually sets the column.
+  let totalChars = $derived(Math.max(String(totalLabel).length * 0.76, ...rows.map((row) => String(row.total).length)));
 </script>
 
 <section class="pad" class:large aria-label={title}>
   <h3>{title}</h3>
   <div class="sheet">
-    <table style:--cols={columns.length}>
+    <table style:--cols={columns.length} style:--total-chars={totalChars}>
       <thead>
         <tr>
           <th scope="col" class="who"><span class="sr-only">Player</span></th>
@@ -71,7 +76,14 @@
         {#each rows as row (row.id)}
           <tr class:active={row.active} class:away={row.away}>
             <th scope="row" class="who">
-              <span class="name"><SeatDot name={row.name} seat={row.seat} /><span class="text">{row.name}</span></span>
+              <span class="name">
+                {#if row.members?.length}
+                  <span class="dots">{#each row.members as member (member.seat)}<SeatDot name={member.name} seat={member.seat} />{/each}</span>
+                {:else}
+                  <SeatDot name={row.name} seat={row.seat} />
+                {/if}
+                <span class="text">{row.name}</span>
+              </span>
             </th>
             {#each row.cells as cell, index (columns[index]?.key ?? index)}
               <td class:current={columns[index]?.current} class:faint={cell.tone === 'faint'} aria-label={cell.label}>
@@ -108,12 +120,15 @@
   thead th { padding-block: 0.45em; border-bottom: 2px solid var(--color-espresso); font-weight: 900; font-size: 0.85em; color: var(--color-ink-muted); }
   tbody tr + tr :is(th, td) { border-top: 1px solid rgba(59, 47, 47, 0.18); }
 
-  .who { width: 30%; padding-inline: 0.6em 0.3em; text-align: left; }
-  .large .who { width: 22%; }
-    /* Names stay put while a narrow sheet scrolls. */
+  /* Names get what the score columns leave: wide with a few columns, a third or less with a full pad. */
+  .who { width: clamp(26%, calc(48% - var(--cols) * 2.2%), 42%); padding-inline: 0.6em 0.3em; text-align: left; }
+  .large .who { width: clamp(20%, calc(40% - var(--cols) * 2%), 36%); }
+  /* Names stay put while a narrow sheet scrolls. */
   .who { position: sticky; left: 0; z-index: 1; background: var(--color-paper); }
   .name { display: flex; align-items: center; gap: 0.45em; min-width: 0; font-weight: 900; }
-  .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .text { min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .dots { display: inline-flex; flex: none; }
+  .dots > :global(* + *) { margin-left: -0.55em; }
   .away .text { color: var(--color-ink-muted); }
 
   /* Whose turn: the name row lifts onto butter. */
@@ -129,7 +144,7 @@
   .ring { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75em; height: 1.55em; margin-block: -0.25em; box-sizing: border-box; padding-inline: 0.12em; border: 1.5px solid currentColor; border-radius: 999px; }
   .large .ring { border-width: 2px; }
 
-  .total { width: 3.4em; border-left: 2px solid var(--color-espresso); font-weight: 900; font-size: 1.12em; }
+  .total { width: max(3.4em, calc(var(--total-chars) * 0.62em + 1em)); border-left: 2px solid var(--color-espresso); font-weight: 900; font-size: 1.12em; }
   thead .total { font-size: 0.85em; }
   td.leader { background: var(--color-mustard-tint); }
   tr.active td.leader { background: var(--color-mustard); }

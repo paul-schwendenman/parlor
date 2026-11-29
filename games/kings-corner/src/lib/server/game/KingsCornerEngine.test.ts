@@ -358,3 +358,37 @@ describe('empty-stock impasse', () => {
     });
   });
 });
+
+describe('table log for the shared screen', () => {
+  it('records draws, plays, kings, pile moves and passes, and tallies each seat', () => {
+    const engine = new KingsCornerEngine(makePlayers(2), 'LOG');
+    const piles = engine['piles'];
+    for (const pos of [...CARDINAL_POSITIONS, ...CORNER_POSITIONS]) piles.set(pos, []);
+    piles.set('north', [{ suit: 'hearts', rank: '9' }]);
+    piles.set('south', [{ suit: 'spades', rank: '10' }]);
+    engine['players'][0].hand = [{ suit: 'clubs', rank: '8' }, { suit: 'diamonds', rank: 'K' }, { suit: 'hearts', rank: '2' }];
+    engine['drawPile'] = [{ suit: 'clubs', rank: '4' }];
+
+    engine.drawCard('player-0');
+    engine.playCard('player-0', { suit: 'clubs', rank: '8' }, 'north');
+    engine.playCard('player-0', { suit: 'diamonds', rank: 'K' }, 'northeast');
+    engine.movePile('player-0', 'north', 'south');
+    engine.endTurn('player-0');
+    // The stock is empty now: player 1 has nothing to draw and passes without playing.
+    engine['players'][1].hand = [{ suit: 'clubs', rank: '5' }];
+    engine.endTurn('player-1');
+
+    const view = engine.getSpectatorView();
+    expect(view.log.map(({ seq: _seq, ...event }) => event)).toEqual([
+      { kind: 'draw', playerId: 'player-0' },
+      { kind: 'play', playerId: 'player-0', card: { suit: 'clubs', rank: '8' }, target: 'north' },
+      { kind: 'play', playerId: 'player-0', card: { suit: 'diamonds', rank: 'K' }, target: 'northeast' },
+      { kind: 'move', playerId: 'player-0', from: 'north', to: 'south', card: { suit: 'hearts', rank: '9' } },
+      { kind: 'pass', playerId: 'player-1' },
+    ]);
+    expect(view.players.map(({ played, kings, moves }) => ({ played, kings, moves }))).toEqual([
+      { played: 2, kings: 1, moves: 1 },
+      { played: 0, kings: 0, moves: 0 },
+    ]);
+  });
+});

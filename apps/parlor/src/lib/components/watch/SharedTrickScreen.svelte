@@ -6,7 +6,7 @@
   import SharedScores from './SharedScores.svelte';
 
   let {
-    title, detail, round, trickNumber, players, plays, winnerId, trump, exposedCard, rows, scoreTitle = 'Standings', rail, finale, scene,
+    title, detail, round, trickNumber, players, plays, winnerId, trump, exposedCard, rows = [], scoreTitle = 'Standings', rail, finale, scene,
   }: {
     title: string;
     detail?: string;
@@ -17,7 +17,8 @@
     winnerId?: string | null;
     trump?: CardSuit | null;
     exposedCard?: GameView<'hearts'>['trick'][number]['card'] | null;
-    rows: { id: string; name: string; value: string | number; detail?: string; active?: boolean }[];
+    /** The plain standings list, for a game without its own rail. */
+    rows?: { id: string; name: string; value: string | number; detail?: string; active?: boolean }[];
     scoreTitle?: string;
     /** Replaces the standings list with the game's own scorer's rail. */
     rail?: Snippet;
@@ -39,14 +40,14 @@
     {@render scene()}
   {:else if trickNumber !== undefined}
     <div class="trick">
-      <TrickTable seats={players.map(({ id, name }) => ({ id, label: name }))} {plays} {winnerId} title={`Round ${round} · Trick ${trickNumber}`}>
+      <TrickTable seats={players.map(({ id, name }) => ({ id, label: name }))} {plays} {winnerId} title={`Hand ${round} · Trick ${trickNumber}`}>
         {#snippet aside()}{trump ? `Trump · ${SUIT_NAMES[trump]}` : ''}{/snippet}
       </TrickTable>
     </div>
   {:else if exposedCard}
     <div class="up-card"><PlayingCard rank={exposedCard.rank} suit={exposedCard.suit} /></div>
   {:else}
-    <p>Round {round}{trump ? ` · Trump is ${SUIT_NAMES[trump]}` : ''}</p>
+    <p>Hand {round}{trump ? ` · Trump is ${SUIT_NAMES[trump]}` : ''}</p>
   {/if}
 </SharedBoard>
 

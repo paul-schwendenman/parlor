@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import { Felt } from '@parlor/ui';
 
-  let { title, detail, children, sidebar, finale }: {
+  let { title, detail, children, sidebar, finale, label = 'Public table' }: {
     title: string;
     detail?: string;
     children: Snippet;
@@ -10,11 +10,13 @@
     sidebar?: Snippet;
     /** Shown under the table at full width: the final score pad, the winning sheet. */
     finale?: Snippet;
+    /** The table's accessible name. */
+    label?: string;
   } = $props();
 </script>
 
 <div class="board" class:solo={!sidebar}>
-  <Felt label="Public table">
+  <Felt {label}>
     <div class="stage">
       <div role="status">
         <h2>{title}</h2>

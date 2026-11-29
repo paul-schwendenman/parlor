@@ -8,6 +8,7 @@ import type {
   CrazyEightsAction,
   CrazyEightsPlayerView,
   CrazyEightsConfig,
+  CrazyEightsEvent,
 } from '../../types/game.js';
 import { DEFAULT_CONFIG, SUITS } from '../../types/game.js';
 import { canPlayCard, getPlayableCards } from '../../game/validation.js';
@@ -17,7 +18,15 @@ interface Player {
   name: string;
   hand: Card[];
   connected: boolean;
+  played: number;
+  eights: number;
+  drawn: number;
 }
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = CrazyEightsEvent extends infer E ? E extends CrazyEightsEvent ? Omit<E, 'seq'> : never : never;
 
 export class CrazyEightsEngine {
   private players: Player[];
@@ -33,6 +42,8 @@ export class CrazyEightsEngine {
   private config: CrazyEightsConfig;
   /** Seats whose player left for good: out of the turn order (plan 3.9). */
   private removed = new Set<string>();
+  private log: CrazyEightsEvent[] = [];
+  private seq = 0;
 
   constructor(
     playerInfos: { id: string; name: string }[],
@@ -53,6 +64,9 @@ export class CrazyEightsEngine {
       name: p.name,
       hand: [],
       connected: true,
+      played: 0,
+      eights: 0,
+      drawn: 0,
     }));
 
     // Deal cards
@@ -71,6 +85,19 @@ export class CrazyEightsEngine {
     }
     this.discardPile.push(deck.splice(startCardIndex, 1)[0]);
     this.drawPile = deck;
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq } as CrazyEightsEvent].slice(-LOG_LENGTH);
+  }
+
+  /** Rewrite this player's latest event (an eight gets its called suit; a draw becomes a pass). */
+  private amendLast(playerId: string, amend: (event: CrazyEightsEvent) => NewEvent | null): void {
+    const last = this.log.at(-1);
+    const next = last && last.playerId === playerId ? amend(last) : null;
+    if (!next) return;
+    this.log = this.log.slice(0, -1);
+    this.record(next);
   }
 
   getPhase(): CrazyEightsPhase {
@@ -134,6 +161,9 @@ export class CrazyEightsEngine {
     player.hand.splice(cardIndex, 1);
     this.discardPile.push(handCard);
     this.declaredSuit = null;
+    player.played += 1;
+    if (handCard.rank === '8') player.eights += 1;
+    this.record({ kind: 'play', playerId, card: handCard });
 
     // Check win
     if (player.hand.length === 0) {
@@ -166,6 +196,7 @@ export class CrazyEightsEngine {
     }
 
     this.declaredSuit = suit;
+    this.amendLast(playerId, (event) => event.kind === 'play' ? { kind: 'play', playerId, card: event.card, called: suit } : null);
     this.advanceTurn();
   }
 
@@ -197,13 +228,14 @@ export class CrazyEightsEngine {
 
     const drawn = this.drawPile.pop()!;
     player.hand.push(drawn);
+    player.drawn += 1;
     this.drawnThisTurn = true;
     this.drewCard = drawn;
 
     // If the drawn card is not playable, auto-advance
-    if (!canPlayCard(drawn, this.getTopDiscard(), this.declaredSuit)) {
-      this.advanceTurn();
-    }
+    const stuck = !canPlayCard(drawn, this.getTopDiscard(), this.declaredSuit);
+    this.record({ kind: 'draw', playerId, passed: stuck });
+    if (stuck) this.advanceTurn();
   }
 
   pass(playerId: string): void {
@@ -220,6 +252,7 @@ export class CrazyEightsEngine {
       throw new GameRuleError('Must draw before passing');
     }
 
+    this.amendLast(playerId, (event) => event.kind === 'draw' ? { kind: 'draw', playerId, passed: true } : null);
     this.advanceTurn();
   }
 
@@ -256,6 +289,9 @@ export class CrazyEightsEngine {
         cardCount: p.hand.length,
         connected: p.connected,
         isBot: RoomManager.isBotPlayer(p.id),
+        played: p.played,
+        eights: p.eights,
+        drawn: p.drawn,
       })),
       myIndex,
       activePlayerIndex: this.activePlayerIndex,
@@ -270,6 +306,7 @@ export class CrazyEightsEngine {
       phase: this.phase,
       winner: this.winner,
       gameOver: this.phase === 'game-over',
+      log: [...this.log],
     };
   }
 
@@ -282,6 +319,9 @@ export class CrazyEightsEngine {
         cardCount: p.hand.length,
         connected: p.connected,
         isBot: RoomManager.isBotPlayer(p.id),
+        played: p.played,
+        eights: p.eights,
+        drawn: p.drawn,
       })),
       myIndex: -1,
       activePlayerIndex: this.activePlayerIndex,
@@ -296,6 +336,7 @@ export class CrazyEightsEngine {
       phase: this.phase,
       winner: this.winner,
       gameOver: this.phase === 'game-over',
+      log: [...this.log],
     };
   }
 
@@ -355,6 +396,7 @@ export class CrazyEightsEngine {
       const randomSuit = SUITS[this.randomInt(SUITS.length)];
       this.chooseSuit(playerId, randomSuit);
     } else if (this.phase === 'playing') {
+      this.record({ kind: 'away', playerId });
       this.advanceTurn();
     }
   }

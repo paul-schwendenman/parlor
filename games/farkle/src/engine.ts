@@ -1,7 +1,12 @@
 import { GameRuleError } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { DEFAULT_RULES, DICE_PER_ROLL, scoreDice, scoringSelections } from './rules.js';
-import type { FarkleAction, FarkleRules, FarkleView } from './types.js';
+import type { FarkleAction, FarkleEvent, FarkleRules, FarkleTurn, FarkleView } from './types.js';
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = FarkleEvent extends infer E ? E extends FarkleEvent ? Omit<E, 'seq'> : never : never;
 
 type Seat = Pick<FarkleView['players'][number], 'id' | 'name' | 'bot'>;
 
@@ -17,11 +22,19 @@ export class FarkleEngine {
   private readonly rules: FarkleRules;
   private penalty = 0;
   private finalTrigger: number | null = null;
+  private round = 1;
+  private readonly turns: FarkleTurn[] = [];
+  private log: FarkleEvent[] = [];
+  private seq = 0;
 
   constructor(seats: Seat[], private readonly random: RandomInt = secureRandomInt, rules: Partial<FarkleRules> = {}) {
     this.rules = { ...DEFAULT_RULES, ...rules };
     this.players = seats.map((seat) => ({ ...seat, connected: true, out: false, score: 0, onBoard: false, farkles: 0 }));
     this.active = random(seats.length);
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq } as FarkleEvent].slice(-LOG_LENGTH);
   }
 
   private get player() { return this.players[this.active]; }
@@ -58,10 +71,14 @@ export class FarkleEngine {
         this.dice = Array.from({ length: this.diceToRoll }, () => this.random(6) + 1);
         this.rollNumber++;
         this.phase = scoringSelections(this.dice, this.rules).length ? 'selecting' : 'bust';
-        if (this.phase === 'bust' && this.rules.threeFarkles && ++this.player.farkles === 3) {
-          this.penalty = Math.min(this.rules.threeFarkles, this.player.score);
-          this.player.score -= this.penalty;
-          this.player.farkles = 0;
+        if (this.phase === 'bust') {
+          if (this.rules.threeFarkles && ++this.player.farkles === 3) {
+            this.penalty = Math.min(this.rules.threeFarkles, this.player.score);
+            this.player.score -= this.penalty;
+            this.player.farkles = 0;
+          }
+          this.turns.push({ round: this.round, playerId: this.player.id, points: 0, farkle: true, penalty: this.penalty });
+          this.record({ kind: 'farkle', playerId: this.player.id, lost: this.turnScore, penalty: this.penalty });
         }
         break;
       case 'keep': {
@@ -77,6 +94,7 @@ export class FarkleEngine {
         this.kept.push({ dice, points });
         this.turnScore += points;
         this.diceToRoll = this.dice.length - dice.length || DICE_PER_ROLL;
+        if (this.dice.length === dice.length) this.record({ kind: 'hot-dice', playerId: this.player.id, turnScore: this.turnScore });
         this.dice = [];
         this.phase = 'ready';
         break;
@@ -90,9 +108,14 @@ export class FarkleEngine {
             : `Your first bank needs ${this.rules.opening} points.`);
         }
         this.player.score += this.turnScore;
+        this.turns.push({ round: this.round, playerId: this.player.id, points: this.turnScore, farkle: false, penalty: 0 });
+        this.record({ kind: 'bank', playerId: this.player.id, points: this.turnScore, total: this.player.score, firstBank: !this.player.onBoard });
         this.player.onBoard = true;
         this.player.farkles = 0;
-        if (this.finalTrigger === null && this.player.score >= this.rules.target) this.finalTrigger = this.active;
+        if (this.finalTrigger === null && this.player.score >= this.rules.target) {
+          this.finalTrigger = this.active;
+          if (this.rules.ending === 'final-round') this.record({ kind: 'final-round', playerId: this.player.id, total: this.player.score });
+        }
         this.phase = 'banked';
         break;
     }
@@ -118,6 +141,7 @@ export class FarkleEngine {
       this.phase = 'game-over';
       return;
     }
+    if (next <= this.active) this.round++;
     this.active = next;
     this.dice = [];
     this.diceToRoll = DICE_PER_ROLL;
@@ -161,6 +185,9 @@ export class FarkleEngine {
       turnScore: this.turnScore,
       canBank: this.canBank,
       finalRound: this.finalTrigger !== null && this.rules.ending === 'final-round',
+      round: this.round,
+      turns: this.turns.map((turn) => ({ ...turn })),
+      log: [...this.log],
     };
   }
 }

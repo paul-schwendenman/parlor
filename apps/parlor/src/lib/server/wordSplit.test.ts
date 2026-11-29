@@ -47,3 +47,22 @@ it('enforces deadlines, preserves reconnecting lists, and completes three rounds
   engine.act('a', { type: 'finish', round: 3 });
   expect(engine.gameOver).toBe(true);
 });
+
+it('records each revealed round for the shared screen without leaking words while writing', () => {
+  const engine = new WordSplitEngine(seats, keepOrder);
+  engine.act('a', { type: 'submit', word: 'able', round: 1 });
+  engine.act('a', { type: 'submit', word: 'base', round: 1 });
+  engine.act('b', { type: 'submit', word: 'able', round: 1 });
+  const writing = engine.view();
+  expect(writing.players.map(({ found }) => found)).toEqual([2, 1]);
+  expect(writing.rounds).toEqual([]);
+  expect(JSON.stringify(writing)).not.toMatch(/able|base/);
+  engine.act('a', { type: 'finish', round: 1 });
+  engine.act('b', { type: 'finish', round: 1 });
+  expect(engine.view().rounds).toEqual([{
+    round: 1,
+    scores: [{ playerId: 'a', points: 4, words: 1 }, { playerId: 'b', points: 0, words: 0 }],
+    best: { word: 'base', playerId: 'a', points: 4 },
+    shared: ['able'],
+  }]);
+});

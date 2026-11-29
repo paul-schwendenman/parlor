@@ -92,6 +92,8 @@ export interface PendingAction {
 }
 
 export interface LogEntry {
+  /** Increases by one per entry, for a stable key once old entries scroll off. */
+  seq?: number;
   timestamp: number;
   playerId: string;
   message: string;
@@ -110,6 +112,18 @@ export interface GameState {
   pendingActions: PendingAction[];
   gameLog: LogEntry[];
   winnerId: string | null;
+  /** Each crew's tally for the score pad. */
+  tallies: Record<string, CrewTally>;
+}
+
+/** What a crew did over the game, for the shared screen's score pad. */
+export interface CrewTally {
+  /** Lives other crews lost to their attacks (cutlass, mutiny, curse). */
+  hits: number;
+  /** Doubloons taken from other crews (Jolly Roger steals and plunder). */
+  stolen: number;
+  /** The turn they went down on, or null while still afloat. */
+  outOnTurn: number | null;
 }
 
 export interface ResolvedEffect {
@@ -139,6 +153,7 @@ export interface BootyDicePlayerView {
   pendingActions: PendingAction[];
   gameLog: LogEntry[];
   winnerId: string | null;
+  tallies: Record<string, CrewTally>;
   myIndex: number;
   isMyTurn: boolean;
 }
