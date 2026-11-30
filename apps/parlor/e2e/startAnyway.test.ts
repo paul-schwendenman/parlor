@@ -32,7 +32,7 @@ test('the host can start anyway when the only thing missing is a Ready', async (
 		const anyway = page.getByRole('button', { name: 'Start anyway', exact: true });
 		await expect(anyway).toHaveCount(0);
 		await expect(anyway).toBeVisible({ timeout: 12_000 });
-		await expect(anyway).toHaveAccessibleDescription('Waiting for Ruth to get ready.');
+		await expect(anyway).toHaveAccessibleDescription('Waiting for Ruth to get ready. You can start anyway.');
 
 		// Ruth readies up after all: the offer goes, and START is back.
 		await guest.getByRole('button', { name: 'Ready', exact: true }).click();

@@ -284,6 +284,12 @@ export type LobbyClientEvents = {
   'lobby:addBot': (callback: (success: boolean, error?: string) => void) => void;
   'lobby:removeBot': (botId: string, callback: (success: boolean, error?: string) => void) => void;
   /**
+   * Host only, in the lobby: let a disconnected player's seat go now instead
+   * of at the end of the reconnect grace, so one locked phone doesn't hold up
+   * the table. They can rejoin with the room code.
+   */
+  'lobby:releaseAway': (playerId: string, callback: (success: boolean, error?: string) => void) => void;
+  /**
    * Host only, in the lobby: pass the host role to another connected, seated
    * human. On success the room receives `lobby:hostChanged`.
    */

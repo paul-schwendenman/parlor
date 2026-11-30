@@ -92,6 +92,7 @@ typography:
     fontWeight: 700
     lineHeight: 1.3
 rounded:
+  swatch: "5px"
   tile: "10px"
   field: "12px"
   row: "14px"

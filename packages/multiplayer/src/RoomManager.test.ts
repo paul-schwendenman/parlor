@@ -208,6 +208,27 @@ describe('RoomManager disconnect grace', () => {
     expect(rm.getRoom(host.roomCode)?.hostId).toBe(host.playerId);
   });
 
+  it('lets the host release an away player before the grace ends', () => {
+    vi.useFakeTimers();
+    const rm = new RoomManager(60_000);
+    const host = rm.createRoom('sockA', 'Ann');
+    const guest = rm.joinRoom(host.roomCode, 'sockB', 'Bob');
+    const onExpire = vi.fn();
+
+    // Connected players, the host and unknown ids can't be released.
+    expect(rm.releaseAwayPlayer(host.roomCode, guest.playerId!).success).toBe(false);
+    expect(rm.releaseAwayPlayer(host.roomCode, 'nobody').success).toBe(false);
+
+    rm.handleDisconnect('sockB', onExpire);
+    const result = rm.releaseAwayPlayer(host.roomCode, guest.playerId!);
+    expect(result).toMatchObject({ success: true, outcome: { playerId: guest.playerId, wasInGame: false } });
+    expect(rm.getPlayersInRoom(host.roomCode).map((p) => p.id)).toEqual([host.playerId]);
+
+    // The grace timer went with the seat.
+    vi.advanceTimersByTime(60_000);
+    expect(onExpire).not.toHaveBeenCalled();
+  });
+
   it('lobby expiry removes the player and preserves the transferred host', () => {
     vi.useFakeTimers();
     const rm = new RoomManager(1_000);
