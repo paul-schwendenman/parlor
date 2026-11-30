@@ -8,6 +8,7 @@ export type CoupActionMsg =
   | { type: 'declare'; action: CourtAction; targetId?: string }
   | { type: 'challenge'; windowId: number }
   | { type: 'pass'; windowId: number }
+  | { type: 'wait'; windowId: number }
   | { type: 'block'; windowId: number; character: Character }
   | { type: 'prove' }
   | { type: 'expose'; index: number }
@@ -60,7 +61,7 @@ export interface CoupView {
     hand: { character: Character; exposed: boolean }[];
     actions: { action: CourtAction; targets: string[]; bluff: boolean; cost: number }[];
     mustCoup: boolean;
-    respond: null | { challenge: boolean; blocks: { character: Character; bluff: boolean }[] };
+    respond: null | { challenge: boolean; canWait: boolean; blocks: { character: Character; bluff: boolean }[] };
     canProve: boolean;
     canExpose: boolean;
     exchangeOptions: Character[] | null;

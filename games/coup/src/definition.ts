@@ -49,6 +49,8 @@ const game: TypedGameDefinition<'coup', CoupEngine> = {
       ? valid({ type: 'challenge', windowId: input.windowId }) : invalid('Invalid challenge.'),
     pass: (input) => hasExactKeys(input, ['type', 'windowId']) && windowId(input.windowId)
       ? valid({ type: 'pass', windowId: input.windowId }) : invalid('Invalid pass.'),
+    wait: (input) => hasExactKeys(input, ['type', 'windowId']) && windowId(input.windowId)
+      ? valid({ type: 'wait', windowId: input.windowId }) : invalid('Invalid request.'),
     block: (input) => hasExactKeys(input, ['type', 'windowId', 'character']) && windowId(input.windowId) && isOneOf(input.character, CHARACTERS)
       ? valid({ type: 'block', windowId: input.windowId, character: input.character }) : invalid('Invalid block.'),
     prove: typeOnly<CoupActionMsg>('prove'),
@@ -61,7 +63,7 @@ const game: TypedGameDefinition<'coup', CoupEngine> = {
         ? valid({ type: 'keep', indices: [...indices] as number[] }) : invalid('Choose the cards to keep.');
     },
   }),
-  actions: { declare: act, challenge: act, pass: act, block: act, prove: act, expose: act, keep: act },
+  actions: { declare: act, challenge: act, pass: act, wait: act, block: act, prove: act, expose: act, keep: act },
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',

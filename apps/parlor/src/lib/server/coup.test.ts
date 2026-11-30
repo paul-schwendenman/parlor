@@ -48,7 +48,7 @@ it('lets anyone challenge a claim, and the loser of the challenge gives up a car
   // A bluffs Duke and C calls it.
   const bluff = setup({ a: ['captain', 'contessa'], b: ['duke', 'duke'], c: ['assassin', 'ambassador'] });
   bluff.game.act('a', { type: 'declare', action: 'tax' });
-  expect(bluff.game.view('b').me!.respond).toEqual({ challenge: true, blocks: [] });
+  expect(bluff.game.view('b').me!.respond).toEqual({ challenge: true, canWait: true, blocks: [] });
   bluff.game.act('c', { type: 'challenge', windowId: window(bluff.game) });
   rejects(bluff.game, 'b', { type: 'pass', windowId: 1 }, 'Too late');
   expect(bluff.game.view('a').me).toMatchObject({ canProve: false, canExpose: true });
@@ -74,7 +74,7 @@ it('runs the block window after the challenge window and lets a block be challen
   const challengeWindow = window(t.game);
   t.game.act('b', { type: 'pass', windowId: challengeWindow });
   t.game.act('c', { type: 'pass', windowId: challengeWindow });
-  expect(t.game.view('b').me!.respond).toEqual({ challenge: false, blocks: [{ character: 'captain', bluff: true }, { character: 'ambassador', bluff: true }] });
+  expect(t.game.view('b').me!.respond).toEqual({ challenge: false, canWait: true, blocks: [{ character: 'captain', bluff: true }, { character: 'ambassador', bluff: true }] });
   expect(t.game.view('c').me!.respond).toBeNull();
   t.game.act('b', { type: 'block', windowId: window(t.game), character: 'ambassador' });
   expect(t.game.view().phase).toBe('challenge-block');
@@ -174,4 +174,22 @@ it('words the log for each viewer and says why a card is being lost', () => {
   expect(game.view('b').log.at(-1)!.text).toBe('You lose an Assassin.');
   expect(game.view('c').log.at(-1)!.text).toBe('B loses an Assassin.');
   expect(game.view().loseReason).toBeNull();
+});
+
+it('lets each player ask for a moment once, and says when time runs out', () => {
+  const { game, wait } = setup({ a: ['duke', 'captain'], b: ['assassin', 'ambassador'], c: ['contessa', 'duke'] });
+  game.act('a', { type: 'declare', action: 'tax' });
+  const id = window(game);
+  expect(game.view('b').me!.respond).toMatchObject({ canWait: true });
+  game.act('b', { type: 'wait', windowId: id });
+  expect(game.view('b').me!.respond).toMatchObject({ canWait: false });
+  expect(game.view('c').me!.respond).toMatchObject({ canWait: true });
+  rejects(game, 'b', { type: 'wait', windowId: id }, 'already asked');
+  rejects(game, 'a', { type: 'wait', windowId: id }, 'can’t respond');
+  expect(game.view('c').log.at(-1)!.text).toBe('B asks for a moment.');
+
+  expect(wait(15_600)).toBe(false);
+  expect(wait(15_000)).toBe(true);
+  expect(game.view().log.map(({ text }) => text)).toContain('Time’s up: nobody challenges.');
+  expect(game.view()).toMatchObject({ actorId: 'b', players: [{ coins: 5 }, {}, {}] });
 });

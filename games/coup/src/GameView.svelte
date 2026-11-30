@@ -2,7 +2,7 @@
   import type { GameSocket } from '@parlor/multiplayer/client';
   import { tick } from 'svelte';
   import { Button, CardBoard, CharacterCard, Countdown, Felt, GameOver, SeatChip, TurnBanner } from '@parlor/ui';
-  import { ACTION_INFO, CHARACTER_INFO, type Character, type CourtAction } from './rules.js';
+  import { ACTION_INFO, CHARACTER_INFO, COST, type Character, type CourtAction } from './rules.js';
   import type { CoupActionMsg, CoupView } from './types.js';
   import CourtMark from './CourtMark.svelte';
 
@@ -41,6 +41,19 @@
   });
   let me = $derived(view.me);
   let option = $derived(me?.actions.find(({ action }) => action === chosen));
+  /** Free actions first, then the paid ones, so greyed-out choices collect at the end. */
+  const MENU_ORDER: CourtAction[] = ['income', 'foreign-aid', 'tax', 'steal', 'exchange', 'assassinate', 'coup'];
+  /** Every action on the menu: the ones you can't afford stay, greyed, saying what they cost. */
+  let menu = $derived.by(() => {
+    if (!me?.actions.length) return [];
+    if (me.mustCoup) return me.actions.map((legal) => ({ action: legal.action, legal, note: `pay ${legal.cost}` }));
+    return MENU_ORDER.map((action) => {
+      const legal = me.actions.find((option) => option.action === action);
+      const cost = COST[action] ?? 0;
+      const note = !legal ? `needs ${cost} coins` : [legal.bluff && 'bluff', legal.cost && `pay ${legal.cost}`].filter(Boolean).join(' · ');
+      return { action, legal, note };
+    });
+  });
   let deadline = $derived(view.window?.endsInMs == null ? null : Date.now() + view.window.endsInMs);
   let mine = $derived(!!me && ((me.actions.length > 0) || !!me.respond || me.canExpose || !!me.exchangeOptions));
   let standings = $derived(view.players.map((player) => ({
@@ -207,11 +220,15 @@
             {/each}
             <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'pass', windowId })}>Let it go</Button>
           </div>
+          {#if me.respond.canWait}
+            <button type="button" class="moment" disabled={pending} onclick={() => send({ type: 'wait', windowId })}>I need a moment (+15 s)</button>
+          {/if}
         {:else if me?.actions.length}
           <div class="picker" role="group" aria-label="Actions">
-            {#each me.actions as action (action.action)}
-              <Button variant="secondary" pressed={chosen === action.action} disabled={pending} onclick={() => pickAction(action.action)}>
-                {ACTION_INFO[action.action].name}{action.cost ? ` · ${action.cost}` : ''}{action.bluff ? ' · bluff' : ''}
+            {#each menu as item (item.action)}
+              <Button variant="secondary" pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
+                onclick={() => pickAction(item.action)}>
+                <span class="act">{ACTION_INFO[item.action].name}</span>{#if item.note}<span class="act-note">{item.note}</span>{/if}
               </Button>
             {/each}
           </div>
@@ -281,11 +298,12 @@
     </ul>
 
     {#if me}
-      <section class="hand" class:choose={me.canExpose && !pending} aria-label="Your cards" bind:this={handEl}>
+      <section class="hand" class:choose={me.canExpose && !pending} class:swapping={!!me.exchangeOptions} aria-label="Your cards" bind:this={handEl}>
+        {#if me.exchangeOptions}<p class="hand-note">Your hidden cards are in the exchange above.</p>{/if}
         <div class="row">
           {#each me.hand as card, i (i)}
             <CharacterCard name={charName(card.character)} effect={CHARACTER_INFO[card.character].ability}
-              spent={card.exposed} selected={lifted === i} playable={me.canExpose && !card.exposed && !pending}
+              spent={card.exposed} dimmed={!!me.exchangeOptions && !card.exposed} selected={lifted === i} playable={me.canExpose && !card.exposed && !pending}
               onclick={me.canExpose && !card.exposed ? () => tapHand(i) : undefined}>
               {#snippet mark()}<CourtMark character={card.character} />{/snippet}
             </CharacterCard>
@@ -324,7 +342,15 @@
   .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
   .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 420px; }
   .reveal { --card-w: 96px; }
-  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 24vw, 104px); }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 22vw, 104px); }
+  /* Your own hand is read most: big enough that the ability line is real text on a phone. */
+  .hand .row { --card-w: clamp(104px, 30vw, 124px); gap: 12px; }
+  .picker :global(.btn) { display: grid; justify-items: center; align-content: center; gap: 1px; line-height: 1.15; }
+  .act-note { font-size: .75rem; font-weight: 700; opacity: .8; }
+  .moment { font: inherit; font-size: .85rem; font-weight: 700; color: var(--surface-ink); background: none; border: 0; padding: 8px 12px;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .moment:disabled { opacity: .5; cursor: default; }
+  .hand-note { margin: 0; font-size: .85rem; color: var(--color-ink-muted); }
   .log { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px solid var(--color-linen); font-size: .85rem; color: var(--color-ink-muted); display: grid; gap: 4px; text-align: center; }
   .log li:last-child { color: var(--color-espresso); font-weight: 600; }
   .seats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

@@ -27,11 +27,13 @@ interface Turn {
   block: { blocker: number; character: Character } | null;
   challenge: { challenger: number; claimant: number; about: 'action' | 'block' } | null;
 }
-interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; deadlineAt: number | null }
+interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; extended: Set<number>; deadlineAt: number | null }
 
 export interface CoupOptions { windowSeconds: number | null; twoPlayerStartCoin: boolean }
 export const DEFAULT_OPTIONS: CoupOptions = { windowSeconds: 15, twoPlayerStartCoin: true };
 const GRACE_MS = 600;
+/** "I need a moment": how much time one player can add to a window, once. */
+export const MOMENT_MS = 15_000;
 
 export class CoupEngine {
   private readonly seats: Seat[];
@@ -153,6 +155,7 @@ export class CoupEngine {
       case 'declare': return this.declare(i, msg.action, msg.targetId);
       case 'challenge': return this.respond(i, msg.windowId, 'challenge');
       case 'pass': return this.respond(i, msg.windowId, 'pass');
+      case 'wait': return this.wait(i, msg.windowId);
       case 'block': return this.respond(i, msg.windowId, 'block', msg.character);
       case 'prove': return this.prove(i);
       case 'expose': return this.expose(i, msg.index);
@@ -197,7 +200,7 @@ export class CoupEngine {
     this.onQuiet = quiet;
     const seconds = this.options.windowSeconds;
     this.window = {
-      id: ++this.windowSeq, kind, eligible: new Set(eligible), passed: new Set(),
+      id: ++this.windowSeq, kind, eligible: new Set(eligible), passed: new Set(), extended: new Set(),
       deadlineAt: seconds === null ? null : this.now() + seconds * 1000 + GRACE_MS,
     };
   }
@@ -240,9 +243,22 @@ export class CoupEngine {
     this.awaiting = claimant;
   }
 
+  /** A player still deciding adds time to the window, once each. */
+  private wait(i: number, windowId: number) {
+    const window = this.window;
+    if (!window || window.id !== windowId) throw new GameRuleError('Too late, that moment has passed.');
+    if (!window.eligible.has(i) || window.passed.has(i)) throw new GameRuleError('You can’t respond to this.');
+    if (window.extended.has(i)) throw new GameRuleError('You already asked for a moment.');
+    if (window.deadlineAt === null) return;
+    window.extended.add(i);
+    window.deadlineAt += MOMENT_MS;
+    this.note(i, ' ', ['asks', 'ask'], ' for a moment.');
+  }
+
   /** Called by the definition when a window's time is up. */
   expire() {
     if (!this.window || this.window.deadlineAt === null || this.now() < this.window.deadlineAt) return false;
+    this.note(this.window.kind === 'block' ? 'Time’s up: nobody blocks.' : this.window.kind === 'challenge-block' ? 'Time’s up: nobody challenges the block.' : 'Time’s up: nobody challenges.');
     this.closeQuiet();
     return true;
   }
@@ -599,6 +615,7 @@ export class CoupEngine {
         mustCoup: this.phase === 'choose-action' && at === this.active && this.turnStartCoins >= FORCED_COUP,
         respond: canRespond ? {
           challenge: window.kind !== 'block',
+          canWait: window.deadlineAt !== null && !window.extended.has(at),
           blocks: window.kind === 'block' ? (BLOCKERS[turn!.action] ?? []).map((character) => ({ character, bluff: !this.holds(me, character) })) : [],
         } : null,
         canProve: this.phase === 'answer-challenge' && turn?.challenge?.claimant === at && this.holds(me, this.claimOf(turn)),
