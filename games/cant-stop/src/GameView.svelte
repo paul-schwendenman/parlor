@@ -188,7 +188,10 @@
   .controls { width: 100%; display: grid; gap: 12px; justify-items: center; --die-size: 46px; }
   .pairings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; max-width: 420px; }
   .pairings li { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
-    padding: 6px 10px; border-radius: 14px; background: var(--color-cream); color: var(--color-espresso); }
+    padding: 6px 10px; border-radius: 14px; background: var(--color-cream); color: var(--color-espresso);
+    /* A cream slip on the felt: its buttons go back to page ink (see Felt). */
+    --surface-ink: initial; --surface-on-ink: initial; --surface-ink-press: initial;
+    --surface-muted: initial; --surface-disabled-fill: initial; }
   .pairings li.dim { opacity: .55; }
   .pair { display: flex; gap: 8px; --die-size: 22px; }
   .mini { display: flex; gap: 2px; }

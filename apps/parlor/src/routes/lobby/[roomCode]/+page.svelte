@@ -15,8 +15,11 @@
   import { seatTone, initial } from '@parlor/ui';
   import LeaveRoomButton from '$lib/components/LeaveRoomButton.svelte';
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
+  import RulesContent from '$lib/components/lobby/RulesContent.svelte';
   import QrModal from '$lib/components/lobby/QrModal.svelte';
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
+  import FindGameSheet from '$lib/components/lobby/FindGameSheet.svelte';
+  import { tableFromDeal } from '$lib/games/table.js';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -34,6 +37,14 @@
   let houseRulePending = $state(false);
   let houseRuleError = $state('');
   let gameHeading = $state<HTMLHeadingElement>();
+  /** Room notices sit just under the lid here, so they never cover Leave room or the code. */
+  let lidHeight = $state(0);
+  $effect(() => {
+    if (!lidHeight) return;
+    const root = document.documentElement;
+    root.style.setProperty('--room-toast-top', `${lidHeight + 8}px`);
+    return () => root.style.removeProperty('--room-toast-top');
+  });
   let ballotHeading = $state<HTMLHeadingElement>();
 
   onMount(() => {
@@ -98,30 +109,28 @@
   }
 
   $effect(() => {
-    if (playerState.roomCode === roomCode && !playerState.hostOnly && (lobbyState.gameStarting || gameState.view)) {
+    if (playerState.roomCode === roomCode && (lobbyState.gameStarting || gameState.view)) {
       goto(resolve('/game/[roomCode]', { roomCode })).catch(console.error);
     }
   });
 
   let isHost = $derived(!!playerState.id && lobbyState.hostId === playerState.id);
-  let displayHost = $derived(playerState.hostOnly && isHost);
   let spectator = $derived(playerState.roomCode === roomCode && !playerState.id);
   let me = $derived(lobbyState.players.find(p => p.id === playerState.id));
   let selectedGame = $derived(findGame(lobbyState.selectedGameId));
   let houseRules = $derived(lobbyState.houseRules?.gameId === selectedGame?.id ? lobbyState.houseRules?.values : undefined);
-  let showSharedScreen = $derived(displayHost || (isHost && selectedGame?.displayModes.includes('jackbox')));
+  let showSharedScreen = $derived(isHost && selectedGame?.displayModes.includes('jackbox'));
   let gameSupportsAI = $derived(selectedGame?.supportsBots ?? false);
   let botCount = $derived(lobbyState.players.filter(p => p.isBot).length);
   let hasBots = $derived(botCount > 0);
   let botsBlockStart = $derived(hasBots && !!selectedGame && !gameSupportsAI);
   let canStart = $derived(lobbyState.canStart && !!lobbyState.selectedGameId && !botsBlockStart);
   let ballot = $derived(lobbyState.ballot);
-  let availableGames = $derived(displayHost || ballot?.sharedScreenOnly
+  let availableGames = $derived(ballot?.sharedScreenOnly
     ? games.filter(game => game.displayModes.includes('jackbox'))
     : games);
   let seatCount = $derived(lobbyState.players.length);
   let hostName = $derived(lobbyState.players.find(p => p.id === lobbyState.hostId)?.name ?? 'the host');
-  let codeChars = $derived(roomCode.split(''));
   /**
    * "Tap" on a touch screen, "Click" with a mouse. Phones are the common case,
    * so that's the default until the browser says otherwise.
@@ -137,6 +146,11 @@
     lobbyState.players.length > STRIP_MAX ? lobbyState.players.slice(0, STRIP_MAX - 1) : lobbyState.players,
   );
   let stripRest = $derived(lobbyState.players.slice(stripShown.length));
+  /** Up to four people, by first name (bots keep their full "Bot Alice"); '' for a bigger room. */
+  const STRIP_NAMES_MAX = 4;
+  let stripNames = $derived(seatCount > 1 && seatCount <= STRIP_NAMES_MAX
+    ? nameList(lobbyState.players.map(p => ({ name: p.isBot ? p.name : p.name.trim().split(/\s+/)[0] })))
+    : '');
 
   // Ballot. Every game is ranked by votes, playable or not, so the summary
   // never hides a leader; what stands in its way is said alongside it.
@@ -155,19 +169,45 @@
    * that is fixed after keeping, with an invite or a bot.
    */
   let keepableGame = $derived(currentGame && canPlay(currentGame) ? currentGame : undefined);
-  let anyVotes = $derived(availableGames.some(game => (ballot?.totals[game.id] ?? 0) > 0));
-  let votesCast = $derived(availableGames.reduce((sum, game) => sum + (ballot?.totals[game.id] ?? 0), 0));
-  let topVotes = $derived(Math.max(0, ...availableGames.map(game => ballot?.totals[game.id] ?? 0)));
+  /**
+   * The host picks; everyone else suggests. The host's own ballot entry is
+   * their pick (PLAY follows it), so it never counts as a suggestion.
+   */
+  let hostPick = $derived(lobbyState.hostId ? findGame(votes[lobbyState.hostId]) : undefined);
+  let suggesters = $derived(lobbyState.players.filter(p => p.id !== lobbyState.hostId));
+  function suggestionsFor(gameId: string): LobbyPlayer[] {
+    return suggesters.filter(p => votes[p.id] === gameId);
+  }
+  let suggestionTotals = $derived(new Map(availableGames.map(game => [game.id, suggestionsFor(game.id).length])));
+  let anyVotes = $derived(availableGames.some(game => (suggestionTotals.get(game.id) ?? 0) > 0));
+  let votesCast = $derived(availableGames.reduce((sum, game) => sum + (suggestionTotals.get(game.id) ?? 0), 0));
+  let topVotes = $derived(Math.max(0, ...availableGames.map(game => suggestionTotals.get(game.id) ?? 0)));
   let leaders = $derived.by(() => {
     if (!topVotes) return keepableGame ? [keepableGame] : [];
-    return availableGames.filter(game => (ballot?.totals[game.id] ?? 0) === topVotes);
+    return availableGames.filter(game => (suggestionTotals.get(game.id) ?? 0) === topVotes);
   });
-  let suggestionsAhead = $derived(currentGame && topVotes > (ballot?.totals[currentGame.id] ?? 0) ? leaders : []);
-  let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(votersFor(game.id))} suggested ${game.name}.`).join(' '));
-  /** Games the room fits (or could, with more players or a bot), in shelf order. */
-  let shelfGames = $derived(availableGames.filter(game => seatCount <= game.maxPlayers));
-  /** Games with too many people in the room: muted, at the bottom. */
-  let crowdedGames = $derived(availableGames.filter(game => seatCount > game.maxPlayers));
+  let suggestionsAhead = $derived(currentGame && topVotes > (suggestionTotals.get(currentGame.id) ?? 0) ? leaders : []);
+  let suggestionNote = $derived(suggestionsAhead.map(game => `${nameList(suggestionsFor(game.id))} suggested ${game.name}.`).join(' '));
+  /**
+   * The table: a short list everyone sees (games played here, a few picks
+   * that seat the room, then anything suggested from the sheet). The whole
+   * shelf is one tap away in "Find another game". See DISCOVERY-PLAN Phase 5.
+   */
+  let suggestedIds = $derived(new Set(availableGames.filter(game => (ballot?.totals[game.id] ?? 0) > 0).map(game => game.id)));
+  // Dealt by the server once per round, so it holds still as people join.
+  let shelfGames = $derived(ballot ? tableFromDeal(availableGames, ballot.table, {
+    currentGameId: ballot.currentGameId,
+    suggested: suggestedIds,
+  }) : []);
+  /** How often this room has played each game, for "Played here" notes. */
+  let playedCounts = $derived(new Map((ballot?.played ?? []).map(entry => [entry.gameId, entry.count])));
+  /** Games the room could play, or grow into with bots: the sheet's starting count. */
+  // The whole shelf: it doesn't change as people join (the sheet's own
+  // heading says how many seat the room).
+  let findableCount = $derived(availableGames.length);
+  let findOpen = $state(false);
+  /** A game just suggested from the sheet: brought into view once it lands on the table. */
+  let revealGameId = $state<string | null>(null);
   /** The host is the only one here: invite first, and vote while waiting. */
   let alone = $derived(seatCount === 1);
   /**
@@ -181,6 +221,12 @@
     const notes = shelfGames.map(fitNote);
     return notes.every(note => note && note === notes[0]);
   });
+
+  /** The sheet's note: what a game still needs, and that bots can fill it. */
+  function sheetNote(game: CatalogGame): string {
+    const note = fitNote(game);
+    return note && seatCount < game.minPlayers && game.supportsBots ? `${note} · bots can fill` : note;
+  }
 
   function canPlay(game: CatalogGame): boolean {
     return seatCount <= game.maxPlayers && (!hasBots || !!game.supportsBots);
@@ -201,9 +247,9 @@
     return '';
   }
 
-  /** "2 of 3 votes", "1 vote", "2 votes". */
+  /** "1 suggestion", "2 suggestions", "2 of 3 suggestions". */
   function voteCount(count: number): string {
-    return count === votesCast ? `${count} ${count === 1 ? 'vote' : 'votes'}` : `${count} of ${votesCast} votes`;
+    return count === votesCast ? `${count} ${count === 1 ? 'suggestion' : 'suggestions'}` : `${count} of ${votesCast} suggestions`;
   }
 
   /** What stands between the room and this game, as a short note ('' if nothing). */
@@ -216,14 +262,14 @@
 
   let leadSummary = $derived.by(() => {
     if (leaders.length > 1) {
-      return `Tied · ${leaders.map(game => game.name).join(', ')}, ${topVotes} ${topVotes === 1 ? 'vote' : 'votes'} each`;
+      return `Tied · ${leaders.map(game => game.name).join(', ')}, ${topVotes} ${topVotes === 1 ? 'suggestion' : 'suggestions'} each`;
     }
     const lead = leaders[0];
     // A reopened ballot whose current game no longer fits has no default.
-    if (!lead) return currentGame ? 'No votes yet' : '';
-    if (!anyVotes) return `Leading · ${lead.name} (current game)`;
+    if (!lead) return currentGame ? 'No suggestions yet' : '';
+    if (!anyVotes) return `Current game · ${lead.name}`;
     const note = seatCount > lead.maxPlayers ? 'too many players' : fitNote(lead).toLowerCase();
-    return `Leading · ${lead.name}, ${voteCount(topVotes)}${note ? ` (${note})` : ''}`;
+    return `Most suggested · ${lead.name}, ${voteCount(topVotes)}${note ? ` (${note})` : ''}`;
   });
 
   /**
@@ -240,7 +286,7 @@
     } else if (lastLeaderKey !== null && key !== lastLeaderKey) {
       leaderAnnouncement = untrack(() => leaders.length > 1
         ? `Tied: ${nameList(leaders)}.`
-        : leaders[0] ? `${leaders[0].name} is leading.` : 'No game is leading.');
+        : leaders[0] ? `Most suggested: ${leaders[0].name}.` : 'No game is suggested most.');
     }
     lastLeaderKey = key;
   });
@@ -251,15 +297,12 @@
     return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   }
 
-  function votersFor(gameId: string): LobbyPlayer[] {
-    return lobbyState.players.filter(p => votes[p.id] === gameId);
-  }
-
-  /** "Hearts: current game, 2 votes, Margaret and Joe. Needs 1 more player." */
+  /** "Hearts: current game, Margaret's pick, 2 suggestions, Joe and Ann. Needs 1 more player." */
   function rowLabel(game: CatalogGame, voters: LobbyPlayer[]): string {
-    const count = voters.length === 0 ? 'no votes' : `${voters.length} ${voters.length === 1 ? 'vote' : 'votes'}, ${nameList(voters)}`;
+    const count = voters.length === 0 ? 'no suggestions' : `${voters.length} ${voters.length === 1 ? 'suggestion' : 'suggestions'}, ${nameList(voters)}`;
+    const pick = game === hostPick ? (isHost ? 'your pick, ' : `${hostName}'s pick, `) : '';
     const note = fitNote(game);
-    return `${game.name}: ${game === currentGame ? 'current game, ' : ''}${count}.${note ? ` ${note}.` : ''}`;
+    return `${game.name}: ${game === currentGame ? 'current game, ' : ''}${pick}${count}.${note ? ` ${note}.` : ''}`;
   }
 
   /** Bot names already carry the word ("Bot Alice"), so the role isn't repeated. */
@@ -267,32 +310,32 @@
     return /^bot\b/i.test(name.trim());
   }
 
+  /** A player's colour, kept from when they joined (see `LobbyPlayer.tone`). */
   function seatOf(player: LobbyPlayer): string {
-    return player.isBot ? 'ink' : seatTone(lobbyState.players.indexOf(player));
+    return player.isBot ? 'ink' : seatTone(player.tone ?? lobbyState.players.indexOf(player));
   }
 
-  // The host's one Play button follows the leader. A tie goes to the host's
-  // own vote if it is one of the tied games, then the current game, else the
-  // first one the room can play.
-  let playTarget = $derived(leaders.find(game => game.id === ballot?.myVote)
+  // The host's one Play button follows the host's pick. With no pick yet it
+  // offers what the room suggested most: the current game when it is tied
+  // in, else the first one the room can play.
+  let playTarget = $derived(hostPick
     ?? leaders.find(game => game === keepableGame)
     ?? leaders.find(canPlay) ?? leaders[0]);
   /**
-   * The leader is the game the room already has. Play stays off (Keep, on the
+   * The target is the game the room already has. Play stays off (Keep, on the
    * current-game panel, is how the host backs out) so there's one Keep, not two.
    */
   let playKeeps = $derived(!!playTarget && playTarget === keepableGame);
   let playHint = $derived.by(() => {
     const game = playTarget;
-    if (!game) return 'Vote to pick a game.';
-    if (playKeeps) return `${game.name} stays unless another game takes the lead.`;
+    if (!game) return 'Pick a game to play.';
+    if (playKeeps) return hostPick ? `${game.name} is already the game. Keep it above.` : `${game.name} stays unless you pick another game.`;
     if (seatCount > game.maxPlayers) {
-      return `${game.name} seats ${seatsPhrase(game.minPlayers, game.maxPlayers)}. ${hasBots ? 'Remove a bot or vote' : 'Vote'} for another game.`;
+      return `${game.name} seats ${seatsPhrase(game.minPlayers, game.maxPlayers)}. ${hasBots ? 'Remove a bot or pick' : 'Pick'} another game.`;
     }
-    if (hasBots && !game.supportsBots) return `${game.name} doesn't use bots. Remove them or vote for another game.`;
-    if (leaders.length > 1) {
-      const others = nameList(leaders.filter(g => g !== game));
-      return ballot?.myVote === game.id ? `Tied with ${others}. Your vote breaks the tie.` : `Tied with ${others}. Vote to break the tie.`;
+    if (hasBots && !game.supportsBots) return `${game.name} doesn't use bots. Remove them or pick another game.`;
+    if (!hostPick && leaders.length > 1) {
+      return `Tied with ${nameList(leaders.filter(g => g !== game))}. Pick one to settle it.`;
     }
     if (seatCount < game.minPlayers) {
       return `${game.name} ${playersNeeded(game.minPlayers - seatCount).toLowerCase()}. Invite someone or add a bot.`;
@@ -309,9 +352,12 @@
     ? `Everyone gets ready again for ${playTarget.name}.`
     : '');
   let playLine = $derived([playHint, replaceNote].filter(Boolean).join(' '));
-  let ballotIntro = $derived(displayHost ? 'Choose a game for the shared screen.' : spectator
+  let ballotTitle = $derived(isHost ? 'Pick a game' : spectator ? 'Choosing a game' : 'Suggest a game');
+  let ballotIntro = $derived(spectator
     ? `${hostName} picks the game.`
-    : `Suggest a game if you like. Select it again to undo. ${isHost ? 'You pick what to play.' : `${hostName} picks the game.`}`);
+    : isHost
+      ? `${tapWord} a game to pick it.${alone ? '' : ' Everyone else can suggest one.'}`
+      : `${tapWord} a game to suggest it, and again to undo. ${hostName} picks what to play.`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
   // open seats, and says how much room is left up to its maximum.
   let openSeats = $derived(selectedGame ? Math.max(0, selectedGame.minPlayers - seatCount) : 0);
@@ -419,9 +465,27 @@
     }
   }
 
-  function startGame() {
-    startGameAction();
+  function startGame(anyway = false) {
+    startGameAction(anyway);
   }
+
+  /**
+   * The only thing between the host and START is someone not tapping Ready.
+   * The host has usually asked "everyone ready?" out loud by then, so after a
+   * short wait they can start anyway (seats, bots and connections still count).
+   */
+  const START_ANYWAY_DELAY_MS = 8000;
+  let waitingOnReady = $derived(isHost && !!selectedGame && !canStart && openSeats === 0 && overBy === 0
+    && !botsBlockStart && awayPlayers.length === 0 && notReady.length > 0);
+  let offerStartAnyway = $state(false);
+  $effect(() => {
+    if (!waitingOnReady) {
+      offerStartAnyway = false;
+      return;
+    }
+    const timer = setTimeout(() => (offerStartAnyway = true), START_ANYWAY_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
 
   let rulesGameId = $state<string | null>(null);
   let rulesOpen = $derived(rulesGameId !== null);
@@ -447,8 +511,28 @@
     void updateBallot('vote', ballot?.myVote === gameId ? null : gameId);
   }
 
+  /** A vote from the sheet puts the game on everyone's table; go back and show it there. */
+  function suggestFromSheet(gameId: string) {
+    const suggesting = ballot?.myVote !== gameId;
+    voteFor(gameId);
+    findOpen = false;
+    if (suggesting) revealGameId = gameId;
+  }
+
+  $effect(() => {
+    const id = revealGameId;
+    if (!id || findOpen || !shelfGames.some(game => game.id === id)) return;
+    revealGameId = null;
+    void tick().then(() => {
+      const row = document.getElementById(`table-row-${id}`);
+      row?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row?.querySelector<HTMLButtonElement>('button.spine-face')?.focus({ preventScroll: true });
+    });
+  });
+
   function playGame(gameId: string) {
     rulesGameId = null;
+    findOpen = false;
     void updateBallot(gameId === currentGame?.id ? 'keep' : 'confirm', gameId);
   }
 
@@ -474,8 +558,10 @@
     }
     if (isHost) return 'Choosing again. Anyone ready stays ready if you keep it.';
     if (me?.isReady) {
-      // Another game is ahead and could be played: say what that would mean.
-      const ahead = leaders.length === 1 && leaders[0] !== currentGame && canPlay(leaders[0]) ? leaders[0] : undefined;
+      // The host picked (or the room suggested) another game that could be
+      // played: say what that would mean.
+      const next = hostPick ?? (leaders.length === 1 ? leaders[0] : undefined);
+      const ahead = next && next !== currentGame && canPlay(next) ? next : undefined;
       return ahead
         ? `${hostName} is choosing again. If ${ahead.name} is played, you'll get ready again.`
         : `${hostName} is choosing again. You stay ready if ${currentGame.name} stays.`;
@@ -523,7 +609,7 @@
   let canShare = $state(false);
   let inviteLabel = $derived(copyStatus === 'copied' ? 'Link copied' : canShare ? 'Share invite' : 'Copy invite link');
   /** The host is the only one here: the bottom bar invites instead of playing. */
-  let inviteFirst = $derived(isHost && (displayHost ? seatCount === 0 : alone));
+  let inviteFirst = $derived(isHost && alone);
   let qrOpen = $state(false);
   let inviteSheet = $state(false);
 
@@ -616,46 +702,18 @@
     {/if}
   </div>
 {:else}
-  <header class="lid" class:wide={!!selectedGame || !!ballot} class:compact={showSharedScreen}>
+  <!-- One line for everyone: the code is a pill, and tapping it opens the
+       invite sheet (QR, share or copy), so guests can invite from here. -->
+  <header class="lid" class:wide={!!selectedGame || !!ballot} bind:clientHeight={lidHeight}>
     <div class="lid-inner">
       <div class="lid-bar">
-        <a href={resolve('/')} class="wordmark"><ParlorMark />PARLOR</a>
-        {#if showSharedScreen}
-          <span class="room-code-pill" aria-label={`Room code ${roomCode}`}>{roomCode}</span>
-        {/if}
+        <a href={resolve('/')} class="wordmark"><ParlorMark /><span class="wordmark-text">PARLOR</span></a>
+        <button type="button" class="room-code-pill code-button" aria-label={`Room code ${roomCode}`}
+          aria-describedby="code-hint" title="Invite players" onclick={openInvite}>{@render shareIcon(16)}<span class="code-letters">{#each roomCode.split('') as letter, i (i)}<span class="code-letter">{letter}</span>{/each}</span></button>
+        <span class="sr-only" id="code-hint">Opens the invite sheet</span>
         {#if playerState.roomCode === roomCode}<LeaveRoomButton />{/if}
       </div>
 
-      {#if !showSharedScreen}
-        <div class="code" class:invite-first={inviteFirst}>
-          <p class="sr-only">Room code {roomCode}</p>
-          <p class="code-line" aria-hidden="true">{roomCode}</p>
-          <div class="code-tiles" aria-hidden="true">
-            {#each codeChars as char, i (i)}
-              <span class="tile">{char}</span>
-            {/each}
-          </div>
-          {#if !inviteFirst}
-            <button type="button" class="copy compact-invite" onclick={openInvite}>
-              {@render shareIcon(16)}
-              Invite
-            </button>
-            <div class="share-row">
-              <button type="button" class="copy" onclick={() => shareInvite('lid')}>
-                {@render shareIcon(16)}
-                {inviteLabel}
-              </button>
-              <button type="button" class="copy" onclick={() => (qrOpen = true)}>
-                {@render qrIcon(16)}
-                Show QR code
-              </button>
-            </div>
-          {/if}
-          {#if copyStatus === 'failed' && copyFrom === 'lid'}
-            <p class="copy-failed">Couldn't copy here. Read the code out instead.</p>
-          {/if}
-        </div>
-      {/if}
       <span class="sr-only" aria-live="polite">
         {copyStatus === 'copied' ? 'Invite link copied' : copyStatus === 'failed' ? "Couldn't copy the link. Read the code out instead." : ''}
       </span>
@@ -674,29 +732,32 @@
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3"/><path d="M21 14v.01"/><path d="M14 21h.01"/><path d="M17.5 21H21v-3.5"/></svg>
   {/snippet}
 
+  {#snippet screenIcon(size: number)}
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
+  {/snippet}
+
+  <!-- A seated host whose game has a table view: one more outlined button
+       beside the invite, never in place of it. -->
+  {#snippet sharedScreenLink()}
+    <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
+      {@render screenIcon(18)}
+      Open shared screen
+    </a>
+  {/snippet}
+
   <!-- While the host is alone, inviting is the next step: the bottom bar's
        shouted button shares the invite (it is the screen's one shout, since
        PLAY / START can't do anything yet), with the QR sheet beside it. -->
   {#snippet inviteBar()}
-    <div class="invite-actions" class:shared-invite={showSharedScreen}>
-      {#if showSharedScreen}
-        <button type="button" class="pill invite-qr" onclick={() => shareInvite('bar')}>
-          {@render shareIcon(18)}
-          {inviteLabel}
-        </button>
-      {:else}
-        <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{inviteLabel}</button>
-      {/if}
+    <div class="invite-actions">
+      <button type="button" class="btn btn-primary invite-main" onclick={() => shareInvite('bar')}>{@render shareIcon(20)}{inviteLabel}</button>
       <!-- "QR code" fits beside the shout at 390px; the name says what it does. -->
       <button type="button" class="pill invite-qr" aria-label="Show QR code" onclick={() => (qrOpen = true)}>
         {@render qrIcon(18)}
         QR code
       </button>
       {#if showSharedScreen}
-        <a class="pill invite-qr shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/></svg>
-          Open shared screen
-        </a>
+        {@render sharedScreenLink()}
       {/if}
     </div>
     {#if copyStatus === 'failed' && copyFrom === 'bar'}
@@ -713,9 +774,11 @@
     {/if}
   {/snippet}
 
-  {#snippet rowFace(game: CatalogGame, voters: LobbyPlayer[], voted: boolean, crowded: boolean)}
-    {@const note = hideFitNotes && !crowded ? '' : fitNote(game)}
+  {#snippet rowFace(game: CatalogGame, voters: LobbyPlayer[], voted: boolean, crowded: boolean, inSheet: boolean)}
+    {@const note = inSheet ? sheetNote(game) : hideFitNotes && !crowded ? '' : fitNote(game)}
     {@const current = game === currentGame}
+    {@const played = current ? 0 : playedCounts.get(game.id) ?? 0}
+    {@const onTable = inSheet && !current && shelfGames.includes(game)}
     <span class="row-head">
       <span class="row-name">{game.name}</span>
       <span class="row-meta">{playerCount(game)} · {minutesRange(game)} min</span>
@@ -723,15 +786,19 @@
     <!-- Phones get the one-line tagline; the description would be cut off. -->
     <span class="row-desc">{game.description}</span>
     <span class="row-tagline">{game.tagline}</span>
-    {#if note || voters.length || voted || current}
+    {@const picked = !isHost && game === hostPick}
+    {#if note || voters.length || voted || current || played || onTable || picked}
       <span class="row-foot">
         {#if current}<span class="row-current">Current</span>{/if}
+        {#if picked}<span class="row-current">{hostName}’s pick</span>{/if}
+        {#if onTable}<span class="row-current">On the table</span>{/if}
+        {#if played}<span class="row-current">Played here{played > 1 ? ` ${played}×` : ''}</span>{/if}
         {#if note}<span class="row-note">{note}</span>{/if}
         <span class="row-votes">
           {#if voted}
             <span class="your-vote">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-              Your vote
+              {isHost ? 'Your pick' : 'You suggested'}
             </span>
           {/if}
           {#if voters.length}
@@ -746,53 +813,48 @@
     {/if}
   {/snippet}
 
-  {#snippet ballotRow(game: CatalogGame, crowded: boolean)}
-    {@const voters = votersFor(game.id)}
+  {#snippet ballotRow(game: CatalogGame, crowded: boolean, inSheet = false)}
+    {@const voters = suggestionsFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
-    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted>
-      {#if displayHost && canPlay(game)}
-        <button type="button" class="spine-face" aria-label={`Select ${game.name}`}
-          aria-disabled={ballotPending || undefined} onclick={() => playGame(game.id)}>
-          {@render rowFace(game, voters, voted, crowded)}
-        </button>
-      {:else if me && !spectator && (!crowded || voted)}
-        <button type="button" class="spine-face" aria-pressed={voted} aria-label="Vote for {game.name}"
-          aria-describedby="votes-{game.id}" aria-disabled={ballotPending || undefined} onclick={() => voteFor(game.id)}>
-          {@render rowFace(game, voters, voted, crowded)}
+    {@const labelId = `${inSheet ? 'find-' : ''}votes-${game.id}`}
+    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted id={inSheet ? undefined : `table-row-${game.id}`}>
+      {#if me && !spectator && (!crowded || voted)}
+        <button type="button" class="spine-face" aria-pressed={voted} aria-label="{isHost ? 'Pick' : 'Suggest'} {game.name}"
+          aria-describedby={labelId} aria-disabled={ballotPending || undefined}
+          onclick={() => (inSheet ? suggestFromSheet(game.id) : voteFor(game.id))}>
+          {@render rowFace(game, voters, voted, crowded, inSheet)}
         </button>
       {:else}
-        <div class="spine-face">{@render rowFace(game, voters, voted, crowded)}</div>
+        <div class="spine-face">{@render rowFace(game, voters, voted, crowded, inSheet)}</div>
       {/if}
-      <span class="sr-only" id="votes-{game.id}">{rowLabel(game, voters)}</span>
+      <span class="sr-only" id={labelId}>{rowLabel(game, voters)}</span>
       <button type="button" class="icon-btn row-help" onclick={() => (rulesGameId = game.id)} aria-label="How to play {game.name}" title="How to play {game.name}">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
       </button>
     </li>
   {/snippet}
 
-  {#if displayHost && lobbyState.gameStarting}
-    <div class="content">
-      <section class="actions" aria-label="Host controls">
-        <p class="starting" role="status">{selectedGame?.name ?? 'Game'} is in progress</p>
-        <button type="button" class="pill" onclick={() => getSocket().emit('lobby:resetGame')}>Back to lobby</button>
-        {@render inviteBar()}
-      </section>
-    </div>
-  {:else}
+  {#snippet sheetRow(game: CatalogGame, crowded: boolean)}
+    {@render ballotRow(game, crowded, true)}
+  {/snippet}
+
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
     {#if selectedGame}
-      <section class="game-panel spine-{selectedGame.shelf}" aria-label="Selected game">
+      <section class="game-panel confirmed-panel spine-{selectedGame.shelf}" aria-label="Selected game">
         <div class="game-panel-text">
           <h2 class="game-panel-name" tabindex="-1" bind:this={gameHeading}>{selectedGame.name}</h2>
           <span class="game-panel-meta">{playerCount(selectedGame)} · <span class="play-time">{minutesRange(selectedGame)} min</span></span>
-          <!-- Wide screens only, where the panel heads a column of its own. -->
+          <!-- What the game is, before anyone readies up: the one-line tagline
+               on a phone, the full description where the panel has a column. -->
+          <p class="game-panel-tagline">{selectedGame.tagline}</p>
           <p class="game-panel-desc">{selectedGame.description}</p>
         </div>
         <div class="game-panel-actions">
-          <button type="button" class="icon-btn icon-on-spine" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
-            aria-label="How to play {selectedGame.name}" title="How to play {selectedGame.name}">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
+          <button type="button" class="pill pill-on-spine pill-help" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
+            aria-label="How to play {selectedGame.name}">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
+            How to play
           </button>
           {#if isHost}
             <button type="button" class="pill pill-on-spine" onclick={changeGame} disabled={ballotPending}>Change game</button>
@@ -841,7 +903,13 @@
               </li>
             {/if}
           </ul>
-          <p class="strip-count">{seatCount} {seatCount === 1 ? 'player' : 'players'}</p>
+          {#if stripNames}
+            <!-- A small table reads as people, not initials: "Margaret, Joe and Ruth".
+                 The avatars already give screen readers each name. -->
+            <p class="strip-count strip-names" aria-hidden="true">{stripNames}</p>
+          {:else}
+            <p class="strip-count">{seatCount} {seatCount === 1 ? 'player' : 'players'}</p>
+          {/if}
           {#if isHost && !seatsFull}
             <button type="button" class="pill pill-row" onclick={addBot} disabled={!!botBlockReason}>Add bot</button>
           {/if}
@@ -850,7 +918,7 @@
       </section>
 
       <section class="picker" aria-labelledby="ballot-title">
-        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>Vote on a game</h2>
+        <h2 id="ballot-title" class="section-title" tabindex="-1" bind:this={ballotHeading}>{ballotTitle}</h2>
         <p class="ballot-intro">{ballotIntro}</p>
         {#if alone && !spectator}
           <p class="ballot-summary invite-prompt">Share the code so others can join, or add a bot.</p>
@@ -862,9 +930,9 @@
           <p class="ballot-summary" class:lead-pin={!!pinned}>
             {#if pinned}<span class="lead-swatch spine-{pinned.shelf}" aria-hidden="true"></span>{/if}
             <span class="lead-text">{leadSummary}</span>
-            {#if pinned && votersFor(pinned.id).length}
+            {#if pinned && suggestionsFor(pinned.id).length}
               <span class="voters lead-voters" aria-hidden="true">
-                {#each votersFor(pinned.id) as voter (voter.id)}
+                {#each suggestionsFor(pinned.id) as voter (voter.id)}
                   <span class="voter seat-{seatOf(voter)}">{initial(voter.name)}</span>
                 {/each}
               </span>
@@ -872,39 +940,38 @@
           </p>
         {/if}
         {#if myVoteGame}
-          <p class="ballot-summary own-vote">Your vote: {myVoteGame.name}</p>
+          <p class="ballot-summary own-vote">{isHost ? 'Your pick' : 'You suggested'}: {myVoteGame.name}</p>
+        {/if}
+        {#if hostPick && !isHost}
+          <p class="ballot-summary own-vote">{hostName}’s pick: {hostPick.name}</p>
         {/if}
         <!-- Announced only when the leader changes; every vote would be noise. -->
         <p class="sr-only" aria-live="polite" aria-atomic="true">{leaderAnnouncement}</p>
         <ul class="picker-list">
           {#each shelfGames as game (game.id)}
-            {@render ballotRow(game, false)}
+            {@render ballotRow(game, seatCount > game.maxPlayers)}
           {/each}
         </ul>
-        {#if crowdedGames.length}
-          <details class="crowded-group">
-            <summary>
-              <svg class="chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-              Games with too few seats ({crowdedGames.length})
-            </summary>
-            <ul class="picker-list">
-              {#each crowdedGames as game (game.id)}
-                {@render ballotRow(game, true)}
-              {/each}
-            </ul>
-          </details>
-        {/if}
+        <button type="button" class="find-more" aria-haspopup="dialog" onclick={() => (findOpen = true)}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span class="find-label">Find another game</span>
+          <span class="find-count">{findableCount} {findableCount === 1 ? 'game' : 'games'}</span>
+        </button>
         {#if isHost}
           <!-- The one shouted action while voting: play the leader. Any other
                game the room fits can be played from its "?" rules sheet. -->
           <div class="play-bar">
-            {#if inviteFirst && !showSharedScreen}
+            {#if inviteFirst}
               {@render inviteBar()}
             {:else if !inviteFirst}
               {#if playLine}<p class="hint" aria-live="polite">{playLine}</p>{/if}
-              <button type="button" class="btn btn-primary" disabled={!playEnabled}
-                aria-disabled={ballotPending || undefined}
-                onclick={() => playTarget && playGame(playTarget.id)}>{playTarget && !playKeeps ? `Play ${playTarget.name}` : 'Play'}</button>
+              <!-- When the target is the current game, Keep on its panel is the
+                   one way to say so; a disabled PLAY here would be a second. -->
+              {#if !playKeeps}
+                <button type="button" class="btn btn-primary" disabled={!playEnabled}
+                  aria-disabled={ballotPending || undefined}
+                  onclick={() => playTarget && playGame(playTarget.id)}>{playTarget ? `Play ${playTarget.name}` : 'Play'}</button>
+              {/if}
             {/if}
           </div>
         {/if}
@@ -956,7 +1023,7 @@
                 <span class="status-wait">Not ready yet</span>
               {/if}
             {/if}
-            {#if isHost && !displayHost && !player.isBot && player.connected && player.id !== playerState.id}
+            {#if isHost && !player.isBot && player.connected && player.id !== playerState.id}
               <PlayerActions playerId={player.id} playerName={player.name} />
             {/if}
             {#if isHost && player.isBot}
@@ -1037,12 +1104,16 @@
             Everyone's ready
           </p>
         {:else}
-          <p class="hint" aria-live="polite">{startHint}</p>
+          <p class="hint" id="start-hint" aria-live="polite">{startHint}</p>
+          {#if offerStartAnyway}
+            <button type="button" class="pill pill-row start-anyway" aria-describedby="start-hint"
+              onclick={() => startGame(true)} disabled={houseRulePending || ballotPending || lobbyState.gameStarting}>Start anyway</button>
+          {/if}
         {/if}
-        {#if inviteFirst && !showSharedScreen}
+        {#if inviteFirst}
           {@render inviteBar()}
         {:else if !inviteFirst}
-          <button type="button" class="btn btn-primary" onclick={startGame}
+          <button type="button" class="btn btn-primary" onclick={() => startGame()}
             disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
         {/if}
       {:else if selectedGame}
@@ -1062,8 +1133,9 @@
         {/if}
       {/if}
 
-      {#if showSharedScreen}
-        {@render inviteBar()}
+      {#if showSharedScreen && !inviteFirst}
+        <!-- The lid already has the invite; this adds the table screen. -->
+        <div class="invite-actions">{@render sharedScreenLink()}</div>
       {/if}
 
       {#if ballotError}
@@ -1073,8 +1145,16 @@
         <p class="action-error" role="alert">{connectionState.actionError}</p>
       {/if}
     </section>
+
+    {#if selectedGame}
+      <!-- Wide screens: while the table gets ready, the rules are right there
+           (phones open them from "How to play"). -->
+      <section class="table-rules" aria-labelledby="table-rules-title">
+        <h2 id="table-rules-title" class="section-title">How to play {selectedGame.name}</h2>
+        <RulesContent gameId={selectedGame.id} {houseRules} />
+      </section>
+    {/if}
   </div>
-  {/if}
 
   <QrModal open={qrOpen} url={inviteUrl} {roomCode}
     shareLabel={inviteSheet ? inviteLabel : undefined}
@@ -1082,6 +1162,16 @@
     shareFailed={inviteSheet && copyStatus === 'failed'}
     onclose={() => { qrOpen = false; inviteSheet = false; }} />
 
+  {#if ballot}
+    <FindGameSheet
+      open={findOpen}
+      onclose={() => (findOpen = false)}
+      games={availableGames}
+      {seatCount}
+      row={sheetRow}
+      picking={isHost}
+    />
+  {/if}
   <RulesModal
     open={rulesOpen}
     gameId={rulesGameId}
@@ -1089,8 +1179,8 @@
     onclose={() => (rulesGameId = null)}
     houseRules={rulesGameId === selectedGame?.id ? houseRules : undefined}
     voted={!!rulesGameId && ballot?.myVote === rulesGameId}
-    onvote={ballot && me && rulesGame && ((isHost ? canPlay(rulesGame) : seatCount <= rulesGame.maxPlayers) || ballot.myVote === rulesGameId)
-      ? () => { if (rulesGameId) voteFor(rulesGameId); rulesGameId = null; }
+    onvote={ballot && me && !isHost && rulesGame && (seatCount <= rulesGame.maxPlayers || ballot.myVote === rulesGameId)
+      ? () => { if (rulesGameId) (findOpen ? suggestFromSheet : voteFor)(rulesGameId); rulesGameId = null; }
       : undefined}
     onplay={isHost && ballot && rulesGame && canPlay(rulesGame)
       ? () => { if (rulesGameId) playGame(rulesGameId); }
@@ -1120,32 +1210,43 @@
   .lid-inner {
     max-width: 480px;
     margin: 0 auto;
-    padding: 16px 20px 22px;
+    /* Same side padding as .content, so the wordmark lines up with the cards. */
+    padding: 12px 20px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 18px;
   }
 
-  .lid.compact .lid-inner {
-    padding: 12px 16px;
-  }
-
-  .lid.compact .lid-bar {
-    gap: 8px;
-  }
-
-  @media (max-width: 380px) {
-    .lid.compact .wordmark {
-      font-size: 1.125rem;
-    }
-  }
-
   .lid-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
+  }
+
+  /* Wordmark, code pill and Leave room share one line down to 320px: the
+     wordmark and pill tighten first, then the wordmark keeps only its mark. */
+  @media (max-width: 380px) {
+    .lid-bar .wordmark {
+      font-size: 1.0625rem;
+    }
+
+    .lid-bar .code-button {
+      padding-inline: 0.5rem;
+      letter-spacing: 0.06em;
+    }
+  }
+
+  @media (max-width: 339px) {
+    .lid-bar .wordmark-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
   }
 
   .wordmark {
@@ -1174,49 +1275,36 @@
     outline-color: var(--color-cream);
   }
 
-  .code {
-    display: flex;
-    flex-direction: column;
+  /* The code pill (app.css) as a button: same face, a press and a hover. */
+  .code-button {
+    display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
+    min-height: 44px;
+    cursor: pointer;
+    transition: background 0.15s ease-out, transform 0.1s ease-out;
   }
 
-  .code-line,
-  .code .copy.compact-invite {
-    display: none;
-  }
-
-  .code.invite-first .code-line {
-    display: block;
-  }
-
-  .code.invite-first .code-tiles {
-    display: none;
-  }
-
-  .code-line {
-    margin: 0;
-    font-family: var(--font-heading);
-    font-size: 1.25rem;
-    font-weight: 900;
-    letter-spacing: 0.15em;
-  }
-
-  @media (max-width: 600px) {
-    .code {
-      flex-direction: row;
-      justify-content: space-between;
-      min-height: 44px;
+  @media (hover: hover) {
+    .code-button:hover,
+    .lid.wide .code-button:hover .code-letter {
+      background: var(--color-mustard-tint);
     }
 
-    .code .code-line,
-    .code .copy.compact-invite {
-      display: inline-flex;
+    @media (min-width: 900px) {
+      .lid.wide .code-button:hover {
+        background: transparent;
+      }
     }
+  }
 
-    .code .code-tiles,
-    .code .share-row {
-      display: none;
+  .code-button:active {
+    transform: scale(0.97);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .code-button {
+      transition: none;
     }
   }
 
@@ -1224,71 +1312,8 @@
     margin-top: 4px;
   }
 
-  .code-tiles {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .tile {
-    height: 58px;
-    border-radius: 10px;
-    border: 2px solid var(--color-espresso);
-    background: var(--color-mustard);
-    color: var(--color-espresso);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-heading);
-    font-weight: 900;
-    font-size: 1.875rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .share-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-
-  .copy {
-    height: 44px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 2px solid var(--color-espresso);
-    background: var(--color-cream);
-    color: var(--color-espresso);
-    font-family: var(--font-body);
-    font-weight: 700;
-    font-size: 0.9375rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.2s ease, transform 0.1s ease;
-  }
-
-  @media (hover: hover) {
-    .copy:hover {
-      background: var(--color-paper);
-    }
-  }
-
-  .copy:active {
-    transform: scale(0.98);
-  }
-
-  .copy-failed {
-    margin: 0;
-    padding: 4px 12px;
-    border-radius: 999px;
-    background: var(--color-cream);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: var(--color-espresso);
+  .table-rules {
+    display: none;
   }
 
   /* Contents */
@@ -1357,19 +1382,41 @@
   }
 
   .game-panel-meta {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: var(--spine-fg);
   }
 
-  .game-panel-desc {
-    display: none;
+  .game-panel-desc,
+  .game-panel-tagline {
     margin: 8px 0 0;
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 500;
     line-height: 1.45;
     color: var(--spine-fg);
     text-wrap: pretty;
+  }
+
+  .game-panel-desc {
+    display: none;
+  }
+
+  /* Tonight's game: name and what it is on top, its two pills on one row
+     beneath, so the details never squeeze beside "Change game". */
+  .confirmed-panel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .confirmed-panel .game-panel-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pill-help {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .game-panel :focus-visible {
@@ -1441,6 +1488,7 @@
       height: 28px;
       box-sizing: border-box;
       border: 2px solid var(--color-espresso);
+      /* A game row in miniature: the 14px row radius scaled to an 18px swatch. */
       border-radius: 5px;
       background: var(--spine-bg);
     }
@@ -1484,7 +1532,7 @@
 
   .spine-row {
     position: relative;
-    border-radius: 16px;
+    border-radius: 14px;
     color: var(--spine-fg);
   }
 
@@ -1497,7 +1545,7 @@
     margin: 0;
     padding: 8px 12px 10px 14px;
     border: 2.5px solid var(--color-espresso);
-    border-radius: 16px;
+    border-radius: 14px;
     background: var(--spine-bg);
     color: inherit;
     font: inherit;
@@ -1559,7 +1607,7 @@
 
   .row-meta {
     flex-shrink: 0;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 700;
     padding: 2px 8px;
     border-radius: 999px;
@@ -1569,7 +1617,7 @@
   }
 
   .row-desc {
-    font-size: 0.8125rem;
+    font-size: 1rem;
     font-weight: 500;
     line-height: 1.4;
     text-wrap: pretty;
@@ -1583,7 +1631,7 @@
 
   .row-tagline {
     display: none;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.4;
     white-space: nowrap;
@@ -1667,7 +1715,7 @@
     justify-content: center;
     font-family: var(--font-heading);
     font-weight: 900;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--color-cream);
     animation: vote-land 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
@@ -1699,39 +1747,53 @@
     outline-color: var(--color-cream);
   }
 
-  /* Too many people for these: muted, folded away at the bottom. */
-  .crowded-group {
-    margin-top: 14px;
-  }
-
-  .crowded-group summary {
+  /* The rest of the shelf: one dashed, private way in, under the table. */
+  .find-more {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 8px;
-    border-radius: 12px;
-    font-size: 0.875rem;
-    font-weight: 700;
-    color: var(--color-ink-muted);
+    gap: 10px;
+    width: 100%;
+    min-height: 56px;
+    margin-top: 12px;
+    padding: 0 16px;
+    box-sizing: border-box;
+    border: 2.5px dashed var(--color-espresso);
+    border-radius: 14px;
+    background: var(--color-linen);
+    color: var(--color-espresso);
+    font: inherit;
+    text-align: left;
     cursor: pointer;
-    list-style: none;
+    transition: background 0.2s ease, transform 0.1s ease;
   }
 
-  .crowded-group summary::-webkit-details-marker {
-    display: none;
+  .find-label {
+    font-family: var(--font-heading);
+    font-weight: 800;
+    font-size: 1.0625rem;
   }
 
-  .chevron {
-    transition: transform 0.2s ease;
+  .find-count {
+    margin-left: auto;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
   }
 
-  .crowded-group[open] .chevron {
-    transform: rotate(90deg);
+  .find-more:active {
+    transform: scale(0.99);
   }
 
-  .crowded-group .picker-list {
-    margin-top: 4px;
+  .find-more:focus-visible {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 4px;
+  }
+
+  @media (hover: hover) {
+    .find-more:hover {
+      background: var(--color-mustard-tint);
+    }
   }
 
   .spine-row.crowded {
@@ -1831,7 +1893,7 @@
     margin-left: -8px;
     box-sizing: border-box;
     border: 2px solid var(--color-paper);
-    font-size: 0.9375rem;
+    font-size: 1rem;
   }
 
   /* Ready while the ballot is reopened: a small felt check on the avatar. */
@@ -1860,6 +1922,13 @@
     font-size: 1rem;
     white-space: nowrap;
     color: var(--color-espresso);
+  }
+
+  .strip-names {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
+    text-wrap: balance;
   }
 
   .table-strip .seat-reason {
@@ -1925,7 +1994,7 @@
     border: 2px dashed var(--color-espresso);
     box-sizing: border-box;
     color: var(--color-ink-muted);
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1992,12 +2061,11 @@
 
   /* Long names (up to 20 characters) end in an ellipsis rather than clip or
      wrap mid-word; the full name is in the title and the accessible text. */
+  /* A long name wraps rather than losing its end ("Grandma Ru…"). */
   .name-text {
     min-width: 0;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .roles {
@@ -2074,18 +2142,22 @@
     gap: 10px;
   }
 
+  /* A box that holds content gets the full ink outline (Ink Outline Rule). */
   .house-rules {
     min-width: 0;
     margin: 0;
-    padding: 10px 14px 12px;
-    border: 1px solid currentColor;
-    border-radius: 12px;
+    padding: 12px 16px 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 14px;
+    background: var(--color-paper);
   }
 
   .house-rules legend {
     padding: 0 6px;
+    margin-left: -6px;
     font-family: var(--font-heading);
-    font-weight: 800;
+    font-weight: 900;
+    font-size: 1.0625rem;
   }
 
   .house-rule {
@@ -2098,15 +2170,33 @@
     font-weight: 700;
   }
 
+  /* Same select as the /games sort: ink outline, field radius, drawn chevron. */
   .house-rule select {
     max-width: 100%;
     min-height: 44px;
-    padding: 4px 8px;
-    border: 1px solid currentColor;
-    border-radius: 8px;
-    background: var(--color-cream);
+    padding: 0 36px 0 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 12px;
+    background: var(--color-paper)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%233B2F2F' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 12px center;
+    appearance: none;
     color: var(--color-espresso);
-    font: inherit;
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+
+  .house-rule select:focus-visible {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 2px;
+  }
+
+  .house-rule select:disabled {
+    border-style: dashed;
+    color: var(--color-ink-muted);
+    cursor: not-allowed;
   }
 
   .house-rule-description {
@@ -2267,10 +2357,22 @@
 
   /* Side by side when both fit, the shout taking the room; otherwise each
      fills its own row. */
+  /* The shout takes its own row; QR (and the shared screen) share the next
+     one when they fit, and stack on a phone. */
   .invite-actions .invite-main {
-    flex: 999 1 auto;
+    flex: 1 1 100%;
     padding: 0 16px;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  @media (max-width: 519px) {
+    .invite-actions .invite-qr {
+      flex-basis: 100%;
+    }
   }
 
   .invite-actions .invite-qr {
@@ -2284,12 +2386,13 @@
     white-space: nowrap;
   }
 
-  .shared-invite .invite-qr {
-    height: 44px;
-  }
-
   .shared-screen {
     text-decoration: none;
+  }
+
+  /* The host's way past a forgotten Ready: quiet, under the line that names who. */
+  .start-anyway {
+    align-self: center;
   }
 
   .hint {
@@ -2382,13 +2485,39 @@
       display: none;
     }
 
-    /* The lid lines up with the wider page; the code keeps its phone size. */
+    /* The lid lines up with the wider page. With room to spare, the code
+       becomes its signature letter tiles, big enough to read out on a call. */
     .lid.wide .lid-inner {
       max-width: 920px;
     }
 
-    .lid.wide .code-tiles {
-      max-width: 440px;
+    .lid.wide .code-button {
+      padding: 0;
+      gap: 10px;
+      border: none;
+      background: transparent;
+      color: var(--color-cream);
+      letter-spacing: 0;
+    }
+
+    .lid.wide .code-letters {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .lid.wide .code-letter {
+      width: 44px;
+      height: 50px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--color-espresso);
+      border-radius: 10px;
+      background: var(--color-mustard);
+      color: var(--color-espresso);
+      font-size: 1.75rem;
+      font-variant-numeric: tabular-nums;
+      transition: background 0.15s ease-out;
     }
 
     /* Wide enough to cover a voted row's heavier edge as it scrolls under. */
@@ -2432,8 +2561,8 @@
       max-width: 920px;
       display: grid;
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-areas: 'panel players' 'actions players';
-      grid-template-rows: auto 1fr;
+      grid-template-areas: 'panel players' 'actions players' 'rules players';
+      grid-template-rows: auto auto 1fr;
       align-items: start;
       column-gap: 32px;
       row-gap: 20px;
@@ -2446,7 +2575,7 @@
     }
 
     .content.confirmed .game-panel-name {
-      font-size: 2rem;
+      font-size: 1.875rem;
     }
 
     .content.confirmed .game-panel-desc {
@@ -2454,8 +2583,25 @@
       max-width: 44ch;
     }
 
+    .content.confirmed .game-panel-tagline {
+      display: none;
+    }
+
     .content.confirmed .players {
       grid-area: players;
+    }
+
+    .content.confirmed .table-rules {
+      grid-area: rules;
+      display: block;
+      padding: 20px 22px 22px;
+      border: 2px solid var(--color-espresso);
+      border-radius: 18px;
+      background: var(--color-paper);
+    }
+
+    .table-rules .section-title {
+      margin-bottom: 12px;
     }
 
     .content.confirmed .actions {

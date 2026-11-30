@@ -243,7 +243,12 @@ function assertCards(
 	expect(view.myHand).toEqual(hand);
 	expect(view.drawPileCount).toBe(engine.drawPile.length);
 	expect(view.players.map((player) => player.cardCount)).toEqual(engine.players.map((player) => player.hand.length));
-	const visible = new Set(cardKeys(view));
+	// The move log names cards that were played face up, which the whole table saw; it may
+	// name nothing else (Kings Corner draws stay face down). Everything else follows the rule below.
+	const { log, ...table } = view;
+	const played = log.flatMap((event) => (event.kind === 'play' || event.kind === 'move' ? cardKeys(event.card) : []));
+	expect(cardKeys(log).sort()).toEqual(played.sort());
+	const visible = new Set(cardKeys(table));
 	// Only the top Crazy Eights discard is public. Kings Corner exposes its piles.
 	const publicCards = 'discardPile' in engine ? engine.discardPile.slice(-1) : tableCards;
 	const allowed = new Set(cardKeys([...hand, ...publicCards]));

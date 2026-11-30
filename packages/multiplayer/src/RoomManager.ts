@@ -12,13 +12,23 @@ const MAX_SPECTATORS = 16;
 const ROOM_CODE_ATTEMPTS = 16;
 /** How long a disconnected host keeps the role before it passes on. */
 const HOST_GRACE_MS = 10_000;
+/** How long a shared-screen room waits for its first player before it closes. */
+const UNCLAIMED_SCREEN_MS = 30 * 60_000;
 
 type GameRules = Pick<GameMeta, 'id' | 'minPlayers' | 'maxPlayers' | 'supportsBots'> & Partial<Pick<GameMeta, 'displayModes'>>;
 
+/** How many game starts a room remembers for its ballot. */
+export const MAX_PLAY_HISTORY = 50;
+
 export interface GameRoom {
   code: string;
+  /** Empty in a shared-screen room until the first player joins. */
   hostId: string;
-  displayHost?: Pick<LobbyPlayer, 'id' | 'name' | 'connected'>;
+  /**
+   * Opened from a shared screen: only games with a table view, and the room
+   * waits (with no players) for as long as a screen is watching it.
+   */
+  sharedScreen: boolean;
   players: Map<string, LobbyPlayer>;
   spectators: Set<string>;
   gameData: unknown;
@@ -32,6 +42,11 @@ export interface GameRoom {
   createdAt: number;
   /** playerId -> reconnect token. Never sent to clients. */
   reconnectTokens: Map<string, string>;
+  /**
+   * Game ids in the order this room started them (restarts count). The lobby
+   * survives between games, so the ballot can offer what the group has played.
+   */
+  playHistory: string[];
 }
 
 export interface DisconnectResult {
@@ -68,6 +83,11 @@ export interface HostHandoffOutcome {
 }
 
 export type TransferHostResult = { success: true } | { success: false; error: string };
+
+export interface CreateScreenRoomResult {
+  roomCode: string;
+  previousSeat: DisconnectResult | null;
+}
 
 export interface CreateRoomResult {
   roomCode: string;
@@ -106,6 +126,9 @@ export class RoomManager {
   private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** roomCode -> pending hand-off of a disconnected host's role */
   private hostHandoffTimers = new Map<string, { playerId: string; timer: ReturnType<typeof setTimeout> }>();
+  /** roomCode -> pending close of a shared-screen room nobody is playing in */
+  private emptyRoomTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly roomAbandonedCallbacks = new WeakMap<GameRoom, () => void>();
   private botCounter = 0;
 
   /**
@@ -113,11 +136,14 @@ export class RoomManager {
    * @param hostGraceMs how long a disconnected host keeps the role before it
    *   passes to a connected human. Never longer than `graceMs` by default:
    *   seat expiry reassigns the host anyway.
+   * @param unclaimedScreenMs how long a watched shared-screen room waits for
+   *   its first player (or for players to come back) before it closes.
    */
   constructor(
     private readonly graceMs = 60_000,
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly hostGraceMs = Math.min(HOST_GRACE_MS, graceMs),
+    private readonly unclaimedScreenMs = UNCLAIMED_SCREEN_MS,
   ) {}
 
   static isBotPlayer(id: string): boolean {
@@ -129,8 +155,48 @@ export class RoomManager {
     hostName: string,
     maxPlayers = 8,
     onDestroyed?: (roomCode: string) => void,
-    hostOnly = false,
   ): CreateRoomResult {
+    const playerId = randomUUID();
+    const reconnectToken = randomUUID();
+    const room = this.openRoom(playerId, maxPlayers, false, onDestroyed);
+    room.players.set(playerId, { id: playerId, name: hostName, connected: true, isReady: false, isBot: false, tone: 0 });
+    room.reconnectTokens.set(playerId, reconnectToken);
+    this.playerToRoom.set(playerId, room.code);
+    const previousSeat = this.replaceSeat(hostSocketId, playerId);
+    return { roomCode: room.code, playerId, reconnectToken, previousSeat };
+  }
+
+  /**
+   * A shared screen opens a room and watches it. Nobody holds a seat or the
+   * host role yet: the first player to join becomes the host.
+   *
+   * @param onAbandoned the room closed because nobody joined it in time, or
+   *   its screen left while it was empty.
+   */
+  createScreenRoom(
+    screenSocketId: string,
+    maxPlayers = 8,
+    onDestroyed?: (roomCode: string) => void,
+    onAbandoned?: (roomCode: string) => void,
+  ): CreateScreenRoomResult {
+    const room = this.openRoom('', maxPlayers, true, onDestroyed);
+    if (onAbandoned) this.roomAbandonedCallbacks.set(room, () => onAbandoned(room.code));
+    const previousPlayer = this.socketToPlayer.get(screenSocketId);
+    const oldRoomCode = this.spectatorToRoom.get(screenSocketId);
+    this.socketToPlayer.delete(screenSocketId);
+    room.spectators.add(screenSocketId);
+    this.spectatorToRoom.set(screenSocketId, room.code);
+    const previousSeat = this.releaseSeat(screenSocketId, previousPlayer, oldRoomCode);
+    this.refreshEmptyRoomTimer(room);
+    return { roomCode: room.code, previousSeat };
+  }
+
+  private openRoom(
+    hostId: string,
+    maxPlayers: number,
+    sharedScreen: boolean,
+    onDestroyed?: (roomCode: string) => void,
+  ): GameRoom {
     if (this.rooms.size >= MAX_ROOMS) throw new GameRuleError('The server has reached its room limit');
     let code = generateRoomCode(undefined, this.randomInt);
     for (let attempt = 1; attempt < ROOM_CODE_ATTEMPTS && this.rooms.has(code); attempt++) {
@@ -138,16 +204,11 @@ export class RoomManager {
     }
     if (this.rooms.has(code)) throw new GameRuleError('Could not allocate a new room code. Try again.');
 
-    const playerId = randomUUID();
-    const reconnectToken = randomUUID();
-
-    const identity = { id: playerId, name: hostName, connected: true };
-
     const room: GameRoom = {
       code,
-      hostId: playerId,
-      displayHost: hostOnly ? identity : undefined,
-      players: new Map(hostOnly ? [] : [[playerId, { ...identity, isReady: false, isBot: false }]]),
+      hostId,
+      sharedScreen,
+      players: new Map(),
       spectators: new Set(),
       gameData: null,
       gameId: null,
@@ -157,15 +218,54 @@ export class RoomManager {
       maxPlayers,
       status: 'waiting',
       createdAt: Date.now(),
-      reconnectTokens: new Map([[playerId, reconnectToken]]),
+      reconnectTokens: new Map(),
+      playHistory: [],
     };
     this.rooms.set(code, room);
     recordMetric('rooms');
     if (onDestroyed) this.roomDestroyCallbacks.set(room, () => onDestroyed(code));
+    return room;
+  }
 
-    this.playerToRoom.set(playerId, code);
-    const previousSeat = this.replaceSeat(hostSocketId, playerId);
-    return { roomCode: code, playerId, reconnectToken, previousSeat };
+  private hasHumans(room: GameRoom): boolean {
+    return [...room.players.values()].some((player) => !player.isBot);
+  }
+
+  /**
+   * A shared-screen room with no players closes on its own: soon after its
+   * last screen leaves (a reload has time to come back), or after a long wait
+   * while a screen is still showing the code.
+   */
+  private refreshEmptyRoomTimer(room: GameRoom): void {
+    const pending = this.emptyRoomTimers.get(room.code);
+    if (pending) {
+      clearTimeout(pending);
+      this.emptyRoomTimers.delete(room.code);
+    }
+    if (!room.sharedScreen || this.rooms.get(room.code) !== room || this.hasHumans(room)) return;
+    const delay = room.spectators.size > 0 ? this.unclaimedScreenMs : this.graceMs;
+    const timer = setTimeout(() => {
+      this.emptyRoomTimers.delete(room.code);
+      if (this.rooms.get(room.code) !== room || this.hasHumans(room)) return;
+      const onAbandoned = this.roomAbandonedCallbacks.get(room);
+      try {
+        onAbandoned?.();
+      } catch (error) {
+        recordMetric('caughtRoomFailures');
+        logServerError('room_abandoned_callback_failed', this.getErrorContext(room.code), error);
+      }
+      this.destroyRoom(room);
+    }, delay);
+    (timer as { unref?: () => void }).unref?.();
+    this.emptyRoomTimers.set(room.code, timer);
+  }
+
+  /** The lowest seat colour nobody in the room is using (see `LobbyPlayer.tone`). */
+  private freeTone(room: GameRoom): number {
+    const used = new Set([...room.players.values()].map((player) => player.tone));
+    let tone = 0;
+    while (used.has(tone)) tone++;
+    return tone;
   }
 
   joinRoom(code: string, socketId: string, name: string): JoinRoomResult {
@@ -187,12 +287,14 @@ export class RoomManager {
       connected: true,
       isReady: false,
       isBot: false,
+      tone: this.freeTone(room),
     };
     room.players.set(playerId, player);
     room.reconnectTokens.set(playerId, reconnectToken);
     this.playerToRoom.set(playerId, code.toUpperCase());
     const previousSeat = this.replaceSeat(socketId, playerId);
     const newHostId = this.assignHostIfAbsent(room, playerId);
+    this.refreshEmptyRoomTimer(room);
     return { success: true, playerId, reconnectToken, previousSeat, newHostId };
   }
 
@@ -223,6 +325,7 @@ export class RoomManager {
       connected: true,
       isReady: true,
       isBot: true,
+      tone: this.freeTone(room),
     };
     room.players.set(botId, bot);
     return { success: true, botId };
@@ -270,18 +373,22 @@ export class RoomManager {
     return true;
   }
 
-  canStartGame(roomCode: string): boolean {
+  /**
+   * Pressing START is the host's ready; every other seat must be connected
+   * and ready. `waitForReady: false` is the host's "Start anyway": readiness
+   * is skipped, but seats, bots and connections still have to be right.
+   */
+  canStartGame(roomCode: string, { waitForReady = true }: { waitForReady?: boolean } = {}): boolean {
     const room = this.getRoom(roomCode);
     if (!room || room.status !== 'waiting') return false;
     const players = [...room.players.values()];
-    // Pressing START is the host's ready; every other seat must be connected and ready.
     return this.meetsGameRequirements(room, players)
-      && players.every((p) => p.connected && (p.isReady || p.id === room.hostId));
+      && players.every((p) => p.connected && (!waitForReady || p.isReady || p.id === room.hostId));
   }
 
-  startGame(roomCode: string, onFailure?: () => void): LobbyPlayer[] | null {
+  startGame(roomCode: string, onFailure?: () => void, options?: { waitForReady?: boolean }): LobbyPlayer[] | null {
     const room = this.getRoom(roomCode);
-    if (!room || !this.canStartGame(roomCode)) return null;
+    if (!room || !this.canStartGame(roomCode, options)) return null;
 
     return this.beginGame(room, [...room.players.values()], onFailure);
   }
@@ -319,6 +426,11 @@ export class RoomManager {
     });
     this.instances.set(room, instance);
     room.status = 'playing';
+    if (room.gameId) {
+      room.playHistory.push(room.gameId);
+      // A marathon room only needs its recent games.
+      if (room.playHistory.length > MAX_PLAY_HISTORY) room.playHistory.shift();
+    }
     room.gameParticipants = new Set(players.map((player) => player.id));
     return players;
   }
@@ -411,7 +523,7 @@ export class RoomManager {
     }
 
     const previousPlayer = this.socketToPlayer.get(socketId);
-    if (previousPlayer && (room.players.has(previousPlayer) || room.displayHost?.id === previousPlayer) &&
+    if (previousPlayer && room.players.has(previousPlayer) &&
       ![...room.players.values()].some((player) => !player.isBot && player.id !== previousPlayer)) {
       return { success: false, error: 'The last player cannot spectate their own room' };
     }
@@ -420,16 +532,21 @@ export class RoomManager {
     this.spectatorToRoom.set(socketId, room.code);
     this.socketToPlayer.delete(socketId);
     const previousSeat = this.releaseSeat(socketId, previousPlayer, oldRoomCode);
+    this.refreshEmptyRoomTimer(room);
     return { success: true, previousSeat };
   }
 
   removeSpectator(socketId: string): void {
     const code = this.spectatorToRoom.get(socketId);
-    const room = code ? this.rooms.get(code) : undefined;
-    if (room) {
-      room.spectators.delete(socketId);
-    }
     this.spectatorToRoom.delete(socketId);
+    if (code) this.dropSpectator(code, socketId);
+  }
+
+  private dropSpectator(roomCode: string, socketId: string): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    room.spectators.delete(socketId);
+    this.refreshEmptyRoomTimer(room);
   }
 
   isSpectator(socketId: string): boolean {
@@ -457,10 +574,7 @@ export class RoomManager {
 
   canManageRoom(roomCode: string, playerId: string, socketId: string): boolean {
     const room = this.getRoom(roomCode);
-    if (!room || room.hostId !== playerId) return false;
-    if (room.displayHost?.id === playerId) {
-      return room.displayHost.connected && this.socketToPlayer.get(socketId) === playerId;
-    }
+    if (!room || !playerId || room.hostId !== playerId) return false;
     return this.isSeatedPlayer(roomCode, playerId, socketId);
   }
 
@@ -514,11 +628,26 @@ export class RoomManager {
   selectGame(roomCode: string, rules: GameRules | null): boolean {
     const room = this.getRoom(roomCode);
     if (!room || room.status !== 'waiting' || (rules && room.players.size > rules.maxPlayers)) return false;
-    if (room.displayHost && rules && !rules.displayModes?.includes('jackbox')) return false;
+    if (room.sharedScreen && rules && !rules.displayModes?.includes('jackbox')) return false;
     if (room.gameId !== (rules?.id ?? null)) this.invalidateGame(room);
     room.gameId = rules?.id ?? null;
     room.gameRules = rules;
     room.maxPlayers = rules?.maxPlayers ?? room.defaultMaxPlayers;
+    return true;
+  }
+
+  /**
+   * A shared screen's room with nobody left in it starts over for the next
+   * group: no game chosen, no house rules, no leftover bots. Only between games.
+   */
+  resetEmptyScreenRoom(roomCode: string): boolean {
+    const room = this.getRoom(roomCode);
+    if (!room?.sharedScreen || room.status !== 'waiting' || this.hasHumans(room)) return false;
+    for (const [id, player] of room.players) {
+      if (player.isBot) room.players.delete(id);
+    }
+    delete room.houseRules;
+    this.selectGame(room.code, null);
     return true;
   }
 
@@ -549,7 +678,6 @@ export class RoomManager {
   ): { wasHost: boolean; newHostId?: string; roomDestroyed: boolean } {
     const wasHost = room.hostId === playerId;
     room.players.delete(playerId);
-    if (room.displayHost?.id === playerId) room.displayHost = undefined;
     room.reconnectTokens.delete(playerId);
     this.playerToRoom.delete(playerId);
     this.clearDisconnectTimer(playerId);
@@ -557,10 +685,16 @@ export class RoomManager {
     if (wasHost) this.clearHostHandoff(room.code);
 
     const humans = [...room.players.values()].filter((p) => !p.isBot);
-    if (humans.length === 0 && !room.displayHost) {
-      // No humans left (empty or bot-only) — tear the room down.
+    if (humans.length === 0 && !(room.sharedScreen && room.spectators.size > 0)) {
+      // No humans left (empty or bot-only), and no screen waiting for more:
+      // tear the room down.
       this.destroyRoom(room);
       return { wasHost, roomDestroyed: true };
+    }
+    if (humans.length === 0) {
+      // A screen still shows the code: the next player to join hosts.
+      room.hostId = '';
+      this.refreshEmptyRoomTimer(room);
     }
 
     let newHostId: string | undefined;
@@ -586,6 +720,11 @@ export class RoomManager {
       logServerError('room_destroy_callback_failed', context, error);
     }
     this.clearHostHandoff(room.code);
+    const emptyTimer = this.emptyRoomTimers.get(room.code);
+    if (emptyTimer) {
+      clearTimeout(emptyTimer);
+      this.emptyRoomTimers.delete(room.code);
+    }
     for (const pid of room.players.keys()) {
       this.clearDisconnectTimer(pid);
       this.playerToRoom.delete(pid);
@@ -670,7 +809,7 @@ export class RoomManager {
   private expireDisconnectedPlayer(roomCode: string, playerId: string): ExpiryOutcome | null {
     const room = this.rooms.get(roomCode);
     if (!room) return null;
-    const player = room.displayHost?.id === playerId ? room.displayHost : room.players.get(playerId);
+    const player = room.players.get(playerId);
     // Reconnected (or already gone) before the timer fired: nothing to do.
     if (!player || player.connected) return null;
 
@@ -692,9 +831,8 @@ export class RoomManager {
     // Spectator disconnect — immediate, no grace window.
     if (this.spectatorToRoom.has(socketId)) {
       const code = this.spectatorToRoom.get(socketId)!;
-      const room = this.rooms.get(code);
-      room?.spectators.delete(socketId);
       this.spectatorToRoom.delete(socketId);
+      this.dropSpectator(code, socketId);
       return {
         roomCode: code,
         playerId: socketId,
@@ -711,7 +849,7 @@ export class RoomManager {
     const room = this.getRoomByPlayer(playerId);
     if (!room) return null;
 
-    const player = room.displayHost?.id === playerId ? room.displayHost : room.players.get(playerId);
+    const player = room.players.get(playerId);
     const wasHost = room.hostId === playerId;
     const wasInGame = room.status === 'playing';
 
@@ -724,7 +862,7 @@ export class RoomManager {
     // The host keeps the role for a short window first (scheduled before the
     // seat timer so that, with equal delays, the hand-off runs first).
     player.connected = false;
-    if (wasHost && !room.displayHost) this.scheduleHostHandoff(room.code, playerId, onHostChange);
+    if (wasHost) this.scheduleHostHandoff(room.code, playerId, onHostChange);
     this.scheduleDisconnectTimer(room.code, playerId, onExpire);
 
     return { roomCode: room.code, playerId, wasHost, wasInGame, retained: true };
@@ -754,7 +892,7 @@ export class RoomManager {
     spectatorRoomCode: string | undefined,
   ): DisconnectResult | null {
     if (spectatorRoomCode) {
-      this.rooms.get(spectatorRoomCode)?.spectators.delete(socketId);
+      this.dropSpectator(spectatorRoomCode, socketId);
       return { roomCode: spectatorRoomCode, playerId: socketId, wasHost: false, wasInGame: false, retained: false };
     }
     if (!playerId) return null;
@@ -773,7 +911,7 @@ export class RoomManager {
     newSocketId: string,
   ): ReconnectResult | null {
     const room = this.rooms.get(roomCode.toUpperCase());
-    const player = room?.displayHost?.id === playerId ? room.displayHost : room?.players.get(playerId);
+    const player = room?.players.get(playerId);
     if (!room || !player || room.reconnectTokens.get(playerId) !== token) return null;
 
     let supersededSocketId: string | undefined;
@@ -797,7 +935,7 @@ export class RoomManager {
   }
 
   private assignHostIfAbsent(room: GameRoom, playerId: string): string | undefined {
-    if (room.displayHost || room.players.get(room.hostId)?.connected) return undefined;
+    if (room.players.get(room.hostId)?.connected) return undefined;
     // The disconnected host is still inside its window: the hand-off decides.
     if (this.hostHandoffTimers.has(room.code)) return undefined;
     room.hostId = playerId;

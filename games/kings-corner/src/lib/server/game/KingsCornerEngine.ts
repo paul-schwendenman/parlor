@@ -9,6 +9,7 @@ import type {
   KingsCornerConfig,
   PlayableCard,
   MovablePile,
+  KingsCornerEvent,
 } from '../../types/game.js';
 import {
   DEFAULT_CONFIG,
@@ -23,7 +24,15 @@ interface Player {
   name: string;
   hand: Card[];
   connected: boolean;
+  played: number;
+  kings: number;
+  moves: number;
 }
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = KingsCornerEvent extends infer E ? E extends KingsCornerEvent ? Omit<E, 'seq'> : never : never;
 
 export class KingsCornerEngine {
   private players: Player[];
@@ -39,6 +48,10 @@ export class KingsCornerEngine {
   private passed = new Set<string>();
   private turnMadeProgress = false;
   private penalties?: Record<string, number>;
+  private log: KingsCornerEvent[] = [];
+  private seq = 0;
+  /** Laid a card or moved a pile this turn (a draw alone doesn't count). */
+  private playedThisTurn = false;
 
   constructor(
     playerInfos: { id: string; name: string }[],
@@ -56,6 +69,9 @@ export class KingsCornerEngine {
       name: p.name,
       hand: [],
       connected: true,
+      played: 0,
+      kings: 0,
+      moves: 0,
     }));
 
     // Deal 7 cards to each player
@@ -84,6 +100,17 @@ export class KingsCornerEngine {
     if (this.drawPile.length === 0) {
       this.phase = 'playing';
     }
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
+  }
+
+  private laid(player: Player, card: Card, target: PilePosition): void {
+    player.played += 1;
+    this.playedThisTurn = true;
+    if (card.rank === 'K') player.kings += 1;
+    this.record({ kind: 'play', playerId: player.id, card, target });
   }
 
   getPhase(): KingsCornerPhase {
@@ -115,6 +142,7 @@ export class KingsCornerEngine {
     const drawn = this.drawPile.pop()!;
     player.hand.push(drawn);
     this.recordProgress();
+    this.record({ kind: 'draw', playerId });
     this.phase = 'playing';
   }
 
@@ -145,6 +173,7 @@ export class KingsCornerEngine {
     player.hand.splice(cardIndex, 1);
     pile.push(handCard);
     this.recordProgress();
+    this.laid(player, handCard, target);
 
     // Check win
     if (player.hand.length === 0) {
@@ -180,6 +209,9 @@ export class KingsCornerEngine {
     }
 
     // Move all cards from source to destination
+    player.moves += 1;
+    this.playedThisTurn = true;
+    this.record({ kind: 'move', playerId, from, to, card: fromPile[0] });
     toPile.push(...fromPile);
     fromPile.length = 0;
     this.recordProgress();
@@ -229,6 +261,9 @@ export class KingsCornerEngine {
         cardCount: p.hand.length,
         connected: p.connected,
         isBot: RoomManager.isBotPlayer(p.id),
+        played: p.played,
+        kings: p.kings,
+        moves: p.moves,
       })),
       myIndex,
       activePlayerIndex: this.activePlayerIndex,
@@ -246,6 +281,7 @@ export class KingsCornerEngine {
       movablePiles,
       canEndTurn,
       mustPlayKing,
+      log: [...this.log],
     };
   }
 
@@ -258,6 +294,9 @@ export class KingsCornerEngine {
         cardCount: p.hand.length,
         connected: p.connected,
         isBot: RoomManager.isBotPlayer(p.id),
+        played: p.played,
+        kings: p.kings,
+        moves: p.moves,
       })),
       myIndex: -1,
       activePlayerIndex: this.activePlayerIndex,
@@ -275,6 +314,7 @@ export class KingsCornerEngine {
       movablePiles: [],
       canEndTurn: false,
       mustPlayKing: false,
+      log: [...this.log],
     };
   }
 
@@ -377,6 +417,7 @@ export class KingsCornerEngine {
   }
 
   private completeTurn(): void {
+    if (!this.playedThisTurn) this.record({ kind: 'pass', playerId: this.getActivePlayerId() });
     if (this.drawPile.length === 0 && !this.turnMadeProgress) {
       this.passed.add(this.getActivePlayerId());
       this.finishImpasseIfReady();
@@ -407,6 +448,7 @@ export class KingsCornerEngine {
     }
     this.activePlayerIndex = next;
     this.turnMadeProgress = false;
+    this.playedThisTurn = false;
 
     if (this.drawPile.length > 0) {
       this.phase = 'drawing';
@@ -439,6 +481,7 @@ export class KingsCornerEngine {
           player.hand.splice(idx, 1);
           this.getPile(emptyCorner).push(king);
           this.recordProgress();
+          this.laid(player, king, emptyCorner);
           changed = true;
 
           if (player.hand.length === 0) {

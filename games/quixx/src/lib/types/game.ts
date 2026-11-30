@@ -71,6 +71,13 @@ export interface AvailableMove {
   whitedie?: 'white1' | 'white2';
 }
 
+/** What happened at the table, for the shared screen's move log. */
+export type QuixxEvent = { seq: number; playerId: string } & (
+  | { kind: 'mark'; row: RowColor; number: number }
+  | { kind: 'lock'; row: RowColor }
+  | { kind: 'penalty'; penalties: number }
+);
+
 export interface QuixxPlayerView {
   players: {
     id: string;
@@ -94,6 +101,8 @@ export interface QuixxPlayerView {
   isActivePlayer: boolean;
   availableMoves: AvailableMove[];
   activePlayerPhase1Passed: boolean;
+  /** The latest table events, oldest first. */
+  log: QuixxEvent[];
 }
 
 export interface PlayerScore {

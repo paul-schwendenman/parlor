@@ -7,7 +7,9 @@
     "./meta": "./src/meta.ts",
     "./scoring": "./src/lib/game/scoring.ts",
     "./server-definition": "./src/lib/server/definition.ts",
-    "./game-view": "./src/lib/components/game/GameView.svelte"
+    "./game-view": "./src/lib/components/game/GameView.svelte",
+    "./scoresheet": "./src/lib/components/game/Scoresheet.svelte",
+    "./inks.css": "./src/lib/components/game/inks.css"
   },
   "scripts": {
     "dev": "vite dev",

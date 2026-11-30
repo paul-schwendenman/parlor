@@ -58,6 +58,24 @@ typography:
     fontWeight: 900
     lineHeight: 1
     letterSpacing: "0.02em"
+  row-name:
+    fontFamily: "Nunito, system-ui, sans-serif"
+    fontSize: "1.3125rem"
+    fontWeight: 900
+    lineHeight: 1.1
+    letterSpacing: "-0.01em"
+  code-input:
+    fontFamily: "Nunito, system-ui, sans-serif"
+    fontSize: "1.625rem"
+    fontWeight: 900
+    lineHeight: 1
+    letterSpacing: "0.32em"
+    fontFeature: "\"tnum\""
+  button-secondary:
+    fontFamily: "DM Sans, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 700
+    lineHeight: 1.2
   body:
     fontFamily: "DM Sans, system-ui, sans-serif"
     fontSize: "1rem"
@@ -173,7 +191,7 @@ Rules:
 - The Flat Box Rule. Nothing casts a shadow at rest unless it overlaps something.
 - The No Block Shadow Rule. Outlines are ink, shadows are soft.
 - The Ink Outline Rule. If it holds content, it has a full outline in espresso.
-- The Collection Rule. Shared board chrome (TurnBanner, SeatChip, GameOver, lid rules button, and TrickTable / TeamScore where a game has tricks or teams) is the same in every game; a game's identity lives in its pieces and playing surface (see Game boards). Each game has one fixed colour, shared by its shelf spine, lobby row and pieces: Quixx felt, Crazy Eights mustard, Booty Dice clay, Liar's Dice espresso, Kings Corner linen, Hearts clay, Spades espresso, Euchre felt, Oh Hell mustard, Farkle linen, Word Split espresso (source: `src/lib/games/catalog.ts`).
+- The Collection Rule. Shared board chrome (TurnBanner, SeatChip, GameOver, lid rules button, and TrickTable / TeamScore where a game has tricks or teams) is the same in every game; a game's identity lives in its pieces and playing surface (see Game boards). Each game has one fixed colour, shared by its shelf spine, lobby row and pieces: Quixx felt, Crazy Eights mustard, Booty Dice clay, Liar's Dice espresso, Kings Corner linen, Hearts clay, Spades espresso, Euchre felt, Oh Hell mustard, Farkle linen, Word Split espresso (source: `src/lib/games/catalog.ts`). With five colours across the whole shelf, colours repeat: a colour is part of a game's look, never its name, and any list of games (home shelf, lobby table) keeps neighbouring rows in different colours.
 Elevation:
 - Raised sheet: 0 10px 24px rgba(59, 47, 47, 0.16)
 - Modal: 0 8px 32px rgba(59, 47, 47, 0.15)
@@ -190,6 +208,6 @@ Don't:
 Do:
 - Do outline every content surface in espresso (2–2.5px) and leave the cream ground un-outlined.
 - Do use Deep Clay (#A9532D) for any terracotta surface carrying text under 24px; Kiln Terracotta is for the lid.
-- Do show the room code as six mustard letter tiles, everywhere it appears.
+- Do show the room code as mustard letter tiles, one per letter, everywhere there is room (the phone lid uses a compact mustard pill).
 - (+4 more)
 Full: .impeccable/design-full.md (read a section when you need its detail)

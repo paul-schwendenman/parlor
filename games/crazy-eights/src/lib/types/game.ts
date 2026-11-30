@@ -16,7 +16,20 @@ export interface CrazyEightsPlayerInfo {
   cardCount: number;
   connected: boolean;
   isBot: boolean;
+  /** Cards this seat has played to the discard pile. */
+  played: number;
+  /** Eights among them. */
+  eights: number;
+  /** Cards drawn from the stock. */
+  drawn: number;
 }
+
+/** What happened at the table, for the shared screen's move log. */
+export type CrazyEightsEvent = { seq: number; playerId: string } & (
+  | { kind: 'play'; card: Card; called?: Suit }
+  | { kind: 'draw'; passed: boolean }
+  | { kind: 'away' }
+);
 
 export interface CrazyEightsPlayerView {
   myHand: Card[];
@@ -34,6 +47,8 @@ export interface CrazyEightsPlayerView {
   phase: CrazyEightsPhase;
   winner: { id: string; name: string } | null;
   gameOver: boolean;
+  /** The latest table events, oldest first. */
+  log: CrazyEightsEvent[];
 }
 
 export interface CrazyEightsConfig {

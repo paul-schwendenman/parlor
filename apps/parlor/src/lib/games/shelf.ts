@@ -15,16 +15,19 @@ export type ShelfStrategy<T> = (games: readonly T[], limit: number) => T[];
 /** Catalogue shelf order: the first `limit` games. */
 export const shelfOrder = <T>(games: readonly T[], limit: number): T[] => games.slice(0, limit);
 
-// Traditional card games and Parlor originals, in homepage order.
-const featuredGameIds = [
-  'crazy-eights',
-  'word-split',
-  'gin-rummy',
-  'signal-relay',
-  'euchre',
-  'night-market',
-  'hearts',
-  'golf',
+// Traditional card games and Parlor originals, in homepage order. Each game's
+// colour is fixed (catalog.ts), so the picks and their order are chosen by colour
+// too: at most two of any colour, and never the same colour beside or above
+// itself in the one- or two-column shelf (shelf.test.ts checks both).
+export const featuredGameIds = [
+  'crazy-eights', // mustard
+  'word-split', // ink
+  'gin-rummy', // clay
+  'signal-relay', // felt
+  'night-market', // linen
+  'oh-hell', // mustard
+  'euchre', // felt
+  'hearts', // clay
 ];
 
 export const featuredShelfOrder: ShelfStrategy<CatalogGame> = (games, limit) => {

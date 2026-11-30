@@ -21,6 +21,7 @@ export class GameEngine {
   private diceRoller: DiceRoller;
   private actionResolver: ActionResolver;
   private lastBroadcastLogIndex = 0;
+  private logSeq = 0;
 
   constructor(
     players: BootyDicePlayer[],
@@ -45,6 +46,7 @@ export class GameEngine {
       pendingActions: [],
       gameLog: [],
       winnerId: null,
+      tallies: Object.fromEntries(shuffledPlayers.map((p) => [p.id, { hits: 0, stolen: 0, outOnTurn: null }])),
     };
 
     this.addLog(shuffledPlayers[0].id, `${shuffledPlayers[0].name}'s turn begins`, 'roll');
@@ -55,6 +57,7 @@ export class GameEngine {
       ...this.state,
       players: this.state.players.map((p) => ({ ...p })),
       gameLog: [...this.state.gameLog],
+      tallies: Object.fromEntries(Object.entries(this.state.tallies).map(([id, tally]) => [id, { ...tally }])),
     };
   }
 
@@ -112,6 +115,7 @@ export class GameEngine {
     if (!player || player.isEliminated) return;
     player.isConnected = false;
     player.isEliminated = true;
+    this.tally(playerId).outOnTurn = this.state.turnNumber;
     this.addLog(playerId, `${player.name} left the game`, 'elimination');
     if (this.state.phase === 'ended') return;
 
@@ -245,20 +249,24 @@ export class GameEngine {
           this.addLog(target.id, `${target.name}'s shield absorbs the attack!`, 'action');
         } else {
           target.lives -= effect.amount;
+          if (effect.sourceId && effect.sourceId !== target.id) this.tally(effect.sourceId).hits += effect.amount;
         }
       } else if (effect.type === 'coins_lost') {
         target.doubloons = Math.max(0, target.doubloons - effect.amount);
       } else if (effect.type === 'coins_gained') {
         target.doubloons += effect.amount;
+        if (effect.sourceId && effect.sourceId !== target.id) this.tally(target.id).stolen += effect.amount;
       } else if (effect.type === 'shield_gained') {
         target.shields += effect.amount;
       } else if (effect.type === 'life_lost') {
         target.lives -= effect.amount;
+        if (effect.sourceId && effect.sourceId !== target.id) this.tally(effect.sourceId).hits += effect.amount;
       }
 
       // Check elimination
       if (target.lives <= 0 && !target.isEliminated) {
         target.isEliminated = true;
+        this.tally(target.id).outOnTurn = this.state.turnNumber;
         eliminations.push(target.id);
 
         // Captain's Plunder - killer gets victim's doubloons
@@ -266,6 +274,7 @@ export class GameEngine {
           const killer = this.state.players.find((p) => p.id === effect.sourceId);
           if (killer) {
             killer.doubloons += target.doubloons;
+            this.tally(killer.id).stolen += target.doubloons;
             this.addLog(
               killer.id,
               `Captain's Plunder! ${killer.name} takes ${target.doubloons} doubloons from ${target.name}!`,
@@ -343,8 +352,13 @@ export class GameEngine {
     return null;
   }
 
+  private tally(playerId: string) {
+    return (this.state.tallies[playerId] ??= { hits: 0, stolen: 0, outOnTurn: null });
+  }
+
   private addLog(playerId: string, message: string, type: LogEntry['type']): void {
     this.lastBroadcastLogIndex = appendGameLog(this.state.gameLog, this.lastBroadcastLogIndex, {
+      seq: ++this.logSeq,
       timestamp: Date.now(),
       playerId,
       message,

@@ -15,6 +15,7 @@ export function createTestGameState(overrides: Partial<GameState> = {}): GameSta
 		pendingActions: [],
 		gameLog: [],
 		winnerId: null,
+		tallies: {},
 		...overrides
 	};
 }

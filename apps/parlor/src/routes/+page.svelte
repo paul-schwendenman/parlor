@@ -12,6 +12,7 @@
   import RulesModal from '$lib/components/lobby/RulesModal.svelte';
   import GameCard from '$lib/components/games/GameCard.svelte';
   import CreateRoomDialog from '$lib/components/games/CreateRoomDialog.svelte';
+  import { readRememberedPlayerName, rememberPlayerName } from '$lib/rememberedPlayerName.js';
 
   let prefillCode = $derived(($page.url.searchParams.get('join') ?? '').trim().toUpperCase());
   let editingCode = $derived(prefillCode.length !== ROOM_CODE_LENGTH || !/^[A-Z0-9]+$/.test(prefillCode));
@@ -55,6 +56,9 @@
   });
 
   onMount(() => {
+    // A name typed before the page finished loading wins over the remembered one.
+    const typed = nameInput?.value ?? joinName;
+    joinName = typed.trim() ? typed : readRememberedPlayerName();
     interactive = true;
     // An invite link (or a pasted lobby link) already has the code: the name is next.
     if (prefillCode) nameInput?.focus();
@@ -72,13 +76,15 @@
 
   async function handleJoin() {
     if (loading || spectateOnly) return;
+    const playerName = joinName.trim();
     if (!joinCode.trim()) { error = 'Enter the room code from your invite'; return; }
-    if (!joinName.trim()) { error = 'Enter your name so the table knows who you are'; return; }
+    if (!playerName) { error = 'Enter your name so the table knows who you are'; return; }
     loading = true;
     error = '';
     try {
-      const result = await joinRoomAction(joinCode.trim(), joinName.trim());
+      const result = await joinRoomAction(joinCode.trim(), playerName);
       if (result.success) {
+        rememberPlayerName(playerName);
         await goto(resolve('/lobby/[roomCode]', { roomCode: joinCode.trim().toUpperCase() }));
       } else {
         error = result.error ?? 'Failed to join room';
@@ -105,6 +111,15 @@
     } finally {
       loading = false;
     }
+  }
+
+  /** A TV or laptop joins as the room's shared screen: no seat, just the table. */
+  async function handleShowOnScreen() {
+    const code = joinCode.trim().toUpperCase();
+    if (!code) { error = 'Enter the room code to show on this screen'; return; }
+    if (visiblePreview && !visiblePreview.exists) { error = 'Room not found. Check the code and try again.'; return; }
+    error = '';
+    await goto(resolve('/watch/[roomCode]', { roomCode: code }));
   }
 
   function openCreateRoom(gameId?: string) {
@@ -236,16 +251,21 @@
     {#if prefillCode && !spectateOnly}
       <details class="invite-options">
         <summary>Not what you meant?</summary>
-        {@render watchButton()}
+        {@render otherWays()}
         <a href={resolve('/')}>Start a new room</a>
       </details>
-    {:else if !spectateOnly}
-      {@render watchButton()}
+    {:else}
+      {@render otherWays()}
     {/if}
   </section>
 
-  {#snippet watchButton()}
-    <button type="button" class="btn-watch" onclick={handleWatch} disabled={!interactive || loading}>Watch as spectator</button>
+  {#snippet otherWays()}
+    <div class="other-ways">
+      {#if !spectateOnly}
+        <button type="button" class="btn-watch" onclick={handleWatch} disabled={!interactive || loading}>Watch as spectator</button>
+      {/if}
+      <button type="button" class="btn-watch" onclick={() => handleShowOnScreen().catch(console.error)} disabled={!interactive || loading}>Show on this screen</button>
+    </div>
   {/snippet}
 
   {#if !prefillCode}
@@ -546,6 +566,14 @@
     text-decoration-thickness: 2px;
     text-underline-offset: 0.25em;
     cursor: pointer;
+  }
+
+  /* Quiet alternatives to joining: watch from here, or be the shared table. */
+  .other-ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 8px;
   }
 
   .btn-watch:disabled {

@@ -11,6 +11,7 @@ import type {
   Scoresheet,
   PlayerScore,
   AvailableMove,
+  QuixxEvent,
 } from '../../types/game.js';
 import { DEFAULT_CONFIG, ROW_COLORS } from '../../types/game.js';
 import { rollAllDice } from './dice.js';
@@ -35,6 +36,11 @@ function assertMarkShape(row: unknown, cellIndex: unknown): void {
   }
 }
 
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = QuixxEvent extends infer E ? E extends QuixxEvent ? Omit<E, 'seq'> : never : never;
+
 function createScoresheet(): Scoresheet {
   return {
     red: Array(11).fill(false),
@@ -58,6 +64,8 @@ export class QuixxEngine {
   private activePlayerPhase1Passed = false;
   /** Seats whose player left for good: out of the turn order and auto-passing (plan 3.9). */
   private removed = new Set<string>();
+  private log: QuixxEvent[] = [];
+  private seq = 0;
 
   constructor(
     playerInfos: { id: string; name: string; isBot: boolean }[],
@@ -77,6 +85,16 @@ export class QuixxEngine {
       phase1Decision: null,
       lockedRows: [],
     }));
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
+  }
+
+  private mark(player: QuixxPlayer, row: RowColor, cellIndex: number): void {
+    player.sheet[row][cellIndex] = true;
+    this.record({ kind: 'mark', playerId: player.id, row, number: numberAtCell(row, cellIndex) });
+    if (cellIndex === 10) this.lockRow(row, player);
   }
 
   getActivePlayerId(): string {
@@ -233,14 +251,7 @@ export class QuixxEngine {
     // Apply all marks simultaneously
     for (const player of this.players) {
       const decision = player.phase1Decision;
-      if (decision && decision.type === 'mark') {
-        player.sheet[decision.row][decision.cellIndex] = true;
-
-        // Check for row lock
-        if (decision.cellIndex === 10) {
-          this.lockRow(decision.row, player);
-        }
-      }
+      if (decision && decision.type === 'mark') this.mark(player, decision.row, decision.cellIndex);
     }
 
     // Check game end (2+ locked rows can happen from simultaneous locks)
@@ -267,6 +278,7 @@ export class QuixxEngine {
       // Check if active player passed both phases → penalty
       if (this.activePlayerPhase1Passed) {
         activePlayer.penalties += 1;
+        this.record({ kind: 'penalty', playerId: activePlayer.id, penalties: activePlayer.penalties });
         if (activePlayer.penalties >= 4) {
           this.gameOver = true;
           this.phase = 'game-over';
@@ -293,11 +305,7 @@ export class QuixxEngine {
         throw new GameRuleError('Invalid phase2 mark: not a valid colored combo');
       }
 
-      activePlayer.sheet[action.row][action.cellIndex] = true;
-
-      if (action.cellIndex === 10) {
-        this.lockRow(action.row, activePlayer);
-      }
+      this.mark(activePlayer, action.row, action.cellIndex);
     } else {
       throw new GameRuleError('Invalid phase2 action type', 'INVALID_ACTION');
     }
@@ -394,6 +402,7 @@ export class QuixxEngine {
       isActivePlayer,
       availableMoves,
       activePlayerPhase1Passed: isActivePlayer ? this.activePlayerPhase1Passed : false,
+      log: [...this.log],
     };
   }
 
@@ -421,6 +430,7 @@ export class QuixxEngine {
       isActivePlayer: false,
       availableMoves: [],
       activePlayerPhase1Passed: false,
+      log: [...this.log],
     };
   }
 
@@ -431,6 +441,7 @@ export class QuixxEngine {
     }
     if (!lockingPlayer.lockedRows.includes(row)) {
       lockingPlayer.lockedRows.push(row);
+      this.record({ kind: 'lock', playerId: lockingPlayer.id, row });
     }
   }
 }

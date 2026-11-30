@@ -9,6 +9,7 @@ import {
   filterGames,
   filtersFromParams,
   filtersToParams,
+  fitsRoom,
   kindLabels,
   kindsInUse,
   lengthOf,
@@ -17,6 +18,7 @@ import {
   playersLabel,
   PLAYERS_OR_MORE,
   searchScore,
+  seatsNeeded,
   type DiscoverableGame,
   type GameFilters,
 } from './discovery.js';
@@ -225,5 +227,23 @@ describe('filterSummary', () => {
       '4 players · 20–30 min · cards or dice · teams',
     );
     expect(filterSummary(f({ query: ' pirates ', weight: 'light' }))).toBe('“pirates” · easy to learn');
+  });
+});
+
+describe('room seating (lobby)', () => {
+  const hearts = catalog.find((g) => g.id === 'hearts')!;
+  const ginRummy = catalog.find((g) => g.id === 'gin-rummy')!;
+
+  it('counts games bots can fill under "3 or more", not under "just the 3 of us"', () => {
+    expect(fitsRoom(hearts, 3, 'orMore')).toBe(true);
+    expect(fitsRoom(hearts, 3, 'exact')).toBe(false);
+    expect(fitsRoom(hearts, 4, 'exact')).toBe(true);
+    expect(seatsNeeded(hearts, 3)).toBe(1);
+    expect(seatsNeeded(hearts, 4)).toBe(0);
+  });
+
+  it('never fits a game the room is too big for', () => {
+    expect(fitsRoom(ginRummy, 3, 'orMore')).toBe(false);
+    expect(fitsRoom(ginRummy, 3, 'exact')).toBe(false);
   });
 });

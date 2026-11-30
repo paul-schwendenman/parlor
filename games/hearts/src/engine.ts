@@ -2,7 +2,12 @@ import { aceHighRankValue, cardEquals, createDeck, SUITS, type Card } from '@par
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { legalCards, OPENING_CARD, PASS_OFFSET, penalty, winningPlay } from './rules.js';
-import type { HeartsPhase, HeartsView, PassDirection, TrickPlay } from './types.js';
+import type { HeartsEvent, HeartsHand, HeartsPhase, HeartsView, PassDirection, TrickPlay } from './types.js';
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = HeartsEvent extends infer E ? E extends HeartsEvent ? Omit<E, 'seq'> : never : never;
 
 const PASS_SEQUENCE: readonly PassDirection[] = ['left', 'right', 'across', 'hold'];
 const HAND_SIZE = 13;
@@ -30,6 +35,9 @@ export class HeartsEngine {
   private trickWinnerId: string | null = null;
   private moonShooterId: string | null = null;
   private winnerIds: string[] = [];
+  private readonly hands: HeartsHand[] = [];
+  private log: HeartsEvent[] = [];
+  private seq = 0;
 
   constructor(
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
@@ -41,6 +49,10 @@ export class HeartsEngine {
       ...player, connected: true, hand: [], pass: [], received: [], roundScore: 0, totalScore: 0,
     }));
     this.deal();
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   get currentPhase(): HeartsPhase {
@@ -77,6 +89,7 @@ export class HeartsEngine {
       player.hand.push(...player.received);
       this.sortHand(player.hand);
     }
+    this.record({ kind: 'passed', direction: this.direction });
     this.openPlay();
   }
 
@@ -90,7 +103,10 @@ export class HeartsEngine {
 
     seat.hand.splice(seat.hand.indexOf(choice), 1);
     this.trick.push({ playerId: id, card: choice });
-    if (choice.suit === 'hearts') this.heartsBroken = true;
+    if (choice.suit === 'hearts' && !this.heartsBroken) {
+      this.heartsBroken = true;
+      this.record({ kind: 'broken', playerId: id });
+    }
     if (this.trick.length < this.seats.length) {
       this.active = (this.active + 1) % this.seats.length;
       return;
@@ -102,6 +118,9 @@ export class HeartsEngine {
     this.seats[this.active].roundScore += this.trick.reduce((total, play) => total + penalty(play.card), 0);
     this.trickWinnerId = winner.playerId;
     this.phase = 'trick-won';
+    const hearts = this.trick.filter((play) => play.card.suit === 'hearts').length;
+    const queen = this.trick.some((play) => play.card.suit === 'spades' && play.card.rank === 'Q');
+    if (hearts || queen) this.record({ kind: 'points', playerId: winner.playerId, hearts, queen });
   }
 
   advanceReveal(): void {
@@ -169,6 +188,8 @@ export class HeartsEngine {
       trickWinnerId: this.trickWinnerId,
       moonShooterId: this.moonShooterId,
       winnerIds: [...this.winnerIds],
+      hands: this.hands.map((hand) => ({ ...hand, results: hand.results.map((result) => ({ ...result })) })),
+      log: [...this.log],
       myHand: seat ? [...seat.hand] : [],
       receivedCards: seat ? [...seat.received] : [],
       playableCards: seat && activePlayerId === seat.id ? [...this.playable()] : [],
@@ -191,7 +212,10 @@ export class HeartsEngine {
       seat.received = [];
       seat.roundScore = 0;
     }
-    if (this.direction === 'hold') this.openPlay();
+    if (this.direction === 'hold') {
+      this.record({ kind: 'hold', round: this.round });
+      this.openPlay();
+    }
     else this.phase = 'passing';
   }
 
@@ -216,6 +240,14 @@ export class HeartsEngine {
       if (moonShooter) seat.roundScore = seat === moonShooter ? 0 : 26;
       seat.totalScore += seat.roundScore;
     }
+    this.hands.push({
+      round: this.round,
+      passDirection: this.direction,
+      moonShooterId: this.moonShooterId,
+      results: this.seats.map((seat) => ({ playerId: seat.id, points: seat.roundScore })),
+    });
+    if (moonShooter) this.record({ kind: 'moon', playerId: moonShooter.id });
+    this.record({ kind: 'hand', round: this.round, cleanIds: this.seats.filter((seat) => seat.roundScore === 0).map((seat) => seat.id) });
     if (this.seats.some((seat) => seat.totalScore >= this.goal)) {
       const lowest = Math.min(...this.seats.map((seat) => seat.totalScore));
       this.winnerIds = this.seats.filter((seat) => seat.totalScore === lowest).map((seat) => seat.id);

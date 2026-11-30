@@ -17,6 +17,7 @@
     weightsInUse,
     type DiscoverableGame,
     type GameFilters,
+    type RoomSeating,
   } from '$lib/games/discovery.js';
 
   interface Props {
@@ -29,12 +30,21 @@
     countLine?: string;
     /** The results section to jump to from that line. */
     resultsId?: string;
+    /**
+     * In a lobby the room already knows how many are playing. The player tiles
+     * give way to a two-way question under More questions: "3 or more" (games
+     * bots could fill; the default) or "Just the 3 of us". The caller narrows
+     * `games` to match, so the other questions' answers stay honest.
+     */
+    room?: { seatCount: number; seating: RoomSeating; onseating: (seating: RoomSeating) => void };
+    /** `panel`: flat and one question per row, for inside a sheet. */
+    variant?: 'page' | 'panel';
   }
 
-  let { filters, games, onchange, id = 'table-questions', countLine, resultsId }: Props = $props();
+  let { filters, games, onchange, id = 'table-questions', countLine, resultsId, room, variant = 'page' }: Props = $props();
 
   // Offer only what some game has: no "Trivia" chip on a shelf of cards and dice.
-  let players = $derived(playerOptions(games));
+  let players = $derived(room ? [] : playerOptions(games));
   let lengths = $derived(lengthsInUse(games));
   let kinds = $derived(kindsInUse(games));
   let weights = $derived(weightsInUse(games));
@@ -50,13 +60,18 @@
       ? 'Teams or free-for-all?'
       : 'How do you want to play?',
   );
-  let moreQuestions = $derived([weights.length > 1 ? 'how much to learn' : null, formats.length > 1 ? 'teams' : null].filter(Boolean));
-  let moreAnswered = $derived((filters.weight ? 1 : 0) + (filters.format ? 1 : 0));
+  let moreQuestions = $derived([
+    room ? 'how many' : null,
+    weights.length > 1 ? 'how much to learn' : null,
+    formats.length > 1 ? 'teams' : null,
+  ].filter(Boolean));
+  let roomExact = $derived(room?.seating === 'exact');
+  let moreAnswered = $derived((filters.weight ? 1 : 0) + (filters.format ? 1 : 0) + (roomExact ? 1 : 0));
   // Open the fold when a link arrives with one of its answers set; after
   // that it's the visitor's to open and close.
-  let moreOpen = $state(untrack(() => !!(filters.weight || filters.format)));
+  let moreOpen = $state(untrack(() => !!(filters.weight || filters.format || room?.seating === 'exact')));
 
-  let anything = $derived(activeFilterCount(filters) > 0 || filters.query.trim() !== '');
+  let anything = $derived(activeFilterCount(filters) > 0 || filters.query.trim() !== '' || roomExact);
 
   /** Whether any visible answer is dashed, so the sheet can say what dashed means. */
   let anyDashed = $derived(
@@ -104,6 +119,7 @@
 
   function startOver() {
     onchange({ query: '', players: null, kinds: [], length: null, weight: null, format: null });
+    if (roomExact) room?.onseating('orMore');
     moreOpen = false;
   }
 </script>
@@ -120,7 +136,7 @@
   </button>
 {/snippet}
 
-<section class="sheet" {id} aria-label="Find a game">
+<section class="sheet" class:panel={variant === 'panel'} {id} aria-label={room ? 'Narrow the list' : 'Find a game'}>
   {#if players.length > 1}
     <div class="question" role="group" aria-labelledby="{id}-players">
       <span class="q" id="{id}-players">How many of you?</span>
@@ -181,6 +197,17 @@
 
   {#if moreQuestions.length}
     <div class="more-body" id="{id}-more" hidden={!moreOpen}>
+      {#if room}
+        {@const n = room.seatCount}
+        <div class="question" role="group" aria-labelledby="{id}-room">
+          <span class="q" id="{id}-room">How many of you?</span>
+          <div class="answers" use:roving>
+            {@render chip(`${n} or more`, room.seating === 'orMore', false, () => room?.onseating('orMore'), room.seating === 'orMore')}
+            {@render chip(n === 1 ? 'Just me' : n === 2 ? 'Just the 2 of us' : `Just the ${n} of us`, room.seating === 'exact', false, () => room?.onseating(roomExact ? 'orMore' : 'exact'), room.seating === 'exact')}
+          </div>
+          <p class="q-note">{n} or more counts games bots can fill.</p>
+        </div>
+      {/if}
       {#if weights.length > 1}
         <div class="question" role="group" aria-labelledby="{id}-weight">
           <span class="q" id="{id}-weight">How much to learn?</span>
@@ -227,6 +254,32 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+
+  .sheet.panel {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    gap: 16px;
+  }
+
+  .panel .question {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .panel .q {
+    font-size: 1.1875rem;
+  }
+
+  .q-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-ink-muted);
   }
 
   .question {

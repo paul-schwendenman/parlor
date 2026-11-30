@@ -15,6 +15,12 @@ export interface Player {
 export interface LobbyPlayer extends Player {
   isReady: boolean;
   isBot: boolean;
+  /**
+   * The player's seat colour (an index into the seat tones), given at join
+   * and kept while they stay, so colours don't shift when someone leaves.
+   * The lowest one nobody in the room is using.
+   */
+  tone?: number;
 }
 
 export interface SessionData {
@@ -22,7 +28,6 @@ export interface SessionData {
   playerName: string;
   roomCode: string;
   reconnectToken?: string;
-  hostOnly?: boolean;
 }
 
 /** Result of a successful `lobby:create`. */
@@ -196,6 +201,14 @@ export interface GameBallotSnapshot {
    * until the host plays another; `lobby:keepGame` restores it unchanged.
    */
   currentGameId: string | null;
+  /** Games this room has started, most recently played first, with how often. */
+  played?: { gameId: string; count: number }[];
+  /**
+   * The round's table: game ids dealt once when the ballot opens (games
+   * played here, then a few picks) and kept as people join and leave, so a
+   * game someone named aloud doesn't vanish. Suggestions are added client-side.
+   */
+  table: string[];
 }
 
 /** Why the host role moved, sent with `lobby:hostChanged`. */
@@ -232,9 +245,17 @@ export type LobbyClientEvents = {
   /** Leave the room for good. */
   'room:leave': (callback?: (success: boolean, error?: string) => void) => void;
   'lobby:create': (
-    request: string | { name: string; hostOnly: true },
+    playerName: string,
     callback: (result: CreateRoomResult | null, error?: string) => void,
     gameId?: string,
+  ) => void;
+  /**
+   * Open a room from a shared screen, which watches it with no seat. The first
+   * player to join hosts. `gameId` (or null to vote) must have a table view.
+   */
+  'lobby:createScreen': (
+    gameId: string | null,
+    callback: (roomCode: string | null, error?: string) => void,
   ) => void;
   'lobby:vote': (roundId: string, gameId: string | null, callback: (success: boolean, error?: string) => void) => void;
   'lobby:confirmGame': (roundId: string, gameId: string, callback: (success: boolean, error?: string) => void) => void;
@@ -256,6 +277,8 @@ export type LobbyClientEvents = {
   'lobby:spectate': (roomCode: string, callback: (success: boolean, error?: string) => void) => void;
   'lobby:ready': (isReady: boolean, callback?: (success: boolean, error?: string) => void) => void;
   'lobby:startGame': (callback?: (success: boolean, error?: string) => void) => void;
+  /** Host only: start without waiting for every guest's Ready (seats, bots and connections still apply). */
+  'lobby:startAnyway': (callback?: (success: boolean, error?: string) => void) => void;
   'lobby:resetGame': () => void;
   'lobby:restartGame': () => void;
   'lobby:addBot': (callback: (success: boolean, error?: string) => void) => void;

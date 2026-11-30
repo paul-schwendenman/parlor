@@ -102,6 +102,7 @@ const unexpectedArguments = 'Unexpected request arguments';
 
 const cases = {
 	'lobby:create': { reply: [null, 'Invalid player name'] },
+	'lobby:createScreen': { reply: [null, 'Invalid game'] },
 	'lobby:join': { reply: [{ success: false, error: 'Invalid room code or player name' }] },
 	'lobby:spectate': { reply: [false, 'Invalid room code'] },
 	'lobby:ready': { reply: [false, 'Invalid ready value'] },
@@ -116,6 +117,7 @@ const cases = {
 	'player:reconnect': { reply: [false] },
 	'lobby:addBot': {},
 	'lobby:startGame': { error: unexpectedArguments },
+	'lobby:startAnyway': { error: unexpectedArguments },
 	'lobby:resetGame': { error: unexpectedArguments, playing: true },
 	'lobby:restartGame': { error: unexpectedArguments, playing: true },
 	'room:leave': { error: unexpectedArguments, playing: true },
@@ -186,39 +188,54 @@ it.each(fuzzCases)('$event rejects $value at argument $position and keeps servin
 	}
 });
 
-it('starts a shared-screen room without giving the host a player seat', async () => {
-	const host = await connect();
+it('opens a room from a shared screen and makes the first phone the host', async () => {
 	const display = await connect();
 	const guest = await connect();
 	const otherGuest = await connect();
-	const [seat] = await request(host, 'lobby:create', { name: 'Host', hostOnly: true }) as [CreateRoomResult];
-	const { roomCode, playerId, reconnectToken } = seat;
+	expect(await request(display, 'lobby:createScreen', 'golf')).toEqual([null, 'Choose a game with a shared screen']);
+	expect(await request(display, 'lobby:createScreen', 'no-such-game')).toEqual([null, 'Unknown game']);
+	const [roomCode] = await request(display, 'lobby:createScreen', null) as [string];
 	expect(rooms.getPlayersInRoom(roomCode)).toEqual([]);
-	expect(await request(display, 'lobby:spectate', roomCode)).toEqual([true]);
 	expect(await request(display, 'lobby:selectGame', 'word-split')).toEqual([false, expect.any(String)]);
-	expect(await request(host, 'lobby:selectGame', 'golf')).toEqual([false, 'Choose a game with a shared screen']);
-	expect(await request(host, 'lobby:selectGame', 'word-split')).toEqual([true]);
-	expect(await request(host, 'lobby:ready', true)).toEqual([false, expect.any(String)]);
 
-	for (const [client, name] of [[guest, 'Host'], [otherGuest, 'Guest']] as const) {
-		expect(await request(client, 'lobby:join', roomCode, name)).toEqual([expect.objectContaining({ success: true })]);
-	}
-	expect(rooms.getRoom(roomCode)?.hostId).toBe(playerId);
-	expect(await request(host, 'lobby:startGame')).toEqual([false, 'Cannot start the game yet']);
-	for (const client of [guest, otherGuest]) {
-		expect(await request(client, 'lobby:ready', true)).toEqual([true]);
-	}
+	const [first] = await request(guest, 'lobby:join', roomCode, 'Host') as [{ playerId: string }];
+	expect(await request(otherGuest, 'lobby:join', roomCode, 'Guest')).toEqual([expect.objectContaining({ success: true })]);
+	expect(rooms.getRoom(roomCode)?.hostId).toBe(first.playerId);
+	expect(await request(guest, 'lobby:selectGame', 'golf')).toEqual([false, 'Choose a game with a shared screen']);
+	expect(await request(otherGuest, 'lobby:selectGame', 'word-split')).toEqual([false, expect.any(String)]);
+	expect(await request(guest, 'lobby:selectGame', 'word-split')).toEqual([true]);
+	expect(await request(otherGuest, 'lobby:ready', true)).toEqual([true]);
 
-	const restoredHost = await connect();
-	expect(await request(restoredHost, 'player:reconnect', roomCode, playerId, reconnectToken))
-		.toEqual([true, expect.any(String)]);
-	expect(await request(guest, 'lobby:startGame')).toEqual([false, 'Only the host can start the game']);
 	const publicState = new Promise(resolve => display.once('game:state', resolve));
-	expect(await request(restoredHost, 'lobby:startGame')).toEqual([true]);
+	expect(await request(guest, 'lobby:startGame')).toEqual([true]);
 	expect(await publicState).toEqual(expect.objectContaining({ gameId: 'word-split' }));
 	expect(rooms.getGamePlayers(roomCode).map(player => player.name)).toEqual(['Host', 'Guest']);
 
 	const returned = new Promise(resolve => display.once('lobby:returned', resolve));
-	restoredHost.emit('lobby:resetGame');
+	guest.emit('lobby:resetGame');
 	expect(await returned).toBe('word-split');
+});
+
+it('opens a shared screen with its game chosen, and starts over when the last player leaves', async () => {
+	const display = await connect();
+	const guest = await connect();
+	const otherGuest = await connect();
+	const selected = new Promise(resolve => display.once('lobby:gameSelected', resolve));
+	const [roomCode] = await request(display, 'lobby:createScreen', 'word-split') as [string];
+	expect(await selected).toBe('word-split');
+	expect(rooms.getRoom(roomCode)?.gameId).toBe('word-split');
+
+	await request(guest, 'lobby:join', roomCode, 'Host');
+	await request(otherGuest, 'lobby:join', roomCode, 'Guest');
+	expect(await request(otherGuest, 'lobby:ready', true)).toEqual([true]);
+	expect(await request(guest, 'lobby:startGame')).toEqual([true]);
+
+	await request(otherGuest, 'room:leave');
+	const returned = new Promise(resolve => display.once('lobby:returned', resolve));
+	const cleared = new Promise(resolve => display.on('lobby:gameSelected', (id) => { if (id === null) resolve(id); }));
+	await request(guest, 'room:leave');
+	expect(await returned).toBe('word-split');
+	// Nobody is left, so the screen starts over for the next group.
+	expect(await cleared).toBeNull();
+	expect(rooms.getRoom(roomCode)).toMatchObject({ status: 'waiting', hostId: '', gameId: null });
 });

@@ -26,7 +26,21 @@ export interface KingsCornerPlayerInfo {
   cardCount: number;
   connected: boolean;
   isBot: boolean;
+  /** Cards this seat has laid on the table. */
+  played: number;
+  /** Kings among them, opened in a corner. */
+  kings: number;
+  /** Piles this seat has moved. */
+  moves: number;
 }
+
+/** What happened at the table, for the shared screen's move log. Draws stay face down. */
+export type KingsCornerEvent = { seq: number; playerId: string } & (
+  | { kind: 'draw' }
+  | { kind: 'play'; card: Card; target: PilePosition }
+  | { kind: 'move'; from: PilePosition; to: PilePosition; card: Card }
+  | { kind: 'pass' }
+);
 
 export interface PlayableCard {
   card: Card;
@@ -55,6 +69,8 @@ export interface KingsCornerPlayerView {
   movablePiles: MovablePile[];
   canEndTurn: boolean;
   mustPlayKing: boolean;
+  /** The latest table events, oldest first. */
+  log: KingsCornerEvent[];
 }
 
 export interface KingsCornerConfig {
