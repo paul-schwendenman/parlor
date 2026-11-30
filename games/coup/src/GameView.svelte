@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GameSocket } from '@parlor/multiplayer/client';
+  import { tick } from 'svelte';
   import { Button, CardBoard, CharacterCard, Countdown, Felt, GameOver, SeatChip, TurnBanner } from '@parlor/ui';
   import { ACTION_INFO, CHARACTER_INFO, type Character, type CourtAction } from './rules.js';
   import type { CoupActionMsg, CoupView } from './types.js';
@@ -15,6 +16,7 @@
   let target = $state<string | null>(null);
   let lifted = $state<number | null>(null);
   let handEl = $state<HTMLElement>();
+  let confirmEl = $state<HTMLElement>();
   let keep = $state<number[]>([]);
 
   const charName = (character: Character) => CHARACTER_INFO[character].name;
@@ -24,6 +26,13 @@
   const verb = (id: string | null, third: string, second: string) => id === playerId ? second : third;
   const whose = (id: string | null) => id === playerId ? 'your' : `${name(id)}’s`;
   let iAmOut = $derived(!!view.players.find((player) => player.id === playerId)?.out);
+  /** The claim on the table while a window is open: whose, and which character. */
+  let onTable = $derived.by(() => {
+    const p = view.pending;
+    if (!view.window || !p) return null;
+    if (view.window.kind === 'challenge-block' && p.block) return { by: p.block.blockerId, character: p.block.character };
+    return p.claim ? { by: view.actorId, character: p.claim } : null;
+  });
   /** The character a pending challenge is about. */
   let challenged = $derived.by(() => {
     const p = view.pending;
@@ -147,6 +156,13 @@
     handEl?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }
 
+  /** Picking a target moves focus on to the confirm button, wherever the seat was. */
+  async function pickTarget(id: string) {
+    target = id;
+    await tick();
+    confirmEl?.querySelector('button')?.focus();
+  }
+
   function tapHand(index: number) {
     if (!me?.canExpose || me.hand[index].exposed) return;
     if (lifted === index) void send({ type: 'expose', index });
@@ -161,10 +177,18 @@
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
   {:else}
     <TurnBanner {mine} {title} {detail} />
-    <Felt label="Stage">
+    <Felt label="Stage" tone="night">
       <div class="stage">
+        {#if onTable}
+          {@const claimed = onTable.character}
+          <figure class="claim">
+            <CharacterCard name={charName(claimed)} effect={CHARACTER_INFO[claimed].ability} label={`${cap(name(onTable.by))} ${verb(onTable.by, 'claims', 'claim')} the ${charName(claimed)}`}>
+              {#snippet mark()}<CourtMark character={claimed} />{/snippet}
+            </CharacterCard>
+            <figcaption>{onTable.by === playerId ? 'Your claim' : `${name(onTable.by)}’s claim`}</figcaption>
+          </figure>
+        {/if}
         {#if view.window}
-          <p class="claim">{claimLine}{view.pending?.block ? ` · blocked as ${charName(view.pending.block.character)}` : ''}</p>
           <p class="timer">
             {#if deadline !== null}<Countdown {deadline} />{/if}
             {#each view.window.passedIds as id (id)}<span class="tick">{name(id)} let it go</span>{/each}
@@ -192,14 +216,14 @@
             {/each}
           </div>
           {#if option && (!option.targets.length || target)}
-            <Button shout disabled={pending} onclick={declare}>
+            <div class="confirm" bind:this={confirmEl}><Button shout disabled={pending} onclick={declare}>
               {target ? `${option.action === 'steal' ? 'Steal from' : ACTION_INFO[option.action].name} ${name(target)}` : `${ACTION_INFO[option.action].name}: ${ACTION_INFO[option.action].effect.toLowerCase()}`}
-            </Button>
+            </Button></div>
           {/if}
         {:else if view.reveal}
           <div class="reveal">
             {#if view.reveal.shown}{@const shown = view.reveal.shown}
-              <CharacterCard name={charName(shown)}>{#snippet mark()}<CourtMark character={shown} />{/snippet}</CharacterCard>
+              <CharacterCard name={charName(shown)} effect={CHARACTER_INFO[shown].ability}>{#snippet mark()}<CourtMark character={shown} />{/snippet}</CharacterCard>
             {/if}
           </div>
         {:else if me?.exchangeOptions}
@@ -222,9 +246,14 @@
             <Button variant="secondary" disabled={pending} onclick={giveUp}>Give up a card instead</Button>
           </div>
         {/if}
-        <ol class="log" aria-label="Recent moves">
-          {#each view.log.slice(-3) as entry (entry.id)}<li>{entry.text}</li>{/each}
-        </ol>
+        {#if !view.window && !me?.actions.length && !view.reveal?.shown && !me?.exchangeOptions && !(view.phase === 'answer-challenge' && me?.canProve)}
+          <div class="court" role="img" aria-label={`Court deck, ${view.deckCount} cards`}>
+            <span class="pile" aria-hidden="true">
+              {#each [0, 1, 2] as layer (layer)}<CharacterCard faceDown />{/each}
+            </span>
+            <span class="pile-count" aria-hidden="true">Court deck · {view.deckCount}</span>
+          </div>
+        {/if}
       </div>
     </Felt>
 
@@ -234,8 +263,13 @@
         <li>
           <SeatChip name={player.name} seat={player.seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
             active={player.id === (view.awaitingId ?? view.actorId)} out={player.out} wide targetable={pickable}
-            onclick={pickable ? () => (target = player.id) : undefined}
-            stat={`${player.coins} ${player.coins === 1 ? 'coin' : 'coins'}${target === player.id ? ' · target' : ''}`} />
+            onclick={pickable ? () => pickTarget(player.id) : undefined}
+            stat={`${player.coins} ${player.coins === 1 ? 'coin' : 'coins'}${target === player.id ? ', target' : ''}`}>
+            {#if target === player.id}<span class="target-tag">Target</span>{/if}
+            <span class="coins">
+              <svg class="coin" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" /><circle cx="10" cy="10" r="5" /></svg>{player.coins}
+            </span>
+          </SeatChip>
           <span class="cards">
             {#each Array.from({ length: player.hiddenCount }) as _, i (i)}<CharacterCard faceDown />{/each}
             {#each player.exposed as character, i (i)}
@@ -264,28 +298,47 @@
       </section>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
+    {#if view.log.length}
+      <ol class="log" aria-label="Recent moves">
+        {#each view.log.slice(-4) as entry (entry.id)}<li>{entry.text}</li>{/each}
+      </ol>
+    {/if}
   {/if}
 </CardBoard>
 
 <style>
-  .stage { width: 100%; display: grid; gap: 10px; justify-items: center; text-align: center; --card-back: var(--color-linen); }
+  .stage { width: 100%; display: grid; gap: 12px; justify-items: center; text-align: center; }
   .stage p { margin: 0; }
-  .claim { font-weight: 800; }
+  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: 96px; }
+  .claim figcaption { font-weight: 800; font-size: .9rem; }
+  .confirm { display: contents; }
+  /* The court deck: three backs stacked a little askew, cream-edged on the espresso table. */
+  .court { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; --card-w: 58px; --card-back: var(--color-espresso); }
+  .pile { display: grid; }
+  .pile > :global(.card) { grid-area: 1 / 1; border-color: var(--color-cream); }
+  .pile > :global(:nth-child(1)) { transform: rotate(-7deg) translate(-4px, 2px); }
+  .pile > :global(:nth-child(2)) { transform: rotate(4deg) translate(3px, 1px); }
+  .pile-count { font-weight: 800; font-size: .9rem; color: var(--surface-muted); }
   .timer { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; font-size: .9rem; }
   .tick { padding: 1px 8px; border-radius: 999px; background: var(--color-cream); color: var(--color-espresso); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
   .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 420px; }
-  .reveal { --card-w: 80px; }
+  .reveal { --card-w: 96px; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 24vw, 104px); }
-  .log { list-style: none; margin: 0; padding: 0; font-size: .85rem; opacity: .85; display: grid; gap: 2px; }
-  .seats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; --card-back: var(--color-linen); }
+  .log { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px solid var(--color-linen); font-size: .85rem; color: var(--color-ink-muted); display: grid; gap: 4px; text-align: center; }
+  .log li:last-child { color: var(--color-espresso); font-weight: 600; }
+  .seats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .coin { width: 16px; height: 16px; fill: var(--color-mustard); stroke: var(--color-espresso); stroke-width: 1.5; }
+  .coin circle + circle { fill: none; stroke-opacity: .55; }
+  .target-tag { margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--color-mustard); color: var(--color-espresso); font-size: .75rem; font-weight: 800; }
   .seats li { display: flex; align-items: center; gap: 6px; }
   .seats li > :global(:first-child) { flex: 1; min-width: 0; }
   .cards { display: flex; gap: 3px; --card-w: 32px; }
   /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card. */
   .cards :global(.face.spent::after) { display: none; }
   .cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.66); }
-  .hand { display: grid; justify-items: center; gap: 10px; padding-top: 12px; --card-back: var(--color-linen); }
+  .hand { display: grid; justify-items: center; gap: 10px; padding-top: 12px; }
   /* The hand is where to act: the board kit's mustard ring, as on target seats. */
   .hand.choose :global(.face.playable:not(.selected)) { outline: 3px solid var(--color-mustard, #D4A843); outline-offset: 3px; }
   .out-note { margin: 0; font-weight: 700; text-align: center; }
