@@ -241,7 +241,7 @@
     if (over > 0) {
       const seats = `${game.name} seats ${seatsPhrase(game.minPlayers, game.maxPlayers)}`;
       if (botCount >= over) return `${seats}. Remove ${over} ${over === 1 ? 'bot' : 'bots'} to keep it.`;
-      return `${seats}, and ${seatCount - botCount} people are here. Vote for another game.`;
+      return `${seats}, and ${seatCount - botCount} people are here. Pick another game.`;
     }
     if (hasBots && !game.supportsBots) return `${game.name} doesn't use bots. Remove them to keep it.`;
     return '';
@@ -273,10 +273,29 @@
   });
 
   /**
-   * Screen readers hear the standing only when the leader (or the set of
-   * tied games) changes, not on every vote.
+   * Under the host's pick, what everyone else suggested, as one quiet line:
+   * "Joe and Ana suggested Love Letter. You suggested Boggle."
    */
-  let leaderKey = $derived(ballot ? leaders.map(game => game.id).join(',') : null);
+  let suggestionAside = $derived.by(() => {
+    if (!hostPick) return '';
+    const lines = availableGames
+      .map(game => ({ game, others: suggestionsFor(game.id).filter(p => p.id !== me?.id) }))
+      .filter(({ others }) => others.length)
+      .map(({ game, others }) => game === hostPick
+        ? `${nameList(others)} suggested it too.`
+        : `${nameList(others)} suggested ${game.name}.`);
+    if (!isHost && myVoteGame && myVoteGame !== hostPick) lines.push(`You suggested ${myVoteGame.name}.`);
+    return lines.join(' ');
+  });
+
+  /**
+   * Screen readers hear the headline only when it changes: the host's pick
+   * once there is one, else the leader (or the set of tied games). Not every
+   * vote.
+   */
+  let leaderKey = $derived(ballot
+    ? hostPick ? `pick:${hostPick.id}` : leaders.map(game => game.id).join(',')
+    : null);
   let leaderAnnouncement = $state('');
   let lastLeaderKey: string | null = null;
   $effect(() => {
@@ -284,9 +303,11 @@
     if (key === null) {
       leaderAnnouncement = '';
     } else if (lastLeaderKey !== null && key !== lastLeaderKey) {
-      leaderAnnouncement = untrack(() => leaders.length > 1
-        ? `Tied: ${nameList(leaders)}.`
-        : leaders[0] ? `Most suggested: ${leaders[0].name}.` : 'No game is suggested most.');
+      leaderAnnouncement = untrack(() => hostPick
+        ? `${isHost ? 'Your pick' : `${hostName}’s pick`}: ${hostPick.name}.`
+        : leaders.length > 1
+          ? `Tied: ${nameList(leaders)}.`
+          : leaders[0] ? `Most suggested: ${leaders[0].name}.` : 'No game is suggested most.');
     }
     lastLeaderKey = key;
   });
@@ -356,7 +377,7 @@
   let ballotIntro = $derived(spectator
     ? `${hostName} picks the game.`
     : isHost
-      ? `${tapWord} a game to pick it.${alone ? '' : ' Everyone else can suggest one.'}`
+      ? `${tapWord} a game to pick it, and again to undo.${alone ? '' : ' Everyone else can suggest one.'}`
       : `${tapWord} a game to suggest it, and again to undo. ${hostName} picks what to play.`);
   // Seats: once a game is confirmed, the list fills out to its minimum with
   // open seats, and says how much room is left up to its maximum.
@@ -413,8 +434,13 @@
       return `${name} seats ${seatsPhrase(selectedGame.minPlayers, selectedGame.maxPlayers)}. ${hasBots ? 'Remove a bot or choose' : 'Choose'} another game.`;
     }
     if (botsBlockStart) return `${name} doesn't use bots. Remove them to start.`;
-    if (awayPlayers.length) return `Waiting for ${who(awayPlayers)} to reconnect.`;
-    if (notReady.length) return `Waiting for ${who(notReady)} to get ready.`;
+    if (awayPlayers.length) {
+      return offerRelease
+        ? `${who(awayPlayers)} ${awayPlayers.length === 1 ? 'has' : 'have'} dropped off. Wait, or carry on and they can rejoin with the code.`
+        : `Waiting for ${who(awayPlayers)} to reconnect.`;
+    }
+    // Said in the live hint too, so a screen reader hears the new button.
+    if (notReady.length) return `Waiting for ${who(notReady)} to get ready.${offerStartAnyway ? ' You can start anyway.' : ''}`;
     return 'Getting the table ready…';
   });
 
@@ -486,6 +512,43 @@
     const timer = setTimeout(() => (offerStartAnyway = true), START_ANYWAY_DELAY_MS);
     return () => clearTimeout(timer);
   });
+
+  /**
+   * Someone dropped off (a locked phone, a switched app). Their seat is held
+   * for a minute; after a short wait the host can carry on without them
+   * rather than stare at a disabled START.
+   */
+  const RELEASE_AWAY_DELAY_MS = 10000;
+  let awayKey = $derived(isHost && !lobbyState.gameStarting ? awayPlayers.map(p => p.id).join(',') : '');
+  let offerRelease = $state(false);
+  $effect(() => {
+    if (!awayKey) {
+      offerRelease = false;
+      return;
+    }
+    offerRelease = false;
+    const timer = setTimeout(() => (offerRelease = true), RELEASE_AWAY_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+  let releasePending = $state(false);
+  let releaseError = $state('');
+
+  async function releaseAway() {
+    if (releasePending) return;
+    releasePending = true;
+    releaseError = '';
+    const socket = getSocket();
+    try {
+      await Promise.all(awayPlayers.map(player => new Promise<void>(resolve => {
+        socket.emit('lobby:releaseAway', player.id, (success, error) => {
+          if (!success && error) releaseError = error;
+          resolve();
+        });
+      })));
+    } finally {
+      releasePending = false;
+    }
+  }
 
   let rulesGameId = $state<string | null>(null);
   let rulesOpen = $derived(rulesGameId !== null);
@@ -780,6 +843,7 @@
     {@const played = current ? 0 : playedCounts.get(game.id) ?? 0}
     {@const onTable = inSheet && !current && shelfGames.includes(game)}
     <span class="row-head">
+      <span class="row-swatch" aria-hidden="true"></span>
       <span class="row-name">{game.name}</span>
       <span class="row-meta">{playerCount(game)} · {minutesRange(game)} min</span>
     </span>
@@ -790,7 +854,7 @@
     {#if note || voters.length || voted || current || played || onTable || picked}
       <span class="row-foot">
         {#if current}<span class="row-current">Current</span>{/if}
-        {#if picked}<span class="row-current">{hostName}’s pick</span>{/if}
+        {#if picked}<span class="row-current row-pick">{hostName}’s pick</span>{/if}
         {#if onTable}<span class="row-current">On the table</span>{/if}
         {#if played}<span class="row-current">Played here{played > 1 ? ` ${played}×` : ''}</span>{/if}
         {#if note}<span class="row-note">{note}</span>{/if}
@@ -817,7 +881,8 @@
     {@const voters = suggestionsFor(game.id)}
     {@const voted = ballot?.myVote === game.id}
     {@const labelId = `${inSheet ? 'find-' : ''}votes-${game.id}`}
-    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted id={inSheet ? undefined : `table-row-${game.id}`}>
+    <li class="spine-row {crowded ? 'crowded' : `spine-${game.shelf}`}" class:voted class:picked={!crowded && game === hostPick}
+      id={inSheet ? undefined : `table-row-${game.id}`}>
       {#if me && !spectator && (!crowded || voted)}
         <button type="button" class="spine-face" aria-pressed={voted} aria-label="{isHost ? 'Pick' : 'Suggest'} {game.name}"
           aria-describedby={labelId} aria-disabled={ballotPending || undefined}
@@ -841,24 +906,30 @@
   <div class="content" class:voting={!selectedGame && !!ballot} class:reopened={!selectedGame && !!currentGame}
     class:confirmed={!!selectedGame}>
     {#if selectedGame}
+      <!-- The game's colour is a band across the top with its name; the rest
+           sits on paper, so a clay game never reads as a second lid. -->
       <section class="game-panel confirmed-panel spine-{selectedGame.shelf}" aria-label="Selected game">
-        <div class="game-panel-text">
+        <div class="game-panel-band">
           <h2 class="game-panel-name" tabindex="-1" bind:this={gameHeading}>{selectedGame.name}</h2>
-          <span class="game-panel-meta">{playerCount(selectedGame)} · <span class="play-time">{minutesRange(selectedGame)} min</span></span>
-          <!-- What the game is, before anyone readies up: the one-line tagline
-               on a phone, the full description where the panel has a column. -->
-          <p class="game-panel-tagline">{selectedGame.tagline}</p>
-          <p class="game-panel-desc">{selectedGame.description}</p>
         </div>
-        <div class="game-panel-actions">
-          <button type="button" class="pill pill-on-spine pill-help" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
-            aria-label="How to play {selectedGame.name}">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
-            How to play
-          </button>
-          {#if isHost}
-            <button type="button" class="pill pill-on-spine" onclick={changeGame} disabled={ballotPending}>Change game</button>
-          {/if}
+        <div class="game-panel-body">
+          <div class="game-panel-text">
+            <span class="game-panel-meta">{playerCount(selectedGame)} · <span class="play-time">{minutesRange(selectedGame)} min</span></span>
+            <!-- What the game is, before anyone readies up: the one-line tagline
+                 on a phone, the full description where the panel has a column. -->
+            <p class="game-panel-tagline">{selectedGame.tagline}</p>
+            <p class="game-panel-desc">{selectedGame.description}</p>
+          </div>
+          <div class="game-panel-actions">
+            <button type="button" class="pill pill-on-spine pill-help" onclick={() => (rulesGameId = selectedGame?.id ?? null)}
+              aria-label="How to play {selectedGame.name}">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg>
+              How to play
+            </button>
+            {#if isHost}
+              <button type="button" class="pill pill-on-spine" onclick={changeGame} disabled={ballotPending}>Change game</button>
+            {/if}
+          </div>
         </div>
       </section>
     {:else if ballot}
@@ -866,14 +937,18 @@
         <!-- "Change game" reopened the ballot: the game stays on, where the
              host tapped Change, with Keep to back out. -->
         <section class="game-panel current-panel spine-{currentGame.shelf}" aria-label="Current game">
-          <div class="game-panel-text">
+          <div class="game-panel-band">
             <h2 class="game-panel-name">{currentGame.name}</h2>
-            <span class="game-panel-meta">{currentNote}</span>
-            {#if suggestionNote}<span class="game-panel-meta">{suggestionNote}</span>{/if}
           </div>
-          {#if isHost && keepableGame}
-            <button type="button" class="pill pill-on-spine" onclick={keepCurrentGame} aria-disabled={ballotPending || undefined}>Keep {currentGame.name}{suggestionsAhead.length ? ' anyway' : ''}</button>
-          {/if}
+          <div class="game-panel-body">
+            <div class="game-panel-text">
+              <span class="game-panel-meta">{currentNote}</span>
+              {#if suggestionNote}<span class="game-panel-meta">{suggestionNote}</span>{/if}
+            </div>
+            {#if isHost && keepableGame}
+              <button type="button" class="pill pill-on-spine" onclick={keepCurrentGame} aria-disabled={ballotPending || undefined}>Keep {currentGame.name}{suggestionsAhead.length ? ' anyway' : ''}</button>
+            {/if}
+          </div>
         </section>
       {/if}
       <!-- Phone: who's here, at a glance, above the ballot. Desktop shows the
@@ -922,6 +997,13 @@
         <p class="ballot-intro">{ballotIntro}</p>
         {#if alone && !spectator}
           <p class="ballot-summary invite-prompt">Share the code so others can join, or add a bot.</p>
+        {:else if hostPick}
+          <!-- The host decides, so once they've picked, the pick is the
+               headline on its game's colour; suggestions are a quiet line. -->
+          <p class="ballot-summary pick-pin spine-{hostPick.shelf}">
+            {isHost ? 'Your pick' : `${hostName}’s pick`} · {hostPick.name}
+          </p>
+          {#if suggestionAside}<p class="ballot-aside">{suggestionAside}</p>{/if}
         {:else if leadSummary}
           <!-- On a phone a single leader is pinned above the list as a small
                status strip (its colour, the standing, its voters), so it's in
@@ -939,11 +1021,8 @@
             {/if}
           </p>
         {/if}
-        {#if myVoteGame}
+        {#if myVoteGame && !hostPick}
           <p class="ballot-summary own-vote">{isHost ? 'Your pick' : 'You suggested'}: {myVoteGame.name}</p>
-        {/if}
-        {#if hostPick && !isHost}
-          <p class="ballot-summary own-vote">{hostName}’s pick: {hostPick.name}</p>
         {/if}
         <!-- Announced only when the leader changes; every vote would be noise. -->
         <p class="sr-only" aria-live="polite" aria-atomic="true">{leaderAnnouncement}</p>
@@ -955,7 +1034,7 @@
         <button type="button" class="find-more" aria-haspopup="dialog" onclick={() => (findOpen = true)}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <span class="find-label">Find another game</span>
-          <span class="find-count">{findableCount} {findableCount === 1 ? 'game' : 'games'}</span>
+          <span class="find-count">{findableCount} on the shelf</span>
         </button>
         {#if isHost}
           <!-- The one shouted action while voting: play the leader. Any other
@@ -1014,7 +1093,7 @@
             </span>
             <!-- Readiness only means something once a game is chosen, and the
                  host's START is their ready, so their row carries no chip. -->
-            {#if (selectedGame || currentGame) && !isHostRow}
+            {#if (selectedGame || currentGame) && !isHostRow && player.connected}
               <!-- Ready is the felt chip; waiting is plain text, so it never
                    looks like something to tap. -->
               {#if player.isReady}
@@ -1105,6 +1184,11 @@
           </p>
         {:else}
           <p class="hint" id="start-hint" aria-live="polite">{startHint}</p>
+          {#if offerRelease && awayPlayers.length}
+            <button type="button" class="pill pill-row start-anyway" aria-describedby="start-hint"
+              onclick={releaseAway} disabled={releasePending || lobbyState.gameStarting}>Continue without {who(awayPlayers)}</button>
+          {/if}
+          {#if releaseError}<p class="action-error" role="alert">{releaseError}</p>{/if}
           {#if offerStartAnyway}
             <button type="button" class="pill pill-row start-anyway" aria-describedby="start-hint"
               onclick={() => startGame(true)} disabled={houseRulePending || ballotPending || lobbyState.gameStarting}>Start anyway</button>
@@ -1352,13 +1436,31 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Tonight's game: felt panel */
+  /* Tonight's game: its colour is a band across the top holding the name, the
+     rest is on paper. Under the terracotta lid a solid clay panel read as a
+     second lid; a band keeps the game's colour without the weight. */
   .game-panel {
-    background: var(--spine-bg);
-    color: var(--spine-fg);
+    background: var(--color-paper);
+    color: var(--color-espresso);
     border: 2px solid var(--color-espresso);
     border-radius: 18px;
-    padding: 14px 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .game-panel-band {
+    background: var(--spine-bg);
+    color: var(--spine-fg);
+    border-bottom: 2px solid var(--color-espresso);
+    padding: 10px 16px;
+  }
+
+  /* On paper the spine's text colour is ink, so the meta line and the pills
+     (which read --spine-fg) follow without their own rules. */
+  .game-panel-body {
+    --spine-fg: var(--color-espresso);
+    padding: 12px 16px 14px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1387,6 +1489,13 @@
     color: var(--spine-fg);
   }
 
+  /* On a reopened ballot the meta lines are sentences about what happens next. */
+  .current-panel .game-panel-meta {
+    font-size: 1rem;
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+
   .game-panel-desc,
   .game-panel-tagline {
     margin: 8px 0 0;
@@ -1403,7 +1512,7 @@
 
   /* Tonight's game: name and what it is on top, its two pills on one row
      beneath, so the details never squeeze beside "Change game". */
-  .confirmed-panel {
+  .confirmed-panel .game-panel-body {
     flex-direction: column;
     align-items: stretch;
   }
@@ -1448,8 +1557,9 @@
   .ballot-intro,
   .ballot-summary {
     margin: 0;
-    font-size: 0.875rem;
-    font-weight: 600;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.45;
     color: var(--color-ink-muted);
     text-wrap: pretty;
   }
@@ -1458,6 +1568,37 @@
     margin: 2px 0 12px;
     font-weight: 700;
     color: var(--color-espresso);
+  }
+
+  /* The host's pick, once there is one: the headline at every width, on its
+     game's colour. What everyone else suggested is the quiet line under it. */
+  .ballot-summary.pick-pin {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    box-sizing: border-box;
+    padding: 8px 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 14px;
+    background: var(--spine-bg);
+    color: var(--spine-fg);
+    font-family: var(--font-heading);
+    font-weight: 900;
+    font-size: 1.0625rem;
+    line-height: 1.25;
+  }
+
+  .ballot-summary.pick-pin:has(+ .ballot-aside) {
+    margin-bottom: 6px;
+  }
+
+  .ballot-aside {
+    margin: 0 0 12px;
+    font-size: 1rem;
+    line-height: 1.45;
+    color: var(--color-ink-muted);
+    text-wrap: pretty;
   }
 
   /* Phone: the one leader, pinned above the list as a small spine in its own
@@ -1483,14 +1624,6 @@
 
     .ballot-summary.lead-pin .lead-swatch {
       display: block;
-      flex-shrink: 0;
-      width: 18px;
-      height: 28px;
-      box-sizing: border-box;
-      border: 2px solid var(--color-espresso);
-      /* A game row in miniature: the 14px row radius scaled to an 18px swatch. */
-      border-radius: 5px;
-      background: var(--spine-bg);
     }
 
     .lead-pin .lead-text {
@@ -1530,10 +1663,34 @@
     gap: 8px;
   }
 
+  /* At rest a row is on paper with its game's colour as a spine swatch, so
+     eight games don't shout at once. The host's pick is the one row in full
+     colour: colour on the table means "this one". */
   .spine-row {
     position: relative;
     border-radius: 14px;
+    color: var(--color-espresso);
+  }
+
+  .spine-row.picked {
     color: var(--spine-fg);
+  }
+
+  .row-swatch,
+  .ballot-summary .lead-swatch {
+    flex-shrink: 0;
+    width: 18px;
+    height: 28px;
+    box-sizing: border-box;
+    border: 2px solid var(--color-espresso);
+    /* A game row in miniature: the 14px row radius scaled to an 18px swatch. */
+    border-radius: 5px;
+    background: var(--spine-bg);
+  }
+
+  .picked .row-swatch,
+  .crowded .row-swatch {
+    display: none;
   }
 
   .spine-face {
@@ -1546,11 +1703,15 @@
     padding: 8px 12px 10px 14px;
     border: 2.5px solid var(--color-espresso);
     border-radius: 14px;
-    background: var(--spine-bg);
+    background: var(--color-paper);
     color: inherit;
     font: inherit;
     text-align: left;
     transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+  }
+
+  .spine-row.picked .spine-face {
+    background: var(--spine-bg);
   }
 
   button.spine-face {
@@ -1575,13 +1736,16 @@
     }
   }
 
-  /* Your pick comes off the shelf: a heavier ink edge and the check chip. */
-  .spine-row.voted .spine-face {
+  /* Your vote, and the host's pick, come off the shelf: a heavier ink edge.
+     (A linen game's colour is close to paper, so the edge carries the pick.) */
+  .spine-row.voted .spine-face,
+  .spine-row.picked .spine-face {
     box-shadow: 0 0 0 2px var(--color-espresso);
   }
 
   @media (hover: hover) {
-    .spine-row.voted button.spine-face:hover {
+    .spine-row.voted button.spine-face:hover,
+    .spine-row.picked button.spine-face:hover {
       box-shadow: 0 0 0 2px var(--color-espresso), 0 4px 16px rgba(59, 47, 47, 0.12);
     }
   }
@@ -1667,6 +1831,14 @@
     white-space: nowrap;
   }
 
+  /* The host's pick on a guest's table: filled, the strongest tag there is. */
+  .row-pick {
+    background: var(--spine-solid-bg);
+    color: var(--spine-solid-fg);
+    border-color: var(--color-espresso);
+    font-weight: 800;
+  }
+
   .row-votes {
     margin-left: auto;
     display: inline-flex;
@@ -1734,16 +1906,16 @@
     position: absolute;
     top: 3px;
     right: 3px;
-    color: var(--spine-fg);
+    color: inherit;
   }
 
   @media (hover: hover) {
     .spine-row .row-help:hover {
-      background: color-mix(in srgb, var(--spine-fg) 14%, transparent);
+      background: color-mix(in srgb, currentColor 14%, transparent);
     }
   }
 
-  .spine-row:not(.spine-mustard):not(.spine-linen):not(.crowded) .row-help:focus-visible {
+  .spine-row.picked:not(.spine-mustard):not(.spine-linen) .row-help:focus-visible {
     outline-color: var(--color-cream);
   }
 
@@ -2079,7 +2251,7 @@
   .role {
     font-family: var(--font-body);
     font-weight: 600;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: var(--color-ink-muted);
   }
 
@@ -2089,7 +2261,7 @@
 
   .status {
     flex-shrink: 0;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 700;
     padding: 3px 9px;
     border-radius: 999px;
@@ -2100,7 +2272,7 @@
   /* Waiting is a fact, not a control: plain Faded Ink, no outline. */
   .status-wait {
     flex-shrink: 0;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: var(--color-ink-muted);
   }
@@ -2395,12 +2567,20 @@
     align-self: center;
   }
 
+  /* The line that says what the table is waiting on is the one the person
+     holding the phone most needs, so it reads at body size in ink. */
   .hint {
     margin: 0;
     text-align: center;
     text-wrap: balance;
-    font-size: 0.875rem;
+    font-size: 1rem;
     font-weight: 600;
+    line-height: 1.45;
+    color: var(--color-espresso);
+  }
+
+  .hint.ready-undo {
+    font-size: 0.875rem;
     color: var(--color-ink-muted);
   }
 
@@ -2570,8 +2750,20 @@
 
     .content.confirmed .game-panel {
       grid-area: panel;
+    }
+
+    .content.confirmed .game-panel-band {
+      padding: 14px 20px;
+    }
+
+    .content.confirmed .game-panel-body {
       align-items: flex-start;
-      padding: 18px 20px 20px;
+      padding: 14px 20px 20px;
+    }
+
+    /* The rules are already open beside the table, so no pill for them. */
+    .content.confirmed .pill-help {
+      display: none;
     }
 
     .content.confirmed .game-panel-name {

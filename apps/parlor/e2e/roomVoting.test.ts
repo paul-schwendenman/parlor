@@ -61,10 +61,12 @@ test('friends suggest games and the host picks what to play', async ({ page, bro
 		// suggested, and it never counts as a suggestion.
 		await suggestGame(page, 'Hearts');
 		const heartsVote = page.getByRole('button', { name: 'Pick Hearts', exact: true });
-		await expect(page.getByText('Your pick: Hearts', { exact: true })).toBeVisible();
-		await expect(page.getByText('Tied · Quixx, Crazy Eights, 1 suggestion each', { exact: true })).toBeVisible();
+		// The pick is the headline; what the room suggested is one quiet line.
+		await expect(page.getByText('Your pick · Hearts', { exact: true })).toBeVisible();
+		await expect(page.getByText('Guest suggested Quixx. Friend suggested Crazy Eights.', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Play Hearts', exact: true })).toBeEnabled();
-		await expect(guest.getByText('Host’s pick: Hearts', { exact: true })).toBeVisible();
+		await expect(guest.getByText('Host’s pick · Hearts', { exact: true })).toBeVisible();
+		await expect(guest.getByText('Friend suggested Crazy Eights. You suggested Quixx.', { exact: true })).toBeVisible();
 		await expect(guest.getByRole('button', { name: 'Suggest Hearts', exact: true })).toContainText('Host’s pick');
 		await heartsVote.click();
 		// Hearts was only on the table because of that pick.
