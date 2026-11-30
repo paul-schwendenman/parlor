@@ -158,3 +158,20 @@ it('stands in honestly for a dropped player', () => {
   t.game.automaticMove()!();
   expect(t.game.view().window!.passedIds).toEqual(['b']);
 });
+
+it('words the log for each viewer and says why a card is being lost', () => {
+  const { game } = setup({ a: ['duke', 'captain'], b: ['assassin', 'ambassador'], c: ['contessa', 'duke'] });
+  game.act('a', { type: 'declare', action: 'tax' });
+  game.act('b', { type: 'challenge', windowId: window(game) });
+  expect(game.view('a').log.map(({ text }) => text)).toEqual(['You claim the Duke: Tax.', 'B challenges you.']);
+  expect(game.view('b').log.map(({ text }) => text)).toEqual(['A claims the Duke: Tax.', 'You challenge A.']);
+  expect(game.view().log.at(-1)!.text).toBe('B challenges A.');
+
+  game.act('a', { type: 'prove' });
+  game.advanceReveal();
+  expect(game.view()).toMatchObject({ phase: 'expose', awaitingId: 'b', loseReason: 'challenge' });
+  game.act('b', { type: 'expose', index: 0 });
+  expect(game.view('b').log.at(-1)!.text).toBe('You lose an Assassin.');
+  expect(game.view('c').log.at(-1)!.text).toBe('B loses an Assassin.');
+  expect(game.view().loseReason).toBeNull();
+});

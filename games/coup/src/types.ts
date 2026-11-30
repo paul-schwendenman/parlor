@@ -14,6 +14,8 @@ export type CoupActionMsg =
   | { type: 'keep'; indices: number[] };
 
 export interface LogEntry { id: number; text: string }
+/** Why the awaited seat is losing a card in the expose phase. */
+export type LoseReason = 'challenge' | 'coup' | 'assassinate';
 
 export interface CoupView {
   phase: CourtPhase;
@@ -50,6 +52,7 @@ export interface CoupView {
     endsInMs: number | null;
   };
   reveal: null | { claimantId: string; claim: Character; proved: boolean; shown: Character | null };
+  loseReason: LoseReason | null;
   log: LogEntry[];
   winnerId: string | null;
   outOrder: string[];

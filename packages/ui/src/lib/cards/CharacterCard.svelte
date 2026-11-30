@@ -5,10 +5,14 @@
    * value or initial top-left, the name, and an optional one-line effect.
    * Same stock, size (`--card-w`) and back (`--card-back`) as PlayingCard.
    */
+  import type { Snippet } from 'svelte';
+
   interface Props {
     name?: string;
     /** Printed top-left: a value ("7") or a short mark. */
     corner?: string | number;
+    /** A drawn mark (an SVG sized 1em) printed in place of `corner`. */
+    mark?: Snippet;
     /** One plain-words line, shown when the card is wide enough. */
     effect?: string;
     faceDown?: boolean;
@@ -25,7 +29,7 @@
   }
 
   let {
-    name = '', corner = '', effect, faceDown = false, playable = false, selected = false, marked = false,
+    name = '', corner = '', mark, effect, faceDown = false, playable = false, selected = false, marked = false,
     dimmed = false, spent = false, compact = false, label, onclick,
   }: Props = $props();
 
@@ -46,7 +50,7 @@
 {/if}
 
 {#snippet face()}
-  <span class="corner" aria-hidden="true">{corner}</span>
+  <span class="corner" aria-hidden="true">{#if mark}{@render mark()}{:else}{corner}{/if}</span>
   {#if !compact}<span class="name" aria-hidden="true">{name}</span>{/if}
   {#if effect && !compact}<span class="effect" aria-hidden="true">{effect}</span>{/if}
 {/snippet}
