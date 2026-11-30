@@ -274,17 +274,21 @@
 
   /**
    * Under the host's pick, what everyone else suggested, as one quiet line:
-   * "Joe and Ana suggested Love Letter. You suggested Boggle."
+   * "Joe and Ana suggested Love Letter. You suggested Boggle." When you agree
+   * with someone it's one sentence: "You and Ruth suggested Quixx."
    */
   let suggestionAside = $derived.by(() => {
     if (!hostPick) return '';
+    const mine = !isHost && myVoteGame && myVoteGame !== hostPick ? myVoteGame : undefined;
     const lines = availableGames
       .map(game => ({ game, others: suggestionsFor(game.id).filter(p => p.id !== me?.id) }))
       .filter(({ others }) => others.length)
       .map(({ game, others }) => game === hostPick
         ? `${nameList(others)} suggested it too.`
-        : `${nameList(others)} suggested ${game.name}.`);
-    if (!isHost && myVoteGame && myVoteGame !== hostPick) lines.push(`You suggested ${myVoteGame.name}.`);
+        : game === mine
+          ? `${nameList([{ name: 'You' }, ...others])} suggested ${game.name}.`
+          : `${nameList(others)} suggested ${game.name}.`);
+    if (mine && !suggestionsFor(mine.id).some(p => p.id !== me?.id)) lines.push(`You suggested ${mine.name}.`);
     return lines.join(' ');
   });
 
@@ -1651,6 +1655,23 @@
 
     .spine-row:not(.crowded) .row-tagline {
       display: block;
+    }
+
+    /* The meta chip always gets its own line. Left to wrap, it sat beside
+       "Yahtzee" but under "Council Ledger", so the rows came out ragged. */
+    .spine-row:not(.crowded) .row-head {
+      row-gap: 0;
+    }
+
+    .spine-row:not(.crowded) .row-meta {
+      order: 1;
+      margin: 4px 0 2px;
+    }
+
+    .spine-row:not(.crowded) .row-head::after {
+      content: '';
+      flex-basis: 100%;
+      height: 0;
     }
   }
 
