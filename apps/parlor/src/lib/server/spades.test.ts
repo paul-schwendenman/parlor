@@ -43,6 +43,12 @@ it('scores made and missed bids, nil, and the ten-bag rollover independently', (
 	expect(scoreRound([{ bid: 3, tricks: 4 }, { bid: 0, tricks: 0 }], 0).total).toBe(131);
 });
 
+it('awards contract points and no bags for an exact team bid', () => {
+	expect(scoreRound([{ bid: 4, tricks: 3 }, { bid: 3, tricks: 4 }], 2)).toEqual({
+		bidPoints: 70, bagPoints: 0, nilPoints: 0, bagPenalty: 0, total: 70, bags: 2,
+	});
+});
+
 it('validates bid amounts and card payloads before the engine acts', () => {
 	for (const amount of [-1, 14, 2.5, '1', undefined]) {
 		expect(spadesGame.validateAction({ type: 'bid', amount })).toMatchObject({ ok: false });
