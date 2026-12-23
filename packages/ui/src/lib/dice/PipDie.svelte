@@ -13,13 +13,15 @@
     label?: string;
     picked?: boolean;
     rolling?: boolean;
+    /** Roll in end over end instead of fading in; the number staggers a handful of dice. */
+    tumble?: number;
     /** Faded out of play. */
     dimmed?: boolean;
     onclick?: () => void;
     disabled?: boolean;
   }
 
-  let { value, label, picked = false, dimmed = false, rolling = false, onclick, disabled = false }: Props = $props();
+  let { value, label, picked = false, dimmed = false, rolling = false, tumble, onclick, disabled = false }: Props = $props();
 
   // Pip centres on a 3×3 grid (0 = left/top, 1 = middle, 2 = right/bottom).
   const PIPS: Record<number, [number, number][]> = {
@@ -43,11 +45,11 @@
 {/snippet}
 
 {#if onclick}
-  <button type="button" class="die" class:picked class:dimmed class:rolling aria-label={name} aria-pressed={picked} {disabled} {onclick}>
+  <button type="button" class="die" class:picked class:dimmed class:rolling class:tumble={tumble !== undefined} style:--tumble={tumble} aria-label={name} aria-pressed={picked} {disabled} {onclick}>
     {@render pips()}
   </button>
 {:else}
-  <span class="die" class:picked class:dimmed class:rolling role="img" aria-label={name}>{@render pips()}</span>
+  <span class="die" class:picked class:dimmed class:rolling class:tumble={tumble !== undefined} style:--tumble={tumble} role="img" aria-label={name}>{@render pips()}</span>
 {/if}
 
 <style>
@@ -69,6 +71,12 @@
 
   .rolling { animation: arrive .28s ease-out; }
   @keyframes arrive { from { opacity: .25; translate: 0 -8px; scale: .96; } }
+
+  .rolling.tumble {
+    animation: tumble .5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: calc(var(--tumble) * 35ms);
+  }
+  @keyframes tumble { from { opacity: 0; translate: -28px -36px; rotate: -200deg; scale: .8; } 40% { opacity: 1; } }
 
   svg {
     display: block;
@@ -107,7 +115,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .rolling { animation: none; }
+    .rolling, .rolling.tumble { animation: none; }
     .die {
       transition: none;
     }

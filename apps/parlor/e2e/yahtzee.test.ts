@@ -16,13 +16,18 @@ test('a Yahtzee player rolls, holds, and scores a box', async ({ page }) => {
 
   const roll = page.getByRole('button', { name: 'Roll', exact: true });
   await expect(roll).toBeVisible({ timeout: 30_000 });
-  await roll.click();
+  // A seat opens that player's card, and rolling brings your own back.
+  await page.getByRole('button', { name: /^Show Bot/ }).click();
+  await expect(page.getByRole('region', { name: /^Bot .*scorecard$/ })).toBeVisible();
+  await roll.press('Enter');
+  await expect(page.getByRole('region', { name: 'Your scorecard' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Roll again' })).toBeFocused();
   const tray = page.getByRole('group', { name: 'Rolled dice' });
   await tray.getByRole('button').first().click();
   await expect(tray.getByRole('button', { pressed: true })).toHaveCount(1);
   const card = page.getByRole('region', { name: 'Your scorecard' });
-  await card.getByRole('button', { name: /^Chance/ }).click();
+  await card.getByRole('button', { name: /^Chance, \d+ points/ }).click();
   await page.getByRole('button', { name: /^Score \d+/ }).click();
-  await expect(card.getByText(/^Chance/).locator('..')).not.toContainText('–');
+  await expect(card.getByRole('listitem').filter({ hasText: 'Chance' })).toContainText(/\d/);
   await page.screenshot({ path: test.info().outputPath('board.png'), fullPage: true });
 });
