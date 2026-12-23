@@ -32,7 +32,7 @@ test('a Yahtzee player rolls, holds, and scores a box', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('board.png'), fullPage: true });
 });
 
-test('a rolled Yahtzee is picked, and a double tap cannot roll it away', async ({ page }) => {
+test('a rolled Yahtzee is picked, and a double tap cannot roll it away or score it', async ({ page }) => {
   // The dice are random, so rewrite the host's own view to five alike.
   const sent: string[] = [];
   await page.routeWebSocket(/socket\.io/, (ws) => {
@@ -65,6 +65,9 @@ test('a rolled Yahtzee is picked, and a double tap cannot roll it away', async (
   await expect(page.getByRole('button', { name: 'Score 50' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Yahtzee, 50 points' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Roll again' }).click();
+  await page.getByRole('button', { name: 'Score 50' }).click();
+  await page.waitForTimeout(1000);
+  expect(sent).toHaveLength(1);
   await page.getByRole('button', { name: 'Score 50' }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toContain('"score"');

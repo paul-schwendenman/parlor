@@ -111,8 +111,8 @@
 
   async function send(action: YahtzeeAction) {
     if (pending) return;
-    // A double tap on Roll must not carry through and roll five alike away.
-    if (action.type === 'roll' && fiveAlike && performance.now() - landedAt < 900) return;
+    // A double tap on Roll must not carry through and roll five alike away, or score it unseen.
+    if (fiveAlike && performance.now() - landedAt < 900) return;
     pending = true;
     error = '';
     const late = setTimeout(() => (slow = action.type), 300);
