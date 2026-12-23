@@ -69,6 +69,7 @@
 
 <style>
   .game-over {
+    width: 100%;
     max-width: 480px;
     margin: 0 auto;
     display: flex;

@@ -31,3 +31,41 @@ test('a Yahtzee player rolls, holds, and scores a box', async ({ page }) => {
   await expect(card.getByRole('listitem').filter({ hasText: 'Chance' })).toContainText(/\d/);
   await page.screenshot({ path: test.info().outputPath('board.png'), fullPage: true });
 });
+
+test('a rolled Yahtzee is picked, and a double tap cannot roll it away', async ({ page }) => {
+  // The dice are random, so rewrite the host's own view to five alike.
+  const sent: string[] = [];
+  await page.routeWebSocket(/socket\.io/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      if (String(message).includes('"game:action"')) sent.push(String(message));
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const text = String(message);
+      const start = text.indexOf('[');
+      if (!text.includes('"game:state"') || !text.includes('"yahtzee"')) return ws.send(message);
+      const packet = JSON.parse(text.slice(start));
+      const { view } = packet[1];
+      if (view.canScore) {
+        view.dice = [4, 4, 4, 4, 4];
+        for (const option of view.scoreOptions) option.points = option.category === 'yahtzee' ? 50 : 0;
+      }
+      ws.send(text.slice(0, start) + JSON.stringify(packet));
+    });
+  });
+  await page.goto('/games');
+  await page.getByRole('button', { name: 'Play Yahtzee', exact: true }).click();
+  await page.getByPlaceholder('Enter your name').fill('Alex');
+  await page.getByRole('button', { name: 'Create Room' }).click();
+  await page.getByRole('button', { name: /^Add bot to seat/ }).first().click();
+  await page.getByRole('button', { name: 'Start Game' }).click();
+  await page.getByRole('button', { name: 'Roll', exact: true }).click({ timeout: 30_000 });
+
+  await expect(page.getByRole('button', { name: 'Score 50' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Yahtzee, 50 points' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Roll again' }).click();
+  await page.getByRole('button', { name: 'Score 50' }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toContain('"score"');
+});

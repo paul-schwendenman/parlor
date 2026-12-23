@@ -20,6 +20,9 @@
   let seats = $state<HTMLElement>();
   let refocus = false;
   let pending = $state(false);
+  /** An action still unanswered after a moment, so its button can say so. */
+  let slow = $state<YahtzeeAction['type'] | null>(null);
+  let landedAt = 0;
   let error = $state('');
   let selected = $state<Category | null>(null);
   let localHeld = $state<boolean[] | null>(null);
@@ -43,20 +46,42 @@
   let turnKey = $derived(`${view.rollId}|${view.phase}|${view.activePlayerId}`);
   $effect(() => {
     void turnKey;
-    selected = null;
     localHeld = null;
+    error = '';
+    landedAt = performance.now();
+    // Five alike with one obvious home is picked already, so the big button
+    // scores it. Rolling it away has to be meant.
+    selected = untrack(() => {
+      if (!mine || !fiveAlike) return null;
+      const home = view.yahtzeeRoll?.forced ?? 'yahtzee';
+      return view.scoreOptions.some(({ category, legal, points }) => category === home && legal && points) ? home : null;
+    });
     // Your boxes are on your own card, so a turn (and each roll in it) opens there.
     if (untrack(() => mine)) viewing = null;
   });
 
   let fiveAlike = $derived(!!view.dice?.every((die) => die === view.dice![0]));
+  // Once the Yahtzee box is scored the server reports the *next* bonus, so a finished turn reads its own.
+  let bonus = $derived(view.lastScore ? view.lastScore.bonus : !!view.yahtzeeRoll?.bonus);
   let rolls = $derived(`${view.rollsLeft || 'no'} ${view.rollsLeft === 1 ? 'roll' : 'rolls'} left`);
+  // One line about how it was won, for the table to talk over.
+  let story = $derived.by(() => {
+    const [first, second] = standings;
+    if (view.winnerIds.length > 1) return `Level on ${first.total} points.`;
+    const margin = first.total - (second?.total ?? 0);
+    const yahtzees = (first.card.yahtzee ? 1 : 0) + first.yahtzeeBonuses;
+    const how = yahtzees ? `, with ${yahtzees === 1 ? 'a Yahtzee' : `${yahtzees} Yahtzees`}`
+      : first.upperBonus > margin ? ', thanks to the upper bonus' : '';
+    return `By ${margin} ${margin === 1 ? 'point' : 'points'}${how}.`;
+  });
+
   let title = $derived.by(() => {
     const last = view.lastScore;
     const who = mine || last?.playerId === playerId ? 'You' : active?.name;
     if (last?.bonus) return `${who} earned a Yahtzee bonus!`;
     if (last?.category === 'yahtzee' && last.points) return `${who} scored a Yahtzee!`;
     if (last) return last.points ? `${who} scored ${last.points}` : `${who} scratched ${LABELS[last.category]}`;
+    if (fiveAlike && bonus) return mine ? `Another Yahtzee! +${YAHTZEE_BONUS}` : `${who} rolled another Yahtzee! +${YAHTZEE_BONUS}`;
     if (fiveAlike) return `${who} rolled a Yahtzee!`;
     if (!mine) return `${active?.name}’s turn`;
     return view.dice ? `Your turn · ${rolls}` : 'Your turn';
@@ -65,7 +90,7 @@
     const last = view.lastScore;
     if (last) {
       const scored = last.bonus ? `+${YAHTZEE_BONUS}, and ${last.points} in ${LABELS[last.category]}`
-        : last.points && last.category !== 'yahtzee' ? LABELS[last.category] : `${last.points} points`;
+        : last.points && last.category !== 'yahtzee' ? `in ${LABELS[last.category]}` : `${last.points} points`;
       return `${scored}${last.upperBonusEarned ? ` · upper bonus +${UPPER_BONUS}` : ''}`;
     }
     if (!mine) {
@@ -73,11 +98,11 @@
       return view.dice ? `Rolled ${view.dice.join('-')} · ${rolls}` : undefined;
     }
     if (!view.dice) return 'Roll five dice.';
+    if (view.yahtzeeRoll?.forced) return `${LABELS[view.yahtzeeRoll.forced]} is open, so it has to go there.`;
     if (choice) return choice.points ? `Score ${choice.points} in ${LABELS[choice.category]}?` : `Scratch ${LABELS[choice.category]} for 0?`;
-    if (view.yahtzeeRoll?.forced) return `${LABELS[view.yahtzeeRoll.forced]} is open, so this has to go there.`;
     if (view.yahtzeeRoll?.joker && view.options.joker === 'forced') {
       return LOWER.some((category) => shownMine?.card[category] === null)
-        ? 'It fits any open lower box.' : 'Only upper boxes are left. Scratch one.';
+        ? 'Now fill any open lower box.' : 'Only upper boxes are left. Scratch one.';
     }
     if (fiveAlike && shownMine?.card.yahtzee === null) return 'It’s worth 50 in the Yahtzee box.';
     if (!view.rollsLeft) return 'Pick a box to score.';
@@ -86,15 +111,20 @@
 
   async function send(action: YahtzeeAction) {
     if (pending) return;
+    // A double tap on Roll must not carry through and roll five alike away.
+    if (action.type === 'roll' && fiveAlike && performance.now() - landedAt < 900) return;
     pending = true;
     error = '';
+    const late = setTimeout(() => (slow = action.type), 300);
     refocus = !!document.activeElement?.matches(':focus-visible');
     try {
       const reply = await socket.timeout(5000).emitWithAck('game:action', action);
       if (!reply.ok) error = reply.message;
     } catch {
-      error = 'The table did not respond. Try again.';
+      error = 'No answer from the table. Check your connection and try again.';
     } finally {
+      clearTimeout(late);
+      slow = null;
       pending = false;
     }
   }
@@ -107,7 +137,7 @@
     // Each hold sends the whole array, so the last one wins.
     socket.timeout(5000).emitWithAck('game:action', { type: 'hold', held: next }).then((reply) => {
       if (!reply.ok) { error = reply.message; localHeld = null; }
-    }, () => { error = 'The table did not respond. Try again.'; localHeld = null; });
+    }, () => { error = 'No answer from the table. Check your connection and try again.'; localHeld = null; });
   }
 
   function pick(category: Category) {
@@ -122,7 +152,7 @@
     void tick().then(() => {
       const at = document.activeElement;
       if (at && at !== document.body && at !== sheet && !at.matches(':disabled')) return;
-      const next = mine && (bar?.querySelector<HTMLElement>('button:not(:disabled)')
+      const next = mine && (bar?.querySelector<HTMLElement>('.shout:not(:disabled)')
         ?? sheet?.querySelector<HTMLElement>('button.box:not(:disabled)'));
       (next || sheet)?.focus();
     });
@@ -142,7 +172,7 @@
   <li>
     {#if option}
       <button type="button" class="box" class:pays={option.points > 0} class:picked={selected === category} disabled={!option.legal}
-        aria-label={`${LABELS[category]}, ${option.points ? `${option.points} points` : 'scratch for 0'}`}
+        aria-label={`${LABELS[category]}, ${option.points ? `${option.points} ${option.points === 1 ? 'point' : 'points'}` : 'scratch for 0'}`}
         aria-pressed={selected === category} onclick={() => pick(category)}>
         <span class="what">{LABELS[category]}{#if PAYS[category]}<small>{PAYS[category]}</small>{/if}</span>
         <em class="mark">{option.legal ? option.points : ''}</em>
@@ -157,33 +187,39 @@
 {/snippet}
 
 {#snippet table()}
-  <div class="compare">
+  <section class="sheet results" aria-labelledby="scorecards">
+    <header><h3 id="scorecards">Scorecards</h3></header>
+    <!-- Focusable so the arrow keys can scroll a wide table. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="compare" role="region" aria-labelledby="scorecards" tabindex="0">
     <table>
-      <thead><tr><th scope="col" class="corner">Box</th>{#each view.players as player (player.id)}<th scope="col">{player.name}</th>{/each}</tr></thead>
+      <thead><tr><th scope="col" class="corner">Box</th>{#each standings as player (player.id)}<th scope="col">{player.name}</th>{/each}</tr></thead>
       <tbody>
         {#each [...UPPER, ...LOWER] as category (category)}
-          <tr><th scope="row">{LABELS[category]}</th>{#each view.players as player (player.id)}<td>{player.card[category] ?? '–'}</td>{/each}</tr>
+          <tr><th scope="row">{LABELS[category]}</th>{#each standings as player (player.id)}<td>{player.card[category] ?? '–'}</td>{/each}</tr>
           {#if category === 'sixes'}
-            <tr class="band"><th scope="row">Upper bonus</th>{#each view.players as player (player.id)}<td>{player.upperBonus || '–'}</td>{/each}</tr>
+            <tr class="band"><th scope="row">Upper bonus</th>{#each standings as player (player.id)}<td>{player.upperBonus || '–'}</td>{/each}</tr>
           {/if}
         {/each}
-        <tr class="band"><th scope="row">Yahtzee bonus</th>{#each view.players as player (player.id)}<td>{player.yahtzeeBonuses * 100 || '–'}</td>{/each}</tr>
-        <tr class="total"><th scope="row">Total</th>{#each view.players as player (player.id)}<td>{player.total}</td>{/each}</tr>
+        <tr class="band"><th scope="row">Yahtzee bonus</th>{#each standings as player (player.id)}<td>{player.yahtzeeBonuses * 100 || '–'}</td>{/each}</tr>
+        <tr class="total"><th scope="row">Total</th>{#each standings as player (player.id)}<td>{player.total}</td>{/each}</tr>
       </tbody>
     </table>
-  </div>
+    </div>
+  </section>
 {/snippet}
 
 <CardBoard label="Yahtzee game" wide>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? `Tie: ${standings.filter(({ winner }) => winner).map(({ name }) => name).join(' and ')}`
       : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
-      {standings} more={table} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
+      detail={story} {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
     {#if !isHost}<p class="after">Waiting for the host to pick what’s next.</p>{/if}
+    {@render table()}
   {:else}
-    <TurnBanner {mine} {title} {detail} />
-    <p class="sr-only" role="status">{mine && view.dice ? `You rolled ${view.dice.join(', ')}.` : ''}</p>
+    <div class="play">
+    <TurnBanner {mine} {title} {detail} spoken={mine && view.dice ? `You rolled ${view.dice.join(', ')}.` : undefined} />
     <ul class="seats" bind:this={seats} aria-label="Players. Pick one to see their scorecard.">
       {#each view.players as player, seat (player.id)}
         <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
@@ -195,7 +231,7 @@
     <div class="board">
       <Felt label="Dice table">
         <div class="dice" class:alike={fiveAlike}>
-          {#if fiveAlike}<p class="shout" aria-hidden="true">Yahtzee!</p>{/if}
+          {#if fiveAlike}<p class="shout" aria-hidden="true">Yahtzee!{#if bonus}<span>+{YAHTZEE_BONUS}</span>{/if}</p>{/if}
           <DiceTray dice={view.dice ?? []} count={DICE_COUNT} rollId={view.rollId} rolledAt={view.rolledAt}
             selected={holding ? held.flatMap((value, i) => value ? [i] : []) : []}
             dieLabel={(value, i) => `Die ${i + 1} showing ${value}${holding && held[i] ? ', held' : ''}`}
@@ -234,21 +270,25 @@
       </section>
       {#if mine}
         <div class="bar" bind:this={bar}>
+          {#if error}<p role="alert">{error}</p>{/if}
           {#if choice}
-            {#if view.canRoll}<Button variant="secondary" onclick={() => send({ type: 'roll' })}>Roll again</Button>{/if}
+            {#if view.canRoll}<Button variant="secondary" onclick={() => send({ type: 'roll' })}>{slow === 'roll' ? 'Rolling…' : 'Roll again'}</Button>{/if}
             <Button shout onclick={() => send({ type: 'score', category: choice.category })}>
-              {choice.points ? `Score ${choice.points}` : 'Scratch for 0'}
+              {slow === 'score' ? 'Scoring…' : choice.points ? `Score ${choice.points}` : 'Scratch for 0'}
             </Button>
+          {:else if fiveAlike && view.canRoll}
+            <Button variant="secondary" onclick={() => send({ type: 'roll' })}>{slow === 'roll' ? 'Rolling…' : 'Roll again'}</Button>
+            <Button shout disabled>Pick a box</Button>
           {:else}
             <Button shout disabled={!view.canRoll} onclick={() => send({ type: 'roll' })}>
-              {!view.dice ? 'Roll' : view.rollsLeft ? 'Roll again' : 'Pick a box'}
+              {slow === 'roll' ? 'Rolling…' : !view.dice ? 'Roll' : view.rollsLeft ? 'Roll again' : 'Pick a box'}
             </Button>
           {/if}
         </div>
       {/if}
     </div>
-    <p class="after">Tap a player to see their scorecard.</p>
-    {#if error}<p role="alert">{error}</p>{/if}
+    <p class="after">Pick a player to see their scorecard.</p>
+    </div>
   {/if}
 </CardBoard>
 
@@ -263,13 +303,18 @@
   .seats li:first-child { margin-left: auto; }
   .seats li:last-child { margin-right: auto; }
 
+  .play { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .board { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .dice { display: grid; width: 100%; justify-items: center; gap: 10px; --die-size: clamp(40px, 12vw, 60px); }
 
   /* Five alike: the dice turn the game's mustard, held ones included. */
   .alike { --die-face: var(--color-mustard); --color-mustard-tint: var(--color-mustard); }
-  .shout { font: 900 2.25rem/1 var(--font-heading); letter-spacing: -.02em; text-transform: uppercase; color: var(--color-mustard);
+  /* Held dice still need telling apart when every face matches. */
+  .alike :global(.die.picked) { outline: 2px solid var(--color-cream); outline-offset: 2px; }
+  .shout { display: flex; align-items: center; gap: 10px; font: 900 clamp(1.875rem, 9.4vw, 2.25rem)/1 var(--font-heading); letter-spacing: -.02em; text-transform: uppercase; color: var(--color-mustard);
     animation: stamp .45s .4s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .shout span { padding: 2px 10px 3px; border: 2.5px solid var(--color-espresso); border-radius: 10px; background: var(--color-cream);
+    color: var(--color-espresso); font-size: .7em; letter-spacing: 0; rotate: 4deg; }
   @keyframes stamp { from { opacity: 0; scale: 1.7; rotate: -5deg; } }
 
   /* The score sheet: a mustard-headed pad with ruled rows. */
@@ -287,7 +332,8 @@
   .band { padding: 3px 10px; background: var(--color-linen); border-bottom: 1px solid var(--rule); font-weight: 800; font-size: .875rem; }
   .columns li + li { border-top: 1px solid var(--rule); }
 
-  .box { box-sizing: border-box; width: 100%; height: 44px; display: flex; align-items: center; padding: 0 0 0 10px; border: 0;
+  /* Tabbing to a box scrolls it clear of the action bar. */
+  .box { scroll-margin-block: 12px 96px; box-sizing: border-box; width: 100%; height: 44px; display: flex; align-items: center; padding: 0 0 0 10px; border: 0;
     border-radius: 0; background: none; color: var(--color-espresso); font: 600 .9375rem/1.15 var(--font-body); text-align: left; }
   .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { display: block; font-size: .75rem; font-weight: 500; color: var(--color-ink-muted); }
@@ -314,7 +360,8 @@
   .after { text-align: center; font-size: .9375rem; color: var(--color-ink-muted); }
   [role='alert'] { text-align: center; font-weight: 700; color: var(--color-danger); }
 
-  .bar { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--color-cream); }
+  .bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--color-cream); }
+  .bar [role='alert'] { flex: 0 0 100%; }
   .bar :global(.btn) { white-space: nowrap; }
   .bar :global(.btn.shout) { flex: 1; }
   @media (max-width: 379px) {
@@ -324,11 +371,12 @@
     .bar :global(.btn) { padding: 0 14px; font-size: 1rem; }
   }
 
-  /* Scrolls inside the results instead of stretching them. */
-  .compare { width: 0; min-width: 100%; overflow-x: auto; }
+  .results { width: 100%; max-width: 640px; margin: 0 auto; }
+  .compare { overflow-x: auto; }
+  .compare:focus-visible { outline: 3px solid var(--color-espresso); outline-offset: -3px; }
   .compare table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
-  .compare th, .compare td { padding: 4px; text-align: center; border-bottom: 1px solid var(--color-linen); }
-  .compare th[scope='row'], .compare .corner { position: sticky; left: 0; background: var(--color-cream); text-align: left; white-space: nowrap; }
+  .compare th, .compare td { padding: 4px; text-align: center; border-bottom: 1px solid var(--rule); }
+  .compare th[scope='row'], .compare .corner { position: sticky; left: 0; padding-left: 12px; background: var(--color-paper); text-align: left; white-space: nowrap; }
   .compare thead th { max-width: 5.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .compare .band th, .compare .band td { background: var(--color-linen); }
   .compare .total { font-weight: 900; }
@@ -339,10 +387,30 @@
     .seats li:last-child { margin-right: 0; }
   }
 
-  @media (min-width: 900px) {
+  /* Phones on their side or with browser toolbars showing: close up everything above the boxes, never the boxes. */
+  @media (max-width: 699px) and (max-height: 760px), (max-height: 500px) {
+    .play { gap: 8px; }
+    .play :global(.turn) { min-height: 0; padding-block: 5px; }
+    .board { gap: 8px; }
+    .board :global(.felt) { padding-block: 9px; }
+    .dice { gap: 6px; }
+    .columns .band { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+    header { min-height: 36px; }
+    .back { min-height: 36px; }
+    .bar { padding-block: 6px max(6px, env(safe-area-inset-bottom)); }
+    .bar :global(.btn.shout) { min-height: 48px; }
+  }
+
+  /* Dice and action beside the sheet: desktops, and phones on their side. */
+  @media (min-width: 900px), (min-width: 700px) and (max-height: 500px) {
     .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto 1fr; gap: 12px 20px; align-items: start; }
-    .sheet { grid-area: 1 / 2 / span 2; }
-    .bar { position: static; grid-area: 2 / 1; padding: 0; }
+    .sheet:not(.results) { grid-area: 1 / 2 / span 2; }
+    .bar { top: 8px; bottom: auto; grid-area: 2 / 1; padding: 0; }
+    .box { scroll-margin-bottom: 12px; }
+  }
+
+  @media (min-width: 900px) {
+    .play { gap: 20px; }
     .dice { gap: 14px; }
     .shout { font-size: 3rem; }
   }
