@@ -2,13 +2,24 @@
 FROM node:22-alpine AS base
 RUN corepack enable
 
-# ── builder: install deps + build everything ──────────────────────────────────
-FROM base AS builder
+# ── deps: download packages; the only stage CI exports to the build cache ─────
+FROM base AS deps
 WORKDIR /app
 
+# Download dependencies from the lockfile alone, so this layer stays cached until
+# dependencies change (editing source or a workspace package.json doesn't bust it).
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm fetch
+
+# ── builder: link deps + build the app ────────────────────────────────────────
+FROM deps AS builder
+
 COPY . .
-RUN pnpm install --frozen-lockfile
-RUN pnpm turbo build --filter=@parlor/app...
+RUN pnpm install --frozen-lockfile --offline
+# Parlor imports the games as source, so skip their standalone SvelteKit builds
+# (--only). Vite still reads their tsconfigs, which extend files that sync generates.
+RUN pnpm --filter './games/*' run sync
+RUN pnpm turbo build --only --filter='./packages/*' --filter=@parlor/app
 
 # Produce a self-contained deployment directory (prod deps only)
 RUN pnpm --filter @parlor/app deploy --prod --legacy /standalone
