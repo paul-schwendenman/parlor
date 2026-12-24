@@ -25,7 +25,8 @@ interface Turn {
   target: number | null;
   paid: number;
   block: { blocker: number; character: Character } | null;
-  challenge: { challenger: number; claimant: number; about: 'action' | 'block' } | null;
+  /** `proved` is null until the claimant shows the card (true) or gives one up (false). */
+  challenge: { challenger: number; claimant: number; about: 'action' | 'block'; proved: boolean | null } | null;
 }
 interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; extended: Set<number>; deadlineAt: number | null }
 
@@ -237,7 +238,7 @@ export class CoupEngine {
     const about = window.kind === 'challenge-action' ? 'action' : 'block';
     const claimant = about === 'action' ? turn.actor : turn.block!.blocker;
     this.window = null;
-    turn.challenge = { challenger: i, claimant, about };
+    turn.challenge = { challenger: i, claimant, about, proved: null };
     this.note(i, ' ', ['challenges', 'challenge'], ' ', claimant, '.');
     this.phase = 'answer-challenge';
     this.awaiting = claimant;
@@ -275,6 +276,7 @@ export class CoupEngine {
     if (!card) throw new GameRuleError(`You don’t hold the ${CHARACTER_INFO[claim].name}.`);
     this.phase = 'reveal';
     this.awaiting = null;
+    turn.challenge.proved = true;
     this.reveal = { claimantId: this.seats[i].id, claim, proved: true, shown: claim };
     this.note(i, ' ', ['shows', 'show'], ` the ${CHARACTER_INFO[claim].name} and `, ['draws', 'draw'], ' a new card.');
     const { challenger, about } = turn.challenge;
@@ -303,6 +305,7 @@ export class CoupEngine {
       const { about } = turn.challenge;
       this.phase = 'reveal';
       this.awaiting = null;
+      turn.challenge.proved = false;
       this.reveal = { claimantId: seat.id, claim, proved: false, shown: null };
       this.note(i, ' can’t', ` show the ${CHARACTER_INFO[claim].name}.`);
       if (this.flip(i, index)) return;
@@ -596,6 +599,7 @@ export class CoupEngine {
         action: turn.action, targetId: turn.target === null ? null : this.seats[turn.target].id, claim: CLAIM[turn.action] ?? null, paid: turn.paid,
         challenge: turn.challenge && {
           challengerId: this.seats[turn.challenge.challenger].id, claimantId: this.seats[turn.challenge.claimant].id, about: turn.challenge.about,
+          proved: turn.challenge.proved,
         },
         block: turn.block && { blockerId: this.seats[turn.block.blocker].id, character: turn.block.character },
       } : null,

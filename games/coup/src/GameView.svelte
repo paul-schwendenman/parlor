@@ -2,7 +2,7 @@
   import type { GameSocket } from '@parlor/multiplayer/client';
   import { tick } from 'svelte';
   import { Button, CardBoard, CharacterCard, Countdown, Felt, GameOver, SeatChip, TurnBanner } from '@parlor/ui';
-  import { ACTION_INFO, CHARACTER_INFO, COST, type Character, type CourtAction } from './rules.js';
+  import { ACTION_INFO, CHARACTER_INFO, CLAIM, COST, type Character, type CourtAction } from './rules.js';
   import type { CoupActionMsg, CoupView } from './types.js';
   import CourtMark from './CourtMark.svelte';
 
@@ -26,12 +26,24 @@
   const verb = (id: string | null, third: string, second: string) => id === playerId ? second : third;
   const whose = (id: string | null) => id === playerId ? 'your' : `${name(id)}’s`;
   let iAmOut = $derived(!!view.players.find((player) => player.id === playerId)?.out);
-  /** The claim on the table while a window is open: whose, and which character. */
+  /**
+   * The claim on the table: whose, which character, and where its challenge
+   * stands. It stays up from the moment it is made until the turn ends, so
+   * the card everyone is arguing about never leaves the table.
+   */
   let onTable = $derived.by(() => {
     const p = view.pending;
-    if (!view.window || !p) return null;
-    if (view.window.kind === 'challenge-block' && p.block) return { by: p.block.blockerId, character: p.block.character };
-    return p.claim ? { by: view.actorId, character: p.claim } : null;
+    if (!p) return null;
+    if (view.window?.kind === 'challenge-block' && p.block) return { by: p.block.blockerId, character: p.block.character, status: 'open' as const };
+    const c = p.challenge;
+    if (c) {
+      const character = c.about === 'block' ? p.block?.character : p.claim;
+      if (!character) return null;
+      const status = c.proved === null ? 'challenged' as const : c.proved ? 'proved' as const : 'bluff' as const;
+      return { by: c.claimantId, character, status, challengerId: c.challengerId };
+    }
+    if (view.window && p.claim) return { by: view.actorId, character: p.claim, status: 'open' as const };
+    return null;
   });
   /** The character a pending challenge is about. */
   let challenged = $derived.by(() => {
@@ -41,18 +53,36 @@
   });
   let me = $derived(view.me);
   let option = $derived(me?.actions.find(({ action }) => action === chosen));
-  /** Free actions first, then the paid ones, so greyed-out choices collect at the end. */
-  const MENU_ORDER: CourtAction[] = ['income', 'foreign-aid', 'tax', 'steal', 'exchange', 'assassinate', 'coup'];
-  /** Every action on the menu: the ones you can't afford stay, greyed, saying what they cost. */
+  /**
+   * The menu in Coup's own two kinds: what anyone may do, and what you may
+   * do by claiming a character. Each claim names its character, and actions
+   * you can't afford stay, greyed, saying what they cost.
+   */
+  const MENU: { label: string; actions: CourtAction[] }[] = [
+    { label: 'Anyone', actions: ['income', 'foreign-aid', 'coup'] },
+    { label: 'Claim a character', actions: ['tax', 'steal', 'exchange', 'assassinate'] },
+  ];
   let menu = $derived.by(() => {
     if (!me?.actions.length) return [];
-    if (me.mustCoup) return me.actions.map((legal) => ({ action: legal.action, legal, note: `pay ${legal.cost}` }));
-    return MENU_ORDER.map((action) => {
-      const legal = me.actions.find((option) => option.action === action);
-      const cost = COST[action] ?? 0;
-      const note = !legal ? `needs ${cost} coins` : [legal.bluff && 'bluff', legal.cost && `pay ${legal.cost}`].filter(Boolean).join(' · ');
-      return { action, legal, note };
-    });
+    return MENU.map((group) => ({
+      label: group.label,
+      items: group.actions.flatMap((action) => {
+        const legal = me.actions.find((option) => option.action === action);
+        if (me.mustCoup && !legal) return [];
+        const claim = CLAIM[action] ?? null;
+        const cost = COST[action] ?? 0;
+        const note = !legal ? `needs ${cost} coins`
+          : [claim && charName(claim), legal.bluff && 'bluff', legal.cost && `pay ${legal.cost}`].filter(Boolean).join(' · ');
+        return [{ action, legal, claim, bluff: !!legal?.bluff, note }];
+      }),
+    })).filter((group) => group.items.length);
+  });
+  /** What happens when nobody steps in before the clock runs out. */
+  let goesThrough = $derived.by(() => {
+    const p = view.pending;
+    if (!view.window || !p) return '';
+    if (view.window.kind === 'challenge-block') return 'The block stands';
+    return `${cap(whose(view.actorId))} ${ACTION_INFO[p.action].name} goes through`;
   });
   let deadline = $derived(view.window?.endsInMs == null ? null : Date.now() + view.window.endsInMs);
   let mine = $derived(!!me && ((me.actions.length > 0) || !!me.respond || me.canExpose || !!me.exchangeOptions));
@@ -92,7 +122,7 @@
     }
     if (view.phase === 'expose') return view.awaitingId === playerId ? 'You lose a card' : `${cap(name(view.awaitingId))} ${verb(view.awaitingId, 'is', 'are')} losing a card`;
     if (view.phase === 'exchange') return view.awaitingId === playerId ? 'Choose cards to keep' : `${cap(name(view.awaitingId))} is exchanging`;
-    if (view.phase === 'block' && p) return me?.respond ? `${claimLine}. Block?` : claimLine;
+    if (view.phase === 'block' && p) return claimLine;
     if (view.phase === 'challenge-block' && p?.block) return `${cap(name(p.block.blockerId))} ${p.block.blockerId === playerId ? 'block' : 'blocks'} as ${charName(p.block.character)}`;
     return claimLine;
   });
@@ -103,6 +133,9 @@
       if (!option) return 'Pick an action.';
       if (option.targets.length && !target) return `Pick who to ${ACTION_INFO[option.action].name.toLowerCase()}.`;
       return `${ACTION_INFO[option.action].effect}.${option.bluff ? ' This is a bluff.' : ''}`;
+    }
+    if (me?.respond && onTable && me.respond.challenge) {
+      return `If ${name(onTable.by)} ${verb(onTable.by, 'has', 'have')} the ${charName(onTable.character)}, challenging costs you a card. If not, ${verb(onTable.by, 'they lose', 'you lose')} one.`;
     }
     if (me?.respond) return me.respond.challenge ? 'Challenge or let it go.' : 'Block or let it go.';
     if (view.window) {
@@ -194,16 +227,20 @@
       <div class="stage">
         {#if onTable}
           {@const claimed = onTable.character}
-          <figure class="claim">
-            <CharacterCard name={charName(claimed)} effect={CHARACTER_INFO[claimed].ability} label={`${cap(name(onTable.by))} ${verb(onTable.by, 'claims', 'claim')} the ${charName(claimed)}`}>
+          {@const stamp = onTable.status === 'challenged' && onTable.challengerId ? `Challenged by ${name(onTable.challengerId)}`
+            : onTable.status === 'proved' ? 'Proved' : onTable.status === 'bluff' ? 'Bluff' : ''}
+          <figure class="claim {onTable.status}">
+            <CharacterCard name={charName(claimed)} effect={CHARACTER_INFO[claimed].ability} dimmed={onTable.status === 'bluff'}
+              label={`${cap(whose(onTable.by))} claim: the ${charName(claimed)}${stamp ? `, ${stamp.toLowerCase()}` : ''}`}>
               {#snippet mark()}<CourtMark character={claimed} />{/snippet}
             </CharacterCard>
-            <figcaption>{onTable.by === playerId ? 'Your claim' : `${name(onTable.by)}’s claim`}</figcaption>
+            {#if stamp}<span class="stamp" aria-hidden="true">{stamp}</span>{/if}
+            <figcaption>{cap(whose(onTable.by))} claim</figcaption>
           </figure>
         {/if}
         {#if view.window}
           <p class="timer">
-            {#if deadline !== null}<Countdown {deadline} />{/if}
+            {#if deadline !== null}<span class="goes">{goesThrough} in <Countdown {deadline} /></span>{/if}
             {#each view.window.passedIds as id (id)}<span class="tick">{name(id)} let it go</span>{/each}
           </p>
         {/if}
@@ -211,25 +248,38 @@
           {@const windowId = view.window.id}
           <div class="actions">
             {#if me.respond.challenge}
-              <Button shout disabled={pending} onclick={() => send({ type: 'challenge', windowId })}>Challenge</Button>
+              <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'challenge', windowId })}>Challenge</Button>
             {/if}
             {#each me.respond.blocks as block (block.character)}
-              <Button disabled={pending} onclick={() => send({ type: 'block', windowId, character: block.character })}>
+              <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'block', windowId, character: block.character })}>
                 Block as {charName(block.character)}{block.bluff ? ' (bluff)' : ''}
               </Button>
             {/each}
             <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'pass', windowId })}>Let it go</Button>
           </div>
           {#if me.respond.canWait}
-            <button type="button" class="moment" disabled={pending} onclick={() => send({ type: 'wait', windowId })}>I need a moment (+15 s)</button>
+            <button type="button" class="moment" disabled={pending} onclick={() => send({ type: 'wait', windowId })}>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="7" /><path d="M10 7.5V11l2.5 1.5M8 2.5h4" /></svg>
+              I need a moment <span class="plus">+15 s</span>
+            </button>
           {/if}
         {:else if me?.actions.length}
-          <div class="picker" role="group" aria-label="Actions">
-            {#each menu as item (item.action)}
-              <Button variant="secondary" pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
-                onclick={() => pickAction(item.action)}>
-                <span class="act">{ACTION_INFO[item.action].name}</span>{#if item.note}<span class="act-note">{item.note}</span>{/if}
-              </Button>
+          <div class="menu" role="group" aria-label="Actions">
+            {#each menu as group (group.label)}
+              <div class="menu-group" role="group" aria-label={group.label}>
+                <p class="menu-label" aria-hidden="true">{group.label}</p>
+                <div class="picker">
+                  {#each group.items as item (item.action)}
+                    <span class="pick" class:bluff={item.bluff} class:honest={!!item.claim && !!item.legal && !item.bluff}>
+                      <Button variant="secondary" pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
+                        onclick={() => pickAction(item.action)}>
+                        <span class="act">{#if item.claim}<CourtMark character={item.claim} />{/if}{ACTION_INFO[item.action].name}</span>
+                        {#if item.note}<span class="act-note">{item.note}</span>{/if}
+                      </Button>
+                    </span>
+                  {/each}
+                </div>
+              </div>
             {/each}
           </div>
           {#if option && (!option.targets.length || target)}
@@ -237,12 +287,6 @@
               {target ? `${option.action === 'steal' ? 'Steal from' : ACTION_INFO[option.action].name} ${name(target)}` : `${ACTION_INFO[option.action].name}: ${ACTION_INFO[option.action].effect.toLowerCase()}`}
             </Button></div>
           {/if}
-        {:else if view.reveal}
-          <div class="reveal">
-            {#if view.reveal.shown}{@const shown = view.reveal.shown}
-              <CharacterCard name={charName(shown)} effect={CHARACTER_INFO[shown].ability}>{#snippet mark()}<CourtMark character={shown} />{/snippet}</CharacterCard>
-            {/if}
-          </div>
         {:else if me?.exchangeOptions}
           <div class="row" role="group" aria-label="Cards to keep">
             {#each me.exchangeOptions as character, i (i)}
@@ -263,7 +307,7 @@
             <Button variant="secondary" disabled={pending} onclick={giveUp}>Give up a card instead</Button>
           </div>
         {/if}
-        {#if !view.window && !me?.actions.length && !view.reveal?.shown && !me?.exchangeOptions && !(view.phase === 'answer-challenge' && me?.canProve)}
+        {#if !onTable && !view.window && !me?.actions.length && !me?.exchangeOptions}
           <div class="court" role="img" aria-label={`Court deck, ${view.deckCount} cards`}>
             <span class="pile" aria-hidden="true">
               {#each [0, 1, 2] as layer (layer)}<CharacterCard faceDown />{/each}
@@ -327,8 +371,16 @@
 <style>
   .stage { width: 100%; display: grid; gap: 12px; justify-items: center; text-align: center; }
   .stage p { margin: 0; }
-  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: 96px; }
-  .claim figcaption { font-weight: 800; font-size: .9rem; }
+  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: 96px; position: relative; }
+  .claim figcaption { margin-top: 6px; font-weight: 800; font-size: .9rem; }
+  /* The verdict is stamped across the foot of the card, a little askew, like ink on a court document. */
+  .stamp { position: absolute; top: calc(var(--card-w) * 1.42 - 36px); left: 50%; translate: -50% 0; rotate: -5deg; white-space: nowrap;
+    padding: 3px 10px; border: 2px solid var(--color-espresso); border-radius: 6px; font-family: var(--font-heading); font-weight: 900;
+    font-size: .8rem; letter-spacing: .02em; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
+  .claim.challenged .stamp { background: var(--color-mustard); color: var(--color-espresso); }
+  .claim.proved .stamp { background: var(--color-cream); color: var(--color-forest-deep); }
+  .claim.bluff .stamp { background: var(--color-terracotta); color: var(--color-cream); }
+  .goes { font-weight: 700; }
   .confirm { display: contents; }
   /* The court deck: three backs stacked a little askew, cream-edged on the espresso table. */
   .court { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; --card-w: 58px; --card-back: var(--color-espresso); }
@@ -340,15 +392,27 @@
   .timer { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; font-size: .9rem; }
   .tick { padding: 1px 8px; border-radius: 999px; background: var(--color-cream); color: var(--color-espresso); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-  .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 420px; }
-  .reveal { --card-w: 96px; }
+  .menu { display: grid; gap: 12px; width: 100%; max-width: 420px; }
+  .menu-group { display: grid; gap: 6px; }
+  .menu-label { font-weight: 800; font-size: .8rem; color: var(--surface-muted); text-align: left; }
+  .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .picker > .pick:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pick { display: grid; }
+  .pick > :global(.btn) { width: 100%; }
+  .act { display: inline-flex; align-items: center; gap: 6px; }
+  .act :global(.mark) { font-size: 1.1em; flex-shrink: 0; }
+  /* A claim you hold is filled in butter; a bluff keeps the plain outline and says so. */
+  .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: rgba(243, 226, 182, .14); }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 22vw, 104px); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
   .hand .row { --card-w: clamp(104px, 30vw, 124px); gap: 12px; }
   .picker :global(.btn) { display: grid; justify-items: center; align-content: center; gap: 1px; line-height: 1.15; }
   .act-note { font-size: .75rem; font-weight: 700; opacity: .8; }
-  .moment { font: inherit; font-size: .85rem; font-weight: 700; color: var(--surface-ink); background: none; border: 0; padding: 8px 12px;
-    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .moment { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; font: inherit; font-size: .9rem;
+    font-weight: 700; color: var(--surface-ink); background: rgba(253, 246, 236, .08); border: 2px dashed var(--surface-muted);
+    border-radius: 999px; cursor: pointer; }
+  .moment svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .moment .plus { color: var(--color-mustard); font-weight: 800; }
   .moment:disabled { opacity: .5; cursor: default; }
   .hand-note { margin: 0; font-size: .85rem; color: var(--color-ink-muted); }
   .log { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px solid var(--color-linen); font-size: .85rem; color: var(--color-ink-muted); display: grid; gap: 4px; text-align: center; }

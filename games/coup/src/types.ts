@@ -40,7 +40,7 @@ export interface CoupView {
     targetId: string | null;
     claim: Character | null;
     paid: number;
-    challenge: null | { challengerId: string; claimantId: string; about: 'action' | 'block' };
+    challenge: null | { challengerId: string; claimantId: string; about: 'action' | 'block'; proved: boolean | null };
     block: null | { blockerId: string; character: Character };
   };
   window: null | {

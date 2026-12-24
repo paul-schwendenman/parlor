@@ -193,3 +193,19 @@ it('lets each player ask for a moment once, and says when time runs out', () => 
   expect(game.view().log.map(({ text }) => text)).toContain('Time’s up: nobody challenges.');
   expect(game.view()).toMatchObject({ actorId: 'b', players: [{ coins: 5 }, {}, {}] });
 });
+
+it('keeps the outcome of a challenge in the view until the turn ends', () => {
+  const proved = setup({ a: ['duke', 'captain'], b: ['assassin', 'ambassador'], c: ['contessa', 'duke'] });
+  proved.game.act('a', { type: 'declare', action: 'tax' });
+  proved.game.act('b', { type: 'challenge', windowId: window(proved.game) });
+  expect(proved.game.view().pending!.challenge).toMatchObject({ challengerId: 'b', claimantId: 'a', proved: null });
+  proved.game.act('a', { type: 'prove' });
+  proved.game.advanceReveal();
+  expect(proved.game.view()).toMatchObject({ phase: 'expose', pending: { challenge: { proved: true } } });
+
+  const bluff = setup({ a: ['captain', 'contessa'], b: ['assassin', 'ambassador'], c: ['contessa', 'duke'] });
+  bluff.game.act('a', { type: 'declare', action: 'tax' });
+  bluff.game.act('b', { type: 'challenge', windowId: window(bluff.game) });
+  bluff.game.act('a', { type: 'expose', index: 0 });
+  expect(bluff.game.view()).toMatchObject({ phase: 'reveal', pending: { challenge: { proved: false } } });
+});
