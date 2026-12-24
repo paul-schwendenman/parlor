@@ -1,19 +1,16 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
-  type PlayerContext, type TypedGameDefinition,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
+  type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { NightMarketEngine } from './engine.js';
 import { nightMarketMeta } from './meta.js';
 import { picksPerSeason, seasons } from './rules.js';
 import type { MarketAction } from './types.js';
 
-const drive = createTurnDriver<NightMarketEngine>('night-market-step', 550, (state) =>
-  state.seasonEnd ? 4500 : state.revealing ? 1700 : undefined);
+export { NightMarketEngine };
 
-function connected(game: PlayerContext<NightMarketEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
-}
+const { commit, hooks } = createPersistentTurnDriver<NightMarketEngine>('night-market-step', 550, (state) =>
+  state.seasonEnd ? 4500 : state.revealing ? 1700 : undefined);
 
 const game: TypedGameDefinition<'night-market', NightMarketEngine> = {
   meta: nightMarketMeta,
@@ -31,16 +28,13 @@ const game: TypedGameDefinition<'night-market', NightMarketEngine> = {
   actions: {
     pick(game, action) {
       game.state.act(game.playerId, action);
-      drive(game);
+      commit(game, 'player-move', game.playerId, action);
     },
   },
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

@@ -1,3 +1,5 @@
+import { NightMarketEngine } from '@parlor/night-market/server-definition';
+import { SushiGoEngine } from '@parlor/sushi-go/server-definition';
 import { LoveLetterEngine } from '@parlor/love-letter/server-definition';
 import { SkullEngine } from '@parlor/skull/server-definition';
 import { GolfEngine } from '@parlor/golf/server-definition';
@@ -22,7 +24,7 @@ import { SpadesEngine } from '@parlor/spades/server-definition';
 import { EuchreEngine } from '@parlor/euchre/server-definition';
 import { BoggleEngine } from '@parlor/boggle/server-definition';
 import { wordSplitDefinition, WordSplitEngine } from '@parlor/word-split/server-definition';
-import type { GameClientEvents, ServerToClientEvents } from '@parlor/game-types';
+import type { GameAction, GameClientEvents, ServerToClientEvents } from '@parlor/game-types';
 import { RoomManager, type AppServer } from '@parlor/multiplayer';
 import { setupParlorSocketHandlers } from '../socketServer.js';
 import { openRoomSnapshots } from './roomSnapshots.js';
@@ -290,6 +292,8 @@ it.each([
   ['golf', new GolfEngine(seats)],
   ['skull', new SkullEngine(seats)],
   ['love-letter', new LoveLetterEngine(seats)],
+  ['sushi-go', new SushiGoEngine(seats)],
+  ['night-market', new NightMarketEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -429,6 +433,8 @@ it.each([
   ['golf', /"reveal"/],
   ['love-letter', /"play"/],
   ['skull', /"ante"/],
+  ['sushi-go', /"pick"/],
+  ['night-market', /"pick"/],
 ] as const)('resumes the pending %s bot action after restart', async (gameId, action) => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-turn-'));
   const path = join(directory, 'parlor.sqlite');
@@ -454,7 +460,7 @@ it.each([
       const { seats, active } = saved.game;
       [seats[active].hand, seats[bot].hand] = [seats[bot].hand, seats[active].hand];
     }
-    if (gameId !== 'skull') saved.game.active = gameId === 'golf' ? 1 - bot : bot;
+    if ('active' in saved.game && gameId !== 'skull') saved.game.active = gameId === 'golf' ? 1 - bot : bot;
     if (gameId === 'gin-rummy' || gameId === 'golf') saved.game.dealer = 1 - saved.game.active;
     saved.game.pendingAt = Date.now() - 1000;
     audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
@@ -488,6 +494,8 @@ it.each([
   ['gin-rummy', GinEngine, 2],
   ['golf', GolfEngine, 5],
   ['love-letter', LoveLetterEngine, 4],
+  ['sushi-go', SushiGoEngine, 5],
+  ['night-market', NightMarketEngine, 5],
   ['skull', SkullEngine, 4],
 ] as const)('restores %s cards, scores and seat views at every step', (_, Engine, count) => {
   let seed = 10;
@@ -545,4 +553,54 @@ it('keeps the blind Skull penalty in the same order across a restart', () => {
   for (const game of [engine, restored]) game.act('b', { type: 'lose-disc', index: 2 });
   expect(restored.snapshot()).toEqual(engine.snapshot());
   expect(() => SkullEngine.restore({ ...saved, penaltyDiscs: [] })).toThrow(/snapshot/);
+});
+
+it.each(['sushi-go', 'night-market'] as const)('keeps a locked %s pick private across restart', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-draft-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    const guest = await app.connect();
+    const joined = await guest.timeout(1000).emitWithAck('lobby:join', host.roomCode, 'Guest');
+    if (!joined.success || !joined.playerId || !joined.reconnectToken) throw new Error('Expected a guest seat');
+    expect(await guest.timeout(1000).emitWithAck('lobby:ready', true)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    const before = app.rooms.getRoom(host.roomCode)?.gameData as SushiGoEngine | NightMarketEngine;
+    const pick = (id: string): GameAction<'sushi-go' | 'night-market'> => before instanceof SushiGoEngine
+      ? { type: 'pick', cardIds: [before.view(id).myHand[0].id] }
+      : { type: 'pick', tileId: before.view(id).hand[0].id, use: 'display', season: 1, pickNumber: 1 };
+    const hostPick = pick(host.playerId);
+    const guestPick = pick(joined.playerId);
+    expect(await app.socket.timeout(1000).emitWithAck('game:action', hostPick)).toEqual({ ok: true });
+    await app.close();
+    app = undefined;
+
+    app = await start(path);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', host.roomCode, joined.playerId, joined.reconnectToken))
+      .toBe(true);
+    const restored = app.rooms.getRoom(host.roomCode)?.gameData as SushiGoEngine | NightMarketEngine;
+    if (restored instanceof SushiGoEngine && 'cardIds' in hostPick) {
+      expect(restored.view(host.playerId).myPick).toEqual(hostPick.cardIds);
+      expect(restored.view(joined.playerId).myPick).toBeNull();
+      expect(restored.view().myHand).toEqual([]);
+    } else if (restored instanceof NightMarketEngine && 'tileId' in hostPick) {
+      expect(restored.view(host.playerId).selection).toEqual({ tileId: hostPick.tileId, use: hostPick.use });
+      expect(restored.view(joined.playerId).selection).toBeNull();
+      expect(restored.view().hand).toEqual([]);
+    } else throw new Error('Unexpected draft engine');
+    expect(await app.socket.timeout(1000).emitWithAck('game:action', guestPick)).toEqual({ ok: true });
+    expect(restored.currentPhase).toBe('reveal');
+    expect(restored.pendingAt).toEqual(expect.any(Number));
+    expect(audit.prepare("SELECT count(*) AS n FROM room_snapshot_history WHERE event_kind = 'player-move'").get())
+      .toEqual({ n: 2 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

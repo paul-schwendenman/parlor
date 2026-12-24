@@ -59,8 +59,9 @@ grace period to drain connections after `SIGTERM`.
 
 With the recovery volume mounted, started and finished Hearts, Spades, Euchre,
 Oh Hell, Boggle, Word Split, Yahtzee, Farkle, Can't Stop, Harbor Dice, Ridge Run,
-Gin Rummy, Golf, Love Letter, and Skull games restore from the last committed
-snapshot. Players have 60 seconds after startup to reconnect to those rooms. Lobby-only rooms and other games are held in process
+Gin Rummy, Golf, Love Letter, Skull, Sushi Go, and Night Market games restore
+from the last committed snapshot. Players have 60 seconds after startup to
+reconnect to those rooms. Lobby-only rooms and other games are held in process
 memory. Reconnects to expired or lost rooms show the room unavailable message.
 
 To inspect the logs from the previous container after a crash, use the affected

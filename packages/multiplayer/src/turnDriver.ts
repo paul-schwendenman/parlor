@@ -32,7 +32,7 @@ export function createTurnDriver<State extends AutomatedTurns>(
 interface PersistentTurns extends AutomatedTurns {
   pendingAt: number | null;
   readonly currentPhase: string;
-  readonly activePlayerId: string;
+  readonly activePlayerId: string | undefined;
   hasConnectedHuman(): boolean;
   setConnected(id: string, connected: boolean): void;
   remove?(id: string): void;
@@ -64,6 +64,7 @@ export function createPersistentTurnDriver<State extends PersistentTurns>(
             const move = state.automaticMove();
             if (!move) return;
             const id = state.activePlayerId;
+            if (id === undefined) throw new Error('Missing automated player');
             const action = move();
             commit(game, RoomManager.isBotPlayer(id) ? 'bot-move' : 'stand-in-move', id, action);
           }
@@ -93,15 +94,20 @@ export function createPersistentTurnDriver<State extends PersistentTurns>(
 }
 
 /** Common seat and timer checks before reading game-specific turn data. */
-export function validTurnSnapshot(state: {
+interface SeatSnapshot {
   seats: { id: string; name: string; bot: boolean; connected: boolean }[];
-  active: number;
   pendingAt: number | null;
-}, maxPlayers: number): boolean {
+}
+
+export function validSeatSnapshot(state: SeatSnapshot, maxPlayers: number): boolean {
   return !!state && Array.isArray(state.seats) && state.seats.length >= 2 && state.seats.length <= maxPlayers &&
     state.seats.every((seat) => seat && typeof seat.id === 'string' && seat.id && typeof seat.name === 'string' &&
       typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean') &&
     new Set(state.seats.map(({ id }) => id)).size === state.seats.length &&
-    Number.isInteger(state.active) && state.active >= 0 && state.active < state.seats.length &&
     (state.pendingAt === null || (Number.isSafeInteger(state.pendingAt) && state.pendingAt >= 0));
+}
+
+export function validTurnSnapshot(state: SeatSnapshot & { active: number }, maxPlayers: number): boolean {
+  return validSeatSnapshot(state, maxPlayers) &&
+    Number.isInteger(state.active) && state.active >= 0 && state.active < state.seats.length;
 }

@@ -1,3 +1,5 @@
+import { NightMarketEngine, nightMarketDefinition } from '@parlor/night-market/server-definition';
+import { SushiGoEngine, sushiGoDefinition } from '@parlor/sushi-go/server-definition';
 import { LoveLetterEngine, loveLetterDefinition } from '@parlor/love-letter/server-definition';
 import { SkullEngine, skullDefinition } from '@parlor/skull/server-definition';
 import { GolfEngine, golfDefinition } from '@parlor/golf/server-definition';
@@ -43,6 +45,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'night-market': recovery(NightMarketEngine, nightMarketDefinition),
+  'sushi-go': recovery(SushiGoEngine, sushiGoDefinition),
   'love-letter': recovery(LoveLetterEngine, loveLetterDefinition),
   skull: recovery(SkullEngine, skullDefinition),
   golf: recovery(GolfEngine, golfDefinition),
