@@ -3,6 +3,12 @@ import type { Column, ColumnMap, Move, PairingOption } from './rules.js';
 export type CantStopPhase = 'first-roll' | 'choosing' | 'deciding' | 'busted' | 'game-over';
 export type CantStopAction = { type: 'roll' } | { type: 'place'; columns: Move } | { type: 'stop' };
 
+/** How a turn ended, for the shared screen's move log. Rolls and moves show on the board itself. */
+export type CantStopEvent = { seq: number; playerId: string; rolls: number } & (
+  | { kind: 'stop'; moved: Column[]; claimed: Column[] }
+  | { kind: 'bust'; lost: number }
+);
+
 export interface CantStopPlayerView {
   id: string;
   name: string;
@@ -11,6 +17,7 @@ export interface CantStopPlayerView {
   seat: number;
   markers: ColumnMap<number>;
   claimed: Column[];
+  busts: number;
 }
 
 export interface CantStopView {
@@ -30,6 +37,10 @@ export interface CantStopView {
   certainBust: boolean;
   winnerId: string | null;
   turn: number;
+  /** Rolls made so far this turn. */
+  turnRolls: number;
+  /** Oldest first, capped. */
+  log: CantStopEvent[];
 }
 
 declare module '@parlor/game-types' {

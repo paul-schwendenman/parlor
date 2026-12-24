@@ -6,6 +6,7 @@
   "exports": {
     "./meta": "./src/meta.ts",
     "./server-definition": "./src/definition.ts",
+    "./rules": "./src/rules.ts",
     "./game-view": "./src/GameView.svelte"
   },
   "dependencies": {

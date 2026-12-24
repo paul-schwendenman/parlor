@@ -12,6 +12,6 @@ export const cantStopMeta: GameMeta & { id: 'cant-stop' } = {
   weight: 'light',
   format: 'individual',
   tags: ['push-your-luck', 'family'],
-  displayModes: ['peer'],
+  displayModes: ['peer', 'jackbox'],
   supportsBots: true,
 };

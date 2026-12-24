@@ -11,7 +11,7 @@ Parlor aims to host a variety of multiplayer tabletop games. This document catal
 | Game | Type | Players | Display Mode | Hidden Info | State Model | IP Concern | Spec |
 |------|------|---------|-------------|-------------|-------------|------------|------|
 | **Quixx** | Roll-and-write dice | 2-5 | Peer or Jackbox | None | Consensus or Server | Rename | [QUIXX.md](games/QUIXX.md) |
-| **Can't Stop** | Push-your-luck dice | 2-4 | Peer | None | Server | Real name, original art/wording | [CANT_STOP.md](games/CANT_STOP.md) |
+| **Can't Stop** | Push-your-luck dice | 2-4 | Peer or Jackbox | None | Server | Real name, original art/wording | [CANT_STOP.md](games/CANT_STOP.md) |
 | **Yahtzee** | Dice categories | 2-6 | Peer | None | Server | Real name, original art/wording | [YAHTZEE.md](games/YAHTZEE.md) |
 | **Council Ledger** | Timed permit bluffing | 2–6 | Peer | Private permit and responses | Server | Original | [COUNCIL_LEDGER.md](games/COUNCIL_LEDGER.md) |
 | **Cipher Post** | Passing and deduction | 2–6 | Peer | Seals and guesses | Server | Original | [CIPHER_POST.md](games/CIPHER_POST.md) |

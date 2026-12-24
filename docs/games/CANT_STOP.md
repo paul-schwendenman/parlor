@@ -10,7 +10,7 @@ A push-your-luck race up eleven columns numbered 2–12. On your turn you roll f
 |---|---|
 | Players | 2–4 (bots can fill seats) |
 | Time | 15–30 min |
-| Display mode | `peer` (everyone on their own device). Parlor has no Jackbox (shared screen) mode yet: `GameMeta.displayModes` allows `'jackbox'`, but nothing renders it. The old draft's TV/phone split is deferred (§11). The board has to work on a 390px phone. |
+| Display mode | `peer` and `jackbox`. Every phone keeps the full board, which has to work at 390px; a shared screen can show the table too (§8, Shared screen). |
 | Hidden info | None. All views are the same apart from `you`/`canAct`. |
 | Why Parlor | Readable in one roll for children and grandparents alike. Every turn has table-wide tension ("stop!"). Turns are short. The board makes a strong shelf-defining visual. It also gives Farkle a "Roll / Stop" pattern to reuse later. |
 
@@ -293,6 +293,17 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 | Stop | Runners shrink into seat-tone marker dots (300 ms). |
 | Claim | The column fills bottom-to-top in seat tone (600 ms) and the flag pops at the top. |
 
+### Shared screen
+
+`apps/parlor/src/lib/components/watch/CantStopScreen.svelte` (added 2026-12-23).
+
+- The board leads: the columns stand on felt as one peak, sized so the whole table fits the screen without scrolling. The call sits in the empty corner on the left, the dice and pairings in the one on the right.
+- Spaces climbed this turn and not locked in are tinted in the player's colour. On a bust the runners fall and the tint drains.
+- A claimed column becomes a banner in the claimer's colour with their name running up it.
+- The slim rail shows the race to three columns and the latest moves (the view's public `log`).
+- The screen never shows the odds of busting. Judging the risk is the game.
+- Phones are unchanged when a screen is watching.
+
 ## 9. Bot AI (`bot.ts`)
 
 The policy is deterministic given the dice. It is used for bots, and for stand-ins with the cautious stop rule (§6).
@@ -376,7 +387,7 @@ This proves roll → place → stop end to end.
 1. **Pre-launch rename:** when Parlor goes public, pick a new name and theme then (per `docs/LEGAL.md`)? Not needed now.
 2. **Certain-bust roll:** keep it legal (faithful, with a warning) or disable Roll when every runner is at the top of its column?
 3. **Bot colours:** allow bot markers in `seatTone(seat)` while the bot's SeatChip avatar stays ink, with a swatch in the chip? Or change the kit so bot avatars use their seat tone?
-4. **Jackbox (TV + phones) mode:** this game is the obvious first one for it, but no infra exists. Ship peer-only now?
+4. **Jackbox (TV + phones) mode:** this game is the obvious first one for it, but no infra exists. Ship peer-only now? **Resolved 2026-12-23:** shipped, see §8 Shared screen.
 5. **Shelf colour:** linen (shared with Kings Corner), or add a sixth shelf colour?
 
 ## 12. Sources

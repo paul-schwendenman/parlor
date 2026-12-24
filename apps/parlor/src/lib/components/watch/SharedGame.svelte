@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GameStateEnvelope } from '@parlor/game-types';
   import FarkleScreen from './FarkleScreen.svelte';
+  import CantStopScreen from './CantStopScreen.svelte';
   import WordSplitScreen from './WordSplitScreen.svelte';
 
   import LiarsDiceScreen from './LiarsDiceScreen.svelte';
@@ -26,6 +27,8 @@
 
 {#if state.gameId === 'farkle'}
   <FarkleScreen view={state.view} />
+{:else if state.gameId === 'cant-stop'}
+  <CantStopScreen view={state.view} />
 {:else if state.gameId === 'word-split'}
   <WordSplitScreen view={state.view} />
 {:else if state.gameId === 'liars-dice'}

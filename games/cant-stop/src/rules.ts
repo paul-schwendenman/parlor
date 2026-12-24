@@ -60,7 +60,7 @@ export function pairingOptions(dice: readonly number[], board: Board): PairingOp
     const [a, b] = [...sums].sort((x, y) => x - y) as [Column, Column];
     const singles: Move[] = a === b ? [[a]] : [[a], [b]];
     const moves: Move[] = tryPlace([a, b], board) ? [[a, b]] : singles.filter((move) => tryPlace(move, board));
-    return { pairs, sums, moves, reason: moves.length ? undefined : [...new Set([a, b])].map((c) => unusable(c, board)).join(', ') };
+    return { pairs, sums, moves, reason: moves.length ? undefined : [...new Set([a, b].map((c) => unusable(c, board)))].join(', ') };
   });
 }
 

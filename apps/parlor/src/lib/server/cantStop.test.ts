@@ -24,6 +24,7 @@ it('makes you use both sums when they fit and choose one when only one runner is
   expect(pairingOptions([2, 2, 2, 2], board({ runners: { 4: 6 } }))[0].moves).toEqual([[4]]);
   expect(pairingOptions([1, 1, 4, 5], board({ claimed: { 2: 'b' } }))[0]).toMatchObject({ moves: [[9]] });
   expect(pairingOptions([1, 1, 1, 1], board({ claimed: { 2: 'a' } }))[0]).toMatchObject({ moves: [], reason: '2 is claimed' });
+  expect(pairingOptions([1, 1, 5, 5], board({ runners: { 7: 1, 8: 1, 9: 1 } }))[0]).toMatchObject({ moves: [], reason: 'No runners left' });
 });
 
 it('enters a new runner one space above your marker', () => {
@@ -77,6 +78,37 @@ it('claims a column on stop, removes rival markers, and loses unstopped climbs o
   expect(view.pairings!.every(({ moves }) => !moves.length)).toBe(true);
   game.advanceReveal();
   expect(game.view()).toMatchObject({ phase: 'first-roll', activePlayerId: 'b', runners: {} });
+});
+
+it('keeps a public history of how each turn ended', () => {
+  const game = scripted(
+    3, 4, 3, 4, // Alex: 7 twice,
+    1, 1, 1, 1, // then 2 twice, then stops.
+    1, 1, 1, 1, // Blair: 2 twice,
+    1, 1, 1, 1, // then the top of 2, and claims it.
+    3, 4, 3, 4, // Alex: 7 twice more,
+    1, 1, 1, 1, // then only 2s, which are claimed: bust.
+  );
+  const turn = (id: string, ...moves: [2 | 7, 2 | 7][]) => moves.forEach((columns) => {
+    game.act(id, { type: 'roll' });
+    game.act(id, { type: 'place', columns });
+  });
+  turn('a', [7, 7], [2, 2]);
+  expect(game.view().turnRolls).toBe(2);
+  game.act('a', { type: 'stop' });
+  expect(game.view().turnRolls).toBe(0);
+  turn('b', [2, 2]);
+  game.act('b', { type: 'roll' });
+  game.act('b', { type: 'place', columns: [2] });
+  game.act('b', { type: 'stop' });
+  turn('a', [7, 7]);
+  game.act('a', { type: 'roll' });
+  expect(game.view().log).toEqual([
+    { seq: 1, kind: 'stop', playerId: 'a', rolls: 2, moved: [2, 7], claimed: [] },
+    { seq: 2, kind: 'stop', playerId: 'b', rolls: 2, moved: [2], claimed: [2] },
+    { seq: 3, kind: 'bust', playerId: 'a', rolls: 2, lost: 2 },
+  ]);
+  expect(game.view().players).toMatchObject([{ busts: 1 }, { busts: 0 }]);
 });
 
 it('wins on the third claimed column', () => {
