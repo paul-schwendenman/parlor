@@ -32,7 +32,29 @@ jobs:
 
       - run: pnpm --filter @parlor/app exec svelte-kit sync
 
+      # Turbo skips check/test tasks whose inputs haven't changed. PRs start from main's
+      # cache; each run saves its own, since cache entries can't be overwritten.
+      - name: Restore Turbo cache
+        id: turbo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-node22-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-node22-
+
+      # Restored entries accumulate, so drop old ones before adding more.
+      - name: Prune Turbo cache
+        run: if [ -d .turbo/cache ]; then find .turbo/cache -type f -mtime +14 -delete; fi
+
       - run: pnpm turbo check test --continue
+
+      # Save even if a task failed: Turbo only stores the tasks that passed.
+      - name: Save Turbo cache
+        if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
 
       # Runs after check so .svelte-kit/tsconfig.json exists for type-aware linting.
       - run: pnpm lint
@@ -54,7 +76,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build workspace dependencies
-        run: pnpm turbo build --filter=@parlor/app^...
+        run: pnpm turbo build --filter='./packages/*'
+
+      # The app imports the games as source; Vite needs their generated tsconfigs.
+      - name: Generate game tsconfigs
+        run: pnpm --filter './games/*' run sync
 
       - name: Install Playwright browsers
         run: pnpm --filter @parlor/app exec playwright install --with-deps chromium
