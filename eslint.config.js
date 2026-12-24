@@ -22,6 +22,8 @@ export default tseslint.config(
 			'docs/audit-repros/**',
 			// Agent worktrees are full repo checkouts (see .gitignore).
 			'.claude/worktrees/**',
+			// Skill scripts run through tsx and belong to no tsconfig.
+			'.claude/skills/**',
 			'**/*.config.js',
 			'**/*.config.ts',
 		],
