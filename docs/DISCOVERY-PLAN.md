@@ -14,8 +14,8 @@ Scope agreed with the user: **chips + search inline on both the home shelf and t
 - **Search** is prefix-per-word, every word must match, case/accent/apostrophe-insensitive ("liars" finds Liar's Dice, "card" finds every card game). Name hits outrank tags/kind, which outrank description.
 - **URL is the state on home and browse** (`?q=&players=&type=&length=&level=&play=&sort=`), so filters survive back/forward and can be shared ("here's what we could play"). Junk params are dropped, never thrown.
 - **The lobby's filters are per-viewer and never shared.** Voting is a suggestion and the host's pick is final; one guest narrowing their own list mustn't change anyone else's view.
-- **The lobby never hides the games that matter**: the current game, your vote and the current leaders stay visible whatever the filters say (shown above the filtered list, in shelf colours). Rows stay in shelf order (LOBBY-PLAN 3.x: no reordering under a finger).
-- **Player count in the lobby is automatic.** The room already knows its size; the existing "Games with too few seats" fold stays, and there is no players chip there.
+- **The lobby ballot is a short shared table, not the catalogue** (revised 2026-11-28, see Phase 5): the current game, suggestions and this room's history are always on it, capped around 8; the full shelf lives in a private "Find another game" sheet. Rows keep a stable order (LOBBY-PLAN 3.x: no reordering under a finger).
+- **Player count in the lobby is pre-answered, never a hidden filter** (revised 2026-11-28). The sheet's "How many of you?" defaults to "N or more" so games bots can fill stay visible; "Just the N of us" narrows to games that seat the room as it is. The "too few seats" fold stays for games the room is too big for.
 
 ## Workflow
 
@@ -51,18 +51,40 @@ Direction chosen 2026-11-28 from an impeccable decision round (three layouts ske
 - [ ] Up to 12 games, show them all. Past 12, show the first 8 (shelf order, or "New" first once Phase 6 lands) and a "Browse all N games" link to `/games` carrying the current filters. Any active filter or query shows the full filtered result instead of the 8.
 - [ ] Keep the join sheet first and unchanged; filters must not push the shelf heading below the fold on a phone any more than today.
 
-## Phase 5: Lobby ballot
+## Phase 5: Lobby ballot — a short list on the table, the whole shelf in a sheet ✅
 
-- [ ] Compact filters (search + type + length + difficulty, no players chip) above the ballot list, collapsed behind a "Find a game" pill until the shelf has more than ~10 games that seat the room.
-- [ ] Pinned "always visible" rows (current game, your vote, leaders) when the filters would otherwise hide them, with a short "Not in your filter" note.
-- [ ] Filters are local `$state`, reset when the game is chosen; nothing goes to the server.
-- [ ] "Games with too few seats" fold respects the same filters.
-- [ ] The rules sheet's Vote / Play still work from filtered rows. E2E: two players, one filters, the other's list is unchanged.
+Revised 2026-11-28. The original plan (filters above the full list) doesn't hold: the seat filter barely narrows the list (at 4 players 28 of 29 games fit, at 6 about 16), so filters over a 28-row list still mean everyone scrolls, and every guest sees a different subset of the shared vote. At 50 games it is ~45 rows. Instead the ballot splits in two:
+
+**The table** (shared, everyone sees the same rows, capped at ~8 whatever the catalogue size). Rows, in this order, de-duplicated:
+- The game just played isn't a row: it's the existing current-game panel above the ballot ("Just played", Keep Hearts), so playing it again stays one tap.
+1. Every game someone has suggested, with voter dots as today. Suggestions never fall off while they have a vote.
+2. Games played earlier in this room ("Played 2×"), most recent first.
+3. Fill picks ("Or try one of these") that seat the room as it is (no surprise "needs a bot" rows on the shared list; those are a tap away in the sheet), varied across kinds, stable for the round (seeded by `roundId`) so rows never shuffle under a finger.
+
+**Find another game** (per-viewer, private): a button under the table opens the browse sheet, the `GameFilters` "Ask the table" questions plus search. "How many of you?" moves under More questions and is answered from the room, as a two-way choice rather than a hidden prefilter (example: a room of 3):
+  - **"3 or more"** (default): every game the room could play, including ones that need more seats than there are people, because bots (or a friend still joining) can fill them. Every game with a higher minimum supports bots today. Those rows say what they need: "Needs 1 more · bots can fill".
+  - **"Just the 3 of us"**: only games that seat the room exactly as it is, no bots, no waiting.
+  - Games the room is too big for stay in the "too few seats" fold either way (bots can't fix that). Phone: full-height sheet. Desktop: a dialog with the questions in a left column and results two-up on the right.
+- Rows in the sheet work like ballot rows: tapping one suggests it (a vote), so it joins everyone's table, and the sheet closes on the table with that row marked. Games already on the table say "On the table".
+- The host plays any game straight from its "?" rules sheet ("Play this"), as the ballot already allows; no extra button per row.
+- Games with too few seats live at the foot of the sheet's results in the existing fold, not on the table.
+- Past ~15 results, group under kind headings.
+
+Built 2026-11-28. Differences from the sketch, all to keep rows still under a finger (LOBBY-PLAN 3.x): the table is one list, not "suggested / played / Or try one of these" sections. Its base rows (played here, then picks) depend only on the round and the room, so voting for a row never moves it; a game suggested from the sheet is added at the end, and leaves again if its last vote is taken back. Each row says why it's there ("Played here 2×", voter dots); in the sheet, "On the table" and "Needs 1 more player · bots can fill".
+
+Tasks:
+- [x] Server: per-room play history (`gameId`, count, last played), survives `resetGame()`, sent with the ballot. Dropped with the room.
+- [x] `pickTableGames(catalog, { seatCount, lastPlayed, suggested, history, roundId })` in `src/lib/games/` (pure, tested): order and cap as above; suggestions are never dropped, even past the cap; the current game is excluded (it has its own panel).
+- [x] `discovery.ts`: a players mode for the lobby, `exact` (`seats`) vs `orMore` (`maxPlayers >= n`), plus a `seatsNeeded(game, n)` helper for the "Needs 1 more · bots can fill" note; tests at 3 players (Hearts in `orMore`, out of `exact`).
+- [x] Ballot list renders the table only; summary, own-vote line and PLAY bar unchanged.
+- [x] Browse sheet component wrapping `GameFilters` + search + results as ballot rows (tap to suggest, "?" for rules and the host's Play this). Filters are local `$state`, reset when the sheet closes or a game is chosen; nothing but the vote goes to the server.
+- [x] Shared screen (`/watch`) shows the table, never the sheet. (Already true: it lists suggested games only; no change.)
+- [x] E2E: guest suggests from the sheet → appears on the other player's table; host plays a game from the sheet via its rules sheet; one player's filters don't change another's view; back after a game shows the just-played panel with Keep, and its row isn't repeated on the table.
 
 ## Phase 6: Discovery extras (later, pick as needed)
 
 - [ ] **New on the shelf**: `addedOn` date in the catalogue entry; "New" badge for ~30 days and a "New" chip.
-- [ ] **Played in this room**: the lobby persists between games, so the server can keep a per-room history; ballot can show "Played 2×" and offer "Something new" (filter to unplayed).
+- [ ] **Played in this room** extras: "Something new" filter in the sheet (unplayed only). The history itself moved into Phase 5.
 - [ ] **With bots**: a players toggle that also counts games the group can fill with bots (`supportsBots`, room for `MAX_BOTS`).
 - [ ] **Surprise me**: pick a random game from the current filtered result.
 - [ ] **Favourites** per device (localStorage, try/catch), shown as a chip.
@@ -77,6 +99,7 @@ Direction chosen 2026-11-28 from an impeccable decision round (three layouts ske
 | 2026-11-28 | 2+3 | Ask the table: GameFilters sheet, `/games` with URL state, sticky answers bar, empty state; GameCard + CreateRoomDialog extracted; e2e | bc02de4 |
 | 2026-11-28 | merge | Merged main (Farkle, Word Split, shared TV screens). Kept structured meta + main's `['peer', 'jackbox']`; ported Farkle (dice) and Word Split (word, 2–8 players); new-game briefs in `docs/games/` now specify the new fields | b67e7ad |
 | 2026-11-28 | 2+3 review | Impeccable finish review: dimmed options now dashed Faded Ink (opacity failed contrast), lid baseline, "More questions", Start over closes the sheet, no sort on an empty result; 2–8 player tiles fit (980px page, even phone grid). Verdict: ship | review commit |
+| 2026-11-28 | 5 | Lobby table + "Find another game" sheet: `RoomManager.playHistory` → `GameBallotSnapshot.played`; `pickTableGames` (`table.ts`, 11 tests); `fitsRoom`/`seatsNeeded`; `GameFilters` `room` + `panel` variant; `FindGameSheet.svelte` (phone sheet, desktop two-column dialog, kind headings past 15); lobby e2e moved to the sheet via `e2e/lobbyHelpers.ts`; new `e2e/lobbyTable.test.ts` | uncommitted |
 | 2026-11-28 | 4 (cap only) | Home shelf cap: `pickShelfGames` in `src/lib/games/shelf.ts` (all games up to 12, else 8 via a swappable strategy, shelf order for now); browse link only when games are hidden; shelf hint names the two ways to start. Filter chips still to do | home-shelf-cap |
 
 ## Notes

@@ -25,7 +25,7 @@ body {
 .room-code-pill {
   padding: 0.4rem 0.75rem;
   border: 2px solid var(--color-espresso);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--color-mustard);
   color: var(--color-espresso);
   font: 900 1rem var(--font-heading);

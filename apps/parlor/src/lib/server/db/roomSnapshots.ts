@@ -14,10 +14,11 @@ function roomState(room: GameRoom, engine: { snapshot(): unknown }) {
   return {
     gameId: room.gameId,
     hostId: room.hostId,
-    displayHost: room.displayHost,
+    sharedScreen: room.sharedScreen,
     players: [...room.players.values()],
     participants: [...room.gameParticipants],
     houseRules: room.houseRules,
+    playHistory: room.playHistory,
     defaultMaxPlayers: room.defaultMaxPlayers,
     maxPlayers: room.maxPlayers,
     status: room.status,
@@ -44,7 +45,6 @@ function decode(row: typeof roomSnapshots.$inferSelect) {
   }));
   const tokens = new Map(snapshot.reconnectTokens);
   const identities = new Set([...players.values()].filter((player) => !player.isBot).map((player) => player.id));
-  if (snapshot.displayHost) identities.add(snapshot.displayHost.id);
   const seats = new Set(engine.snapshot().seats.map(({ id }) => id));
   if (players.size !== snapshot.players.length || !Array.isArray(snapshot.participants) ||
       snapshot.participants.length !== seats.size || new Set(snapshot.participants).size !== seats.size ||
@@ -53,19 +53,21 @@ function decode(row: typeof roomSnapshots.$inferSelect) {
       !['playing', 'finished'].includes(snapshot.status) ||
       (snapshot.status === 'finished') !== (engine.currentPhase === 'game-over') ||
       !Number.isSafeInteger(snapshot.createdAt) || !Number.isSafeInteger(snapshot.defaultMaxPlayers) ||
-      !Number.isSafeInteger(snapshot.maxPlayers)) {
+      !Number.isSafeInteger(snapshot.maxPlayers) || typeof snapshot.sharedScreen !== 'boolean' ||
+      !Array.isArray(snapshot.playHistory) || snapshot.playHistory.some((id) => typeof id !== 'string')) {
     throw new Error('Invalid room snapshot');
   }
   for (const seat of engine.snapshot().seats) engine.setConnected(seat.id, seat.bot);
   const room: GameRoom = {
     code: row.roomCode,
     hostId: snapshot.hostId,
-    displayHost: snapshot.displayHost,
+    sharedScreen: snapshot.sharedScreen,
     players,
     spectators: new Set(),
     gameData: engine,
     gameId: codec.meta.id,
     houseRules: snapshot.houseRules,
+    playHistory: snapshot.playHistory,
     gameRules: codec.meta,
     gameParticipants: new Set(snapshot.participants),
     defaultMaxPlayers: snapshot.defaultMaxPlayers,

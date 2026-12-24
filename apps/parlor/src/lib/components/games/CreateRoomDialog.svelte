@@ -4,6 +4,7 @@
   import { PLAYER_NAME_MAX_LENGTH } from '@parlor/game-types';
   import { createRoomAction } from '$lib/stores/socketClient.js';
   import { findGame } from '$lib/games/catalog.js';
+  import { readRememberedPlayerName, rememberPlayerName } from '$lib/rememberedPlayerName.js';
 
   interface Props {
     open: boolean;
@@ -24,7 +25,10 @@
   // Native <dialog>: focus moves inside, Escape closes, background is inert.
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      name = readRememberedPlayerName();
+      dialog.showModal();
+    }
     if (!open && dialog.open) dialog.close();
   });
 
@@ -38,11 +42,19 @@
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (loading) return;
-    if (!hostOnly && !name.trim()) { error = 'Add a name so everyone knows who’s hosting.'; return; }
+    if (hostOnly) {
+      // The screen opens the room itself and shows the code; phones do the rest.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve('/watch') plus a query string
+      await goto(`${resolve('/watch')}${gameId ? `?game=${encodeURIComponent(gameId)}` : ''}`);
+      return;
+    }
+    const playerName = name.trim();
+    if (playerName === '') { error = 'Add a name so everyone knows who’s hosting.'; return; }
     loading = true;
     error = '';
     try {
-      const roomCode = await createRoomAction(hostOnly ? 'Host' : name.trim(), gameId, hostOnly);
+      const roomCode = await createRoomAction(playerName, gameId);
+      rememberPlayerName(playerName);
       await goto(resolve('/lobby/[roomCode]', { roomCode }));
     } catch (err) {
       // The server's own reason when it gives one; otherwise say what to try.
@@ -70,11 +82,16 @@
   {#if open}
     <form class="create-form" onsubmit={create} novalidate>
       <h2 id="create-title" class="create-title">{game ? `Play ${game.name}` : 'Create a room'}</h2>
-      <p id="create-desc" class="create-desc">{game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
+      <p id="create-desc" class="create-desc">{hostOnly
+        ? 'This screen shows the code and the table. Everyone plays from a phone, and the first to join picks the game.'
+        : game ? 'You’ll get a code to share, and everyone joins from their own device.' : 'Invite friends and vote on what to play.'}</p>
       {#if !game || game.displayModes.includes('jackbox')}
         <label class="host-option">
           <input type="checkbox" bind:checked={hostOnly} />
-          Host on this screen and join from a phone
+          <span class="host-box" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </span>
+          Use this screen as the shared table
         </label>
       {/if}
       {#if !hostOnly}
@@ -97,7 +114,7 @@
       {/if}
       <div class="create-actions">
         <button type="button" class="pill" onclick={cancel}>Cancel</button>
-        <button type="submit" class="btn-accent" disabled={loading}>{loading ? 'Creating…' : 'Create room'}</button>
+        <button type="submit" class="btn-accent" disabled={loading}>{loading ? 'Creating…' : hostOnly ? 'Open shared screen' : 'Create room'}</button>
       </div>
     </form>
   {/if}
@@ -143,11 +160,72 @@
     color: var(--color-ink-muted);
   }
 
+  /* The whole row is the target; the native box stays for keyboard and
+     assistive tech, drawn over by an ink box in the palette. */
   .host-option {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 0.875rem;
+    gap: 12px;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 12px;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.15s ease-out;
+  }
+
+  .host-option input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+  }
+
+  .host-box {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    border: 2px solid var(--color-espresso);
+    /* Smaller than the tile radius on purpose: at 24px, 10px reads as a radio. */
+    border-radius: 6px;
+    background: var(--color-paper);
+    color: transparent;
+  }
+
+  .host-option:has(input:checked) {
+    background: var(--color-linen);
+  }
+
+  .host-option input:checked + .host-box {
+    background: var(--color-forest-deep);
+    border-color: var(--color-forest-deep);
+    color: var(--color-cream);
+  }
+
+  .host-option:has(input:focus-visible) {
+    outline: 3px solid var(--color-terracotta-deep);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .host-option:hover {
+      background: var(--color-linen);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .host-option {
+      transition: none;
+    }
   }
 
   .field {

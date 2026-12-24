@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { GameStateEnvelope } from '@parlor/game-types';
-  import FarkleScreen from '@parlor/farkle/shared-screen';
+  import FarkleScreen from './FarkleScreen.svelte';
   import WordSplitScreen from './WordSplitScreen.svelte';
 
   import LiarsDiceScreen from './LiarsDiceScreen.svelte';

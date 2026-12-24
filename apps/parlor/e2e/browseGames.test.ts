@@ -10,7 +10,7 @@ test('the home shelf shows the featured games in order and links to the full lis
 	const shelf = page.getByRole('region', { name: 'Or start a new room' });
 	await expect(shelf.getByRole('heading', { level: 3 })).toHaveText([
 		'Crazy Eights', 'Word Split', 'Gin Rummy', 'Signal Relay',
-		'Euchre', 'Night Market', 'Hearts', 'Golf',
+		'Night Market', 'Oh Hell', 'Euchre', 'Hearts',
 	]);
 	const link = shelf.getByRole('link', { name: `See all ${total} games and find one that fits your group` });
 	await link.click();

@@ -2,7 +2,12 @@ import { aceHighRankValue, cardEquals, createDeck, parseCard, SUITS, type Card }
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { legalCards, scoreRound, winningPlay, winsAgainst } from './rules.js';
-import type { RoundScore, SpadesAction, SpadesPhase, SpadesView, TeamIndex, TrickPlay } from './types.js';
+import type { RoundScore, SpadesAction, SpadesEvent, SpadesHand, SpadesPhase, SpadesView, TeamIndex, TrickPlay } from './types.js';
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = SpadesEvent extends infer E ? E extends SpadesEvent ? Omit<E, 'seq'> : never : never;
 
 const HAND_SIZE = 13;
 const NUM_SEATS = 4;
@@ -34,6 +39,9 @@ export class SpadesEngine {
   private trickWinnerId: string | null = null;
   private spadesBroken = false;
   private winningTeam: TeamIndex | null = null;
+  private readonly hands: SpadesHand[] = [];
+  private log: SpadesEvent[] = [];
+  private seq = 0;
 
   constructor(
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
@@ -52,9 +60,9 @@ export class SpadesEngine {
 
   snapshot() {
     const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, spadesBroken, goal } = this;
+      winningTeam, pendingAt, spadesBroken, goal, hands, log, seq } = this;
     return { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, spadesBroken, goal };
+      winningTeam, pendingAt, spadesBroken, goal, hands, log, seq };
   }
 
   static restore(data: unknown): SpadesEngine {
@@ -77,6 +85,7 @@ export class SpadesEngine {
       !integer(state.goal) || state.goal <= 0 || (state.pendingAt !== null && !integer(state.pendingAt)) ||
       !Array.isArray(state.teams) || state.teams.length !== 2 ||
       typeof state.spadesBroken !== 'boolean' ||
+      !Array.isArray(state.hands) || !Array.isArray(state.log) || !integer(state.seq) ||
       !state.teams.every((team, index) => team?.team === index && integer(team.score) && integer(team.bags) &&
         (team.roundScore === null || ['bidPoints', 'bagPoints', 'nilPoints', 'bagPenalty', 'total', 'bags']
           .every((key) => integer(team.roundScore?.[key as keyof RoundScore])))) ||
@@ -87,12 +96,13 @@ export class SpadesEngine {
 
     const engine = new SpadesEngine(state.seats, secureRandomInt, state.goal, false);
     const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, spadesBroken } = structuredClone(state);
+      winningTeam, pendingAt, spadesBroken, hands, log, seq } = structuredClone(state);
     engine.seats.splice(0, engine.seats.length, ...seats);
+    engine.hands.push(...hands);
     engine.teams[0] = teams[0];
     engine.teams[1] = teams[1];
     Object.assign(engine, { phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, spadesBroken });
+      winningTeam, pendingAt, spadesBroken, log, seq });
     return engine;
   }
 
@@ -102,6 +112,10 @@ export class SpadesEngine {
 
   isBot(id: string): boolean {
     return this.seats.some((seat) => seat.id === id && seat.bot);
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   get currentPhase(): SpadesPhase {
@@ -119,6 +133,7 @@ export class SpadesEngine {
       throw new GameRuleError('Choose a bid from 0 to 13.');
     }
     seat.bid = amount;
+    this.record({ kind: 'bid', playerId: id, amount });
     this.active = this.next(this.active);
     if (this.seats.every((player) => player.bid !== null)) this.phase = 'playing';
   }
@@ -130,7 +145,10 @@ export class SpadesEngine {
 
     seat.hand.splice(seat.hand.indexOf(chosen), 1);
     this.trick.push({ playerId: id, card: chosen });
-    if (chosen.suit === 'spades') this.spadesBroken = true;
+    if (chosen.suit === 'spades' && !this.spadesBroken) {
+      this.spadesBroken = true;
+      this.record({ kind: 'broken', playerId: id });
+    }
     const winner = this.trick.length === NUM_SEATS ? winningPlay(this.trick) : undefined;
     if (!winner) {
       this.active = this.next(this.active);
@@ -138,7 +156,9 @@ export class SpadesEngine {
     }
 
     this.active = this.seats.findIndex((player) => player.id === winner.playerId);
-    this.seats[this.active].tricks++;
+    const taker = this.seats[this.active];
+    taker.tricks++;
+    if (taker.bid === 0 && taker.tricks === 1) this.record({ kind: 'nil-broken', playerId: taker.id });
     this.trickWinnerId = winner.playerId;
     this.phase = 'trick-won';
   }
@@ -216,6 +236,10 @@ export class SpadesEngine {
           tricks: players.reduce((sum, player) => sum + (player.bid ? player.tricks : 0), 0),
         };
       }),
+      hands: this.hands.map((hand) => ({
+        ...hand, teams: hand.teams.map((team) => ({ ...team, score: { ...team.score } })), nils: hand.nils.map((nil) => ({ ...nil })),
+      })),
+      log: [...this.log],
       myHand: seat ? [...seat.hand] : [],
       playableCards: seat && seat.id === activePlayerId && this.phase === 'playing' ? this.playable() : [],
     };
@@ -238,6 +262,7 @@ export class SpadesEngine {
       seat.tricks = 0;
     }
     for (const team of this.teams) team.roundScore = null;
+    this.record({ kind: 'deal', round: this.round, dealerId: this.seats[this.dealer].id });
   }
 
   private finishRound(): void {
@@ -248,6 +273,22 @@ export class SpadesEngine {
       team.bags = result.bags;
       team.roundScore = result;
     }
+    const hand: SpadesHand = {
+      round: this.round,
+      teams: this.teams.map((team) => {
+        const players = this.seats.filter((player) => player.team === team.team && player.bid !== 0);
+        const bid = players.reduce((sum, player) => sum + (player.bid ?? 0), 0);
+        const tricks = players.reduce((sum, player) => sum + player.tricks, 0);
+        return { team: team.team, bid, tricks, made: tricks >= bid, score: { ...(team.roundScore as RoundScore) } };
+      }),
+      nils: this.seats.filter((player) => player.bid === 0).map((player) => ({ playerId: player.id, made: player.tricks === 0 })),
+    };
+    this.hands.push(hand);
+    this.record({
+      kind: 'hand', round: this.round,
+      made: hand.teams.filter((team) => team.made && team.bid > 0).map((team) => team.team),
+      bagPenalty: hand.teams.filter((team) => team.score.bagPenalty < 0).map((team) => team.team),
+    });
     const [first, second] = this.teams;
     if (Math.max(first.score, second.score) >= this.goal && first.score !== second.score) {
       this.winningTeam = first.score > second.score ? first.team : second.team;

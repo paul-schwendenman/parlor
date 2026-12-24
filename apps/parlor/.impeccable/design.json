@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-27T15:49:12Z",
+  "generatedAt": "2026-11-29T03:08:54Z",
   "title": "Design System: Parlor",
   "extensions": {
     "colorMeta": {
@@ -209,9 +209,13 @@
         "displayName": "Headline",
         "purpose": "Section headings that open a region."
       },
+      "shelf-name": {
+        "displayName": "Shelf name",
+        "purpose": "Game names on shelf blocks, one step above Title."
+      },
       "title": {
         "displayName": "Title",
-        "purpose": "Card and panel headings; shelf game names run one step larger at 1.75rem."
+        "purpose": "Card and panel headings (Join a room, tonight's game)."
       },
       "name": {
         "displayName": "Name",
@@ -219,11 +223,11 @@
       },
       "code": {
         "displayName": "Code",
-        "purpose": "Room-code letters in mustard tiles."
+        "purpose": "Room-code letters in mustard tiles; the code input runs at 1.625rem with 0.32em tracking."
       },
       "button": {
         "displayName": "Button",
-        "purpose": "The single uppercase primary action per screen."
+        "purpose": "The single uppercase primary action per screen. Secondary pills use DM Sans 700 in sentence case."
       },
       "body": {
         "displayName": "Body",
@@ -272,6 +276,16 @@
         "purpose": "Button press feedback."
       },
       {
+        "name": "lift",
+        "value": "200ms ease, translateY(-2px) with the lift shadow",
+        "purpose": "Hover/touch on pickable surfaces: shelf blocks, picker cards, targetable seats."
+      },
+      {
+        "name": "voter-pop",
+        "value": "short overshoot scale-in; dropped under reduced motion",
+        "purpose": "A new voter's avatar landing on a ballot spine."
+      },
+      {
         "name": "toast-in",
         "value": "200ms ease-out, translateY(1rem) → 0 with fade",
         "purpose": "Toast entrance."
@@ -279,8 +293,16 @@
     ],
     "breakpoints": [
       {
+        "name": "ballot-phone",
+        "value": "520px"
+      },
+      {
         "name": "stack",
         "value": "600px"
+      },
+      {
+        "name": "lobby-wide",
+        "value": "900px"
       }
     ]
   },
@@ -291,21 +313,21 @@
       "refersTo": "button-primary",
       "description": "The one uppercase action per screen: JOIN, START GAME.",
       "html": "<button class=\"ds-btn-primary\">START GAME</button>",
-      "css": ".ds-btn-primary { height: 56px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--color-espresso, #3B2F2F); background: var(--color-espresso, #3B2F2F); color: var(--color-cream, #FDF6EC); font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 19px; letter-spacing: 0.02em; cursor: pointer; transition: background 200ms ease, transform 100ms ease; } .ds-btn-primary:hover { background: #2A2020; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }"
+      "css": ".ds-btn-primary { height: 56px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--color-espresso, #3B2F2F); background: var(--color-espresso, #3B2F2F); color: var(--color-cream, #FDF6EC); font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 19px; letter-spacing: 0.02em; cursor: pointer; transition: background 200ms ease, transform 100ms ease; } .ds-btn-primary:hover { background: #2E2727; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }"
     },
     {
       "name": "Accent Button",
       "kind": "button",
       "refersTo": "button-accent",
-      "description": "Deep Clay pill for positive actions on light surfaces, like Start a room.",
-      "html": "<button class=\"ds-btn-accent\">Start a room</button>",
-      "css": ".ds-btn-accent { height: 52px; padding: 0 24px; border-radius: 999px; border: 2px solid #A9532D; background: #A9532D; color: var(--color-cream, #FDF6EC); font-family: 'DM Sans', system-ui, sans-serif; font-weight: 800; font-size: 15px; cursor: pointer; transition: background 200ms ease, border-color 200ms ease, transform 100ms ease; } .ds-btn-accent:hover { background: #8F4526; border-color: #8F4526; } .ds-btn-accent:active { transform: scale(0.98); } .ds-btn-accent:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; }"
+      "description": "Deep Clay pill for positive actions on light surfaces, like Create a room. Hover is Fired Clay.",
+      "html": "<button class=\"ds-btn-accent\">Create a room</button>",
+      "css": ".ds-btn-accent { height: 52px; padding: 0 24px; border-radius: 999px; border: 2px solid var(--color-terracotta-deep, #A9532D); background: var(--color-terracotta-deep, #A9532D); color: var(--color-cream, #FDF6EC); font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 16px; white-space: nowrap; cursor: pointer; transition: background 200ms ease, border-color 200ms ease, transform 100ms ease; } .ds-btn-accent:hover { background: var(--color-terracotta-press, #8F4526); border-color: var(--color-terracotta-press, #8F4526); } .ds-btn-accent:active { transform: scale(0.98); } .ds-btn-accent:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; }"
     },
     {
       "name": "Outline Button",
       "kind": "button",
       "refersTo": "button-outline",
-      "description": "Secondary pill: Not ready, Add bot, How to play, Leave room.",
+      "description": "Secondary pill: Add bot, How to play, Change, Leave room. Outline and text flip to cream on dark surfaces.",
       "html": "<button class=\"ds-btn-outline\">Add bot</button>",
       "css": ".ds-btn-outline { height: 46px; padding: 0 18px; border-radius: 999px; border: 2px solid var(--color-espresso, #3B2F2F); background: transparent; color: var(--color-espresso, #3B2F2F); font-family: 'DM Sans', system-ui, sans-serif; font-weight: 700; font-size: 15px; cursor: pointer; transition: background 200ms ease, transform 100ms ease; } .ds-btn-outline:hover { background: rgba(59, 47, 47, 0.06); } .ds-btn-outline:active { transform: scale(0.98); } .ds-btn-outline:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; }"
     },
@@ -322,24 +344,24 @@
       "kind": "input",
       "refersTo": "input-text",
       "description": "Labelled paper field with ink outline; the code variant fills with butter.",
-      "html": "<div class=\"ds-fields\"><label class=\"ds-field\">Room code<input class=\"ds-input ds-input-code\" placeholder=\"ABCDEF\" maxlength=\"6\"></label><label class=\"ds-field\">Your name<input class=\"ds-input\" placeholder=\"What should the table call you?\"></label></div>",
-      "css": ".ds-fields { display: flex; flex-direction: column; gap: 12px; max-width: 340px; } .ds-field { display: flex; flex-direction: column; gap: 6px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 700; color: var(--color-espresso, #3B2F2F); } .ds-input { height: 50px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--color-espresso, #3B2F2F); background: #FFFFFF; color: var(--color-espresso, #3B2F2F); font-family: 'DM Sans', system-ui, sans-serif; font-size: 16px; box-sizing: border-box; } .ds-input::placeholder { color: #71625A; } .ds-input:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; } .ds-input-code { height: 56px; background: #F3E2B6; font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 26px; letter-spacing: 0.32em; text-transform: uppercase; text-align: center; }"
+      "html": "<div class=\"ds-fields\"><label class=\"ds-field\">Room code<input class=\"ds-input ds-input-code\" placeholder=\"ABCD\" maxlength=\"4\"></label><label class=\"ds-field\">Your name<input class=\"ds-input\" placeholder=\"Your name\"></label></div>",
+      "css": ".ds-fields { display: flex; flex-direction: column; gap: 12px; max-width: 340px; } .ds-field { display: flex; flex-direction: column; gap: 6px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 700; color: var(--color-espresso, #3B2F2F); } .ds-input { height: 50px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--color-espresso, #3B2F2F); background: var(--color-paper, #FFFFFF); color: var(--color-espresso, #3B2F2F); font-family: 'DM Sans', system-ui, sans-serif; font-size: 16px; box-sizing: border-box; } .ds-input::placeholder { color: var(--color-ink-muted, #71625A); } .ds-input:focus-visible { outline: 3px solid var(--color-espresso, #3B2F2F); outline-offset: 2px; } .ds-input-code { height: 56px; background: var(--color-mustard-tint, #F3E2B6); font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 26px; letter-spacing: 0.32em; text-transform: uppercase; text-align: center; padding-left: calc(14px + 0.32em); }"
     },
     {
       "name": "Player Row",
       "kind": "card",
       "refersTo": "player-row",
-      "description": "Outlined seat with initial avatar, name, roles and status chip.",
-      "html": "<div class=\"ds-players\"><div class=\"ds-player\"><span class=\"ds-avatar\">M</span><span class=\"ds-player-name\">Maya <span>· host · you</span></span><span class=\"ds-chip-ready\">Ready</span></div><div class=\"ds-player\"><span class=\"ds-avatar ds-avatar-mustard\">L</span><span class=\"ds-player-name\">Grandpa Lou</span><span class=\"ds-chip-waiting\">Waiting</span></div></div>",
-      "css": ".ds-players { display: flex; flex-direction: column; gap: 8px; max-width: 350px; } .ds-player { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border: 2px solid var(--color-espresso, #3B2F2F); border-radius: 14px; background: #FFFFFF; color: var(--color-espresso, #3B2F2F); } .ds-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--color-terracotta, #C4663A); color: var(--color-cream, #FDF6EC); display: flex; align-items: center; justify-content: center; font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 17px; } .ds-avatar-mustard { background: var(--color-mustard, #D4A843); color: var(--color-espresso, #3B2F2F); } .ds-player-name { flex: 1; font-family: Nunito, system-ui, sans-serif; font-weight: 800; font-size: 17px; } .ds-player-name span { font-family: 'DM Sans', system-ui, sans-serif; font-weight: 600; font-size: 13px; color: #71625A; } .ds-chip-ready { font-family: 'DM Sans', system-ui, sans-serif; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #2F5A3E; color: var(--color-cream, #FDF6EC); } .ds-chip-waiting { font-family: 'DM Sans', system-ui, sans-serif; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1.5px solid var(--color-espresso, #3B2F2F); color: var(--color-espresso, #3B2F2F); }"
+      "description": "Outlined seat with initial avatar, name and roles in Faded Ink; a felt Ready chip, or plain 'Not ready yet' text that never looks tappable. Bots are linen with a dashed outline.",
+      "html": "<div class=\"ds-players\"><div class=\"ds-player\"><span class=\"ds-avatar\">M</span><span class=\"ds-player-name\">Maya <span>· host · you</span></span></div><div class=\"ds-player\"><span class=\"ds-avatar ds-avatar-felt\">J</span><span class=\"ds-player-name\">Joe</span><span class=\"ds-chip-ready\">Ready</span></div><div class=\"ds-player\"><span class=\"ds-avatar ds-avatar-mustard\">L</span><span class=\"ds-player-name\">Grandpa Lou</span><span class=\"ds-waiting\">Not ready yet</span></div><div class=\"ds-player ds-player-bot\"><span class=\"ds-avatar ds-avatar-bot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5\" y=\"8\" width=\"14\" height=\"11\" rx=\"3\"/><path d=\"M12 4v4\"/><path d=\"M9.5 13h.01M14.5 13h.01\"/></svg></span><span class=\"ds-player-name\">Bot Ada</span><span class=\"ds-chip-ready\">Ready</span></div></div>",
+      "css": ".ds-players { display: flex; flex-direction: column; gap: 8px; max-width: 350px; } .ds-player { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border: 2px solid var(--color-espresso, #3B2F2F); border-radius: 14px; background: var(--color-paper, #FFFFFF); color: var(--color-espresso, #3B2F2F); } .ds-player-bot { background: var(--color-linen, #F5EDE0); border-style: dashed; } .ds-avatar { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: var(--color-terracotta, #C4663A); color: var(--color-cream, #FDF6EC); display: flex; align-items: center; justify-content: center; font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 17px; } .ds-avatar-felt { background: var(--color-forest-deep, #2F5A3E); } .ds-avatar-mustard { background: var(--color-mustard, #D4A843); color: var(--color-espresso, #3B2F2F); } .ds-avatar-bot { background: var(--color-espresso, #3B2F2F); } .ds-player-name { flex: 1; font-family: Nunito, system-ui, sans-serif; font-weight: 800; font-size: 17px; } .ds-player-name span { font-family: 'DM Sans', system-ui, sans-serif; font-weight: 600; font-size: 13px; color: var(--color-ink-muted, #71625A); } .ds-chip-ready { font-family: 'DM Sans', system-ui, sans-serif; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--color-forest-deep, #2F5A3E); color: var(--color-cream, #FDF6EC); } .ds-waiting { font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 600; color: var(--color-ink-muted, #71625A); }"
     },
     {
       "name": "Game Shelf Block",
       "kind": "card",
       "refersTo": "game-panel",
-      "description": "A color-blocked game 'box spine' with meta chip and two pills.",
-      "html": "<article class=\"ds-box\"><div class=\"ds-box-head\"><h3>Kings Corner</h3><span>2–4 · 15–25m</span></div><p>Build descending sequences of alternating colors — be first to empty your hand.</p><div class=\"ds-box-actions\"><button class=\"ds-box-ghost\">How to play</button><button class=\"ds-box-solid\">Start a room</button></div></article>",
-      "css": ".ds-box { max-width: 350px; background: #2F5A3E; color: var(--color-cream, #FDF6EC); border: 2.5px solid var(--color-espresso, #3B2F2F); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 8px; font-family: 'DM Sans', system-ui, sans-serif; transition: transform 200ms ease, box-shadow 200ms ease; } .ds-box:hover { transform: translateY(-2px); box-shadow: 0 4px 16px rgba(59, 47, 47, 0.12); } .ds-box-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; } .ds-box h3 { margin: 0; font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 28px; line-height: 1; letter-spacing: -0.02em; } .ds-box-head span { flex-shrink: 0; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; border: 1.5px solid currentColor; font-variant-numeric: tabular-nums; } .ds-box p { margin: 0; font-size: 14px; line-height: 1.45; font-weight: 500; } .ds-box-actions { display: flex; gap: 8px; margin-top: 6px; } .ds-box-ghost, .ds-box-solid { flex: 1; height: 44px; border-radius: 999px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 14px; cursor: pointer; } .ds-box-ghost { border: 2px solid var(--color-cream, #FDF6EC); background: transparent; color: var(--color-cream, #FDF6EC); font-weight: 700; } .ds-box-ghost:hover { background: rgba(253, 246, 236, 0.12); } .ds-box-solid { border: 2px solid var(--color-cream, #FDF6EC); background: var(--color-cream, #FDF6EC); color: #2F5A3E; font-weight: 800; } .ds-box-solid:hover { background: #FFFFFF; } .ds-box-ghost:focus-visible, .ds-box-solid:focus-visible { outline: 3px solid var(--color-cream, #FDF6EC); outline-offset: 2px; }"
+      "description": "A game's box spine in its fixed colour (here Euchre's felt): name, metadata chip in words, description, facts, an outline How to play and a solid Play pill with a play mark.",
+      "html": "<article class=\"ds-box\"><div class=\"ds-box-head\"><h3>Euchre</h3><span>4 players · 20–35 min</span></div><p class=\"ds-box-desc\">Call trump with a partner, play the bowers, and take three tricks to make your hand.</p><p class=\"ds-box-tags\">Cards · Some strategy · Teams</p><div class=\"ds-box-actions\"><button class=\"ds-box-ghost\">How to play</button><button class=\"ds-box-solid\" aria-label=\"Play Euchre\"><svg aria-hidden=\"true\" width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><path d=\"M2.5 1.5v9l8-4.5z\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>Play</button></div></article>",
+      "css": ".ds-box { max-width: 370px; background: var(--color-forest-deep, #2F5A3E); color: var(--color-cream, #FDF6EC); border: 2.5px solid var(--color-espresso, #3B2F2F); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 8px; font-family: 'DM Sans', system-ui, sans-serif; transition: transform 200ms ease, box-shadow 200ms ease; } .ds-box:hover { transform: translateY(-2px); box-shadow: 0 4px 16px rgba(59, 47, 47, 0.12); } .ds-box-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 10px; } .ds-box h3 { margin: 0; font-family: Nunito, system-ui, sans-serif; font-weight: 900; font-size: 28px; line-height: 1; letter-spacing: -0.02em; } .ds-box-head span { flex-shrink: 0; font-size: 14px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1.5px solid currentColor; white-space: nowrap; font-variant-numeric: tabular-nums; } .ds-box-desc { margin: 0; font-size: 16px; line-height: 1.45; font-weight: 500; } .ds-box-tags { margin: 0; font-size: 14px; font-weight: 700; } .ds-box-actions { display: flex; gap: 8px; margin-top: 6px; } .ds-box-ghost, .ds-box-solid { height: 44px; padding: 0 14px; border-radius: 999px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 16px; white-space: nowrap; cursor: pointer; transition: background 200ms ease, transform 100ms ease; } .ds-box-ghost { flex: 0 0 auto; border: 2px solid var(--color-cream, #FDF6EC); background: transparent; color: var(--color-cream, #FDF6EC); font-weight: 700; } .ds-box-ghost:hover { background: rgba(253, 246, 236, 0.12); } .ds-box-solid { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 2px solid var(--color-cream, #FDF6EC); background: var(--color-cream, #FDF6EC); color: var(--color-forest-deep, #2F5A3E); font-weight: 800; } .ds-box-solid:hover { background: #F2EEE5; } .ds-box-ghost:active, .ds-box-solid:active { transform: scale(0.98); } .ds-box-ghost:focus-visible, .ds-box-solid:focus-visible { outline: 3px solid var(--color-cream, #FDF6EC); outline-offset: 2px; }"
     },
     {
       "name": "Lid Header",

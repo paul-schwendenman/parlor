@@ -71,7 +71,7 @@
       </Felt>
       {#if active}
         <section class="scorecard" aria-label="Scorecard">
-          <h3>{active.id === playerId ? 'Your scorecard' : `${active.name}’s scorecard`}</h3>
+          <h2>{active.id === playerId ? 'Your scorecard' : `${active.name}’s scorecard`}</h2>
           <ul>
             {#each categories as category (category.id)}
               {@const value = active.scorecard[category.id]}
@@ -100,7 +100,7 @@
   .dice { display: grid; width: 100%; justify-items: center; gap: 14px; --die-size: clamp(38px, 11vw, 58px); }
   .dice p { margin: 0; font-weight: 800; }
   .scorecard { background: var(--color-linen); border-radius: 14px; padding: 10px 14px; }
-  .scorecard h3 { margin: 0 0 4px; font: 900 1.2rem var(--font-heading); }
+  .scorecard h2 { margin: 0 0 4px; font: 900 1.2rem var(--font-heading); }
   .scorecard ul { list-style: none; margin: 0; padding: 0; }
   .scorecard li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--color-mustard-tint); padding: 7px 0; min-height: 38px; }
   .scorecard span { display: grid; gap: 2px; }

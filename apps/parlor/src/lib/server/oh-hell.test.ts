@@ -84,3 +84,28 @@ it.each([
   const best = Math.max(...view.players.map((player) => player.score));
   expect(view.winnerIds).toEqual(view.players.filter((player) => player.score === best).map((player) => player.id));
 });
+
+it('records each finished hand and the table moves for the shared screen', () => {
+  const engine = new OhHellEngine(players.slice(0, 3), (max) => max - 1);
+  expect(engine.view().log.map((event) => event.kind)).toEqual(['deal']);
+  engine.act('1', { type: 'bid', tricks: 0 });
+  engine.act('2', { type: 'bid', tricks: 0 });
+  engine.act('0', { type: 'bid', tricks: 0 });
+  for (const id of ['1', '2', '0']) {
+    engine.act(id, { type: 'play-card', card: engine.view(id).myHand[0] });
+  }
+  engine.advanceReveal();
+  const view = engine.view();
+  expect(view.hands).toEqual([{
+    round: 1, handSize: 1, trump: view.trumpCard.suit,
+    results: [
+      { playerId: '0', bid: 0, tricks: 1, points: 0 },
+      { playerId: '1', bid: 0, tricks: 0, points: 10 },
+      { playerId: '2', bid: 0, tricks: 0, points: 10 },
+    ],
+  }]);
+  expect(view.log.map((event) => event.kind)).toEqual(['deal', 'bid', 'bid', 'bid', 'trick', 'hand']);
+  expect(view.log.at(-1)).toMatchObject({ kind: 'hand', round: 1, made: ['1', '2'] });
+  engine.advanceReveal();
+  expect(engine.view().log.at(-1)).toMatchObject({ kind: 'deal', round: 2, handSize: 2, dealerId: '1' });
+});

@@ -21,6 +21,27 @@ export interface RoundResult {
   outcome: 'made' | 'march' | 'euchred' | 'lone-march';
 }
 
+/** One finished hand, as the score pad records it. */
+export interface EuchreHand {
+  round: number;
+  dealerId: string;
+  makerId: string;
+  lonerId: string | null;
+  trump: Suit;
+  tricks: [number, number];
+  result: RoundResult;
+}
+
+/** What happened at the table, for the shared screen's move log. Card plays show on the table itself. */
+export type EuchreEvent = { seq: number } & (
+  | { kind: 'deal'; round: number; dealerId: string; upCard: Card }
+  | { kind: 'order-up'; playerId: string; card: Card; alone: boolean }
+  | { kind: 'name-trump'; playerId: string; suit: Suit; alone: boolean }
+  | { kind: 'redeal'; dealerId: string }
+  | { kind: 'trick'; playerId: string }
+  | { kind: 'hand'; round: number; makers: Team; result: RoundResult }
+);
+
 export interface EuchreView {
   stickTheDealer: boolean;
   phase: EuchrePhase;
@@ -41,6 +62,10 @@ export interface EuchreView {
   trickWinnerId: string | null;
   result: RoundResult | null;
   winningTeam: Team | null;
+  /** Every finished hand, oldest first. */
+  hands: EuchreHand[];
+  /** The latest table events, oldest first. */
+  log: EuchreEvent[];
   myHand: Card[];
   playableCards: Card[];
   canPass: boolean;

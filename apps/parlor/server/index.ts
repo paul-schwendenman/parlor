@@ -33,13 +33,14 @@ if (databasePath) {
   };
   for (const { room, install, callbacks } of store.loadAll()) {
     const roomCallbacks = callbacks(rooms, io);
+    const closeRoom = () => {
+      io.to(room.code).emit('room:closed', room.code);
+      io.in(room.code).socketsLeave(room.code);
+    };
     rooms.restoreRoom(room, (outcome) => {
-      if (outcome.roomDestroyed) {
-        io.to(room.code).emit('room:closed', room.code);
-        io.in(room.code).socketsLeave(room.code);
-      }
+      if (outcome.roomDestroyed) closeRoom();
       emitExpiry(io, rooms, outcome, roomCallbacks);
-    });
+    }, closeRoom);
     install(rooms, room.code);
   }
   store.prune();

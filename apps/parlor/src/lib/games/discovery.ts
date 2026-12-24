@@ -137,6 +137,22 @@ export function fitsGroup(game: Pick<GameMeta, 'minPlayers' | 'maxPlayers'>, pla
   return players >= PLAYERS_OR_MORE ? game.maxPlayers >= PLAYERS_OR_MORE : seats(game, players);
 }
 
+/**
+ * The lobby's player question, answered from the room: "3 or more" counts
+ * games bots (or a friend still joining) could fill, "Just the 3 of us" only
+ * games the room can start as it is. Neither shows a game the room is too big for.
+ */
+export type RoomSeating = 'orMore' | 'exact';
+
+export function fitsRoom(game: Pick<GameMeta, 'minPlayers' | 'maxPlayers'>, seatCount: number, seating: RoomSeating): boolean {
+  return seating === 'exact' ? seats(game, seatCount) : seatCount <= game.maxPlayers;
+}
+
+/** Players still needed before the room can start this game (0 when it can). */
+export function seatsNeeded(game: Pick<GameMeta, 'minPlayers'>, seatCount: number): number {
+  return Math.max(0, game.minPlayers - seatCount);
+}
+
 /** Lowercase, strip accents and apostrophes, collapse everything else to spaces. */
 export function normalize(text: string): string {
   return text

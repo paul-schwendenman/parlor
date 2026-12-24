@@ -23,10 +23,10 @@ test('a Farkle phone controls the dice while the shared screen follows the table
   await page.getByRole('button', { name: /^Add bot to seat/ }).first().click();
   await page.getByRole('button', { name: 'Start Game' }).click();
   await expect(page).toHaveURL(/\/game\/[A-Z2-9]{4}$/);
-  await expect(display.getByRole('heading', { name: 'Standings' })).toBeVisible();
-  await expect(display.getByText('Up next')).toBeVisible();
+  await expect(display.getByRole('heading', { name: 'Score pad' })).toBeVisible();
+  await expect(display.getByText(/is up next/)).toBeVisible();
   await display.reload();
-  await expect(display.getByRole('heading', { name: 'Standings' })).toBeVisible();
+  await expect(display.getByRole('heading', { name: 'Score pad' })).toBeVisible();
 
   const roll = page.getByRole('button', { name: 'Roll 6' });
   await expect(roll).toBeEnabled({ timeout: 20_000 });

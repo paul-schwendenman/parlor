@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { suggestGame } from './lobbyHelpers.js';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -7,7 +8,7 @@ test('a Euchre room with bots advances from dealer pickup and discard to the nex
 	await page.getByRole('button', { name: 'Create a room', exact: true }).click();
 	await page.getByRole('dialog').getByLabel('Your name').fill('Alex');
 	await page.getByRole('dialog').getByRole('button', { name: 'Create Room' }).click();
-	await page.getByRole('button', { name: 'Vote for Euchre', exact: true }).click();
+	await suggestGame(page, 'Euchre');
 	// Alone, the bottom bar invites; a bot makes two and PLAY comes back.
 await page.locator('.table-strip').getByRole('button', { name: 'Add bot', exact: true }).click();
 // The host's one Play button follows the leading game.

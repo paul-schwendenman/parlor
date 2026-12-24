@@ -16,6 +16,7 @@ import type {
 export class LiarsDiceEngine {
   private state: LiarsDiceGameState;
   private lastBroadcastLogIndex = 0;
+  private logSeq = 0;
 
   constructor(
     players: LiarsDicePlayer[],
@@ -43,6 +44,7 @@ export class LiarsDiceEngine {
       spotOnResult: null,
       gameLog: [],
       bidHistory: [],
+      rounds: [],
     };
 
     this.rollAllDice();
@@ -54,6 +56,7 @@ export class LiarsDiceEngine {
       ...this.state,
       players: this.state.players.map((p) => ({ ...p, dice: [...p.dice] })),
       gameLog: [...this.state.gameLog],
+      rounds: this.rounds(),
     };
   }
 
@@ -177,6 +180,7 @@ export class LiarsDiceEngine {
       winner: this.state.winner,
       bidHistory: [...this.state.bidHistory],
       gameLog: [...this.state.gameLog],
+      rounds: this.rounds(),
       isMyTurn,
     };
   }
@@ -210,6 +214,7 @@ export class LiarsDiceEngine {
       winner: this.state.winner,
       bidHistory: [...this.state.bidHistory],
       gameLog: [...this.state.gameLog],
+      rounds: this.rounds(),
       isMyTurn: false,
     };
   }
@@ -283,6 +288,7 @@ export class LiarsDiceEngine {
 
     // Apply the die loss
     this.removeDie(loserId);
+    this.recordRound('challenge', playerId, !bidWasCorrect, bid, actualCount, [loserId]);
   }
 
   spotOn(playerId: string): void {
@@ -340,6 +346,7 @@ export class LiarsDiceEngine {
     for (const loserId of losers) {
       this.removeDie(loserId);
     }
+    this.recordRound('spot-on', playerId, wasExact, bid, actualCount, losers);
   }
 
   /**
@@ -513,8 +520,21 @@ export class LiarsDiceEngine {
     }
   }
 
+  private rounds(): LiarsDiceGameState['rounds'] {
+    return this.state.rounds.map((round) => ({ ...round, bid: { ...round.bid }, loserIds: [...round.loserIds], diceAfter: { ...round.diceAfter } }));
+  }
+
+  private recordRound(kind: 'challenge' | 'spot-on', callerId: string, callerWon: boolean, bid: Bid, actualCount: number, loserIds: string[]): void {
+    this.state.rounds.push({
+      round: this.state.round, kind, callerId, callerWon, actualCount, loserIds: [...loserIds],
+      bid: { playerId: bid.playerId, quantity: bid.quantity, faceValue: bid.faceValue },
+      diceAfter: Object.fromEntries(this.state.players.map((p) => [p.id, p.diceCount])),
+    });
+  }
+
   private addLog(playerId: string, message: string, type: LogEntry['type']): void {
     this.lastBroadcastLogIndex = appendGameLog(this.state.gameLog, this.lastBroadcastLogIndex, {
+      seq: ++this.logSeq,
       timestamp: Date.now(),
       playerId,
       message,

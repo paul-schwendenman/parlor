@@ -56,10 +56,26 @@ export interface SpotOnResult {
 
 // Log entries
 export interface LogEntry {
+  /** Increases by one per entry, for a stable key once old entries scroll off. */
+  seq?: number;
   timestamp: number;
   playerId: string;
   message: string;
   type: 'bid' | 'challenge' | 'spot-on' | 'round' | 'elimination' | 'win';
+}
+
+/** One finished round, as the score pad records it. */
+export interface RoundRecord {
+  round: number;
+  kind: 'challenge' | 'spot-on';
+  callerId: string;
+  /** The caller called it right: the bid was a lie, or the count was exact. */
+  callerWon: boolean;
+  bid: { playerId: string; quantity: number; faceValue: number };
+  actualCount: number;
+  loserIds: string[];
+  /** Dice each seat holds after the round. */
+  diceAfter: Record<string, number>;
 }
 
 // Full game state (server-side)
@@ -81,6 +97,7 @@ export interface LiarsDiceGameState {
   spotOnResult: SpotOnResult | null;
   gameLog: LogEntry[];
   bidHistory: Bid[];
+  rounds: RoundRecord[];
 }
 
 // Player view (what gets sent to each client)
@@ -112,6 +129,8 @@ export interface LiarsDicePlayerView {
   winner: string | null;
   bidHistory: Bid[];
   gameLog: LogEntry[];
+  /** Every finished round, oldest first. */
+  rounds: RoundRecord[];
   isMyTurn: boolean;
 }
 

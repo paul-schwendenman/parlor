@@ -13,6 +13,8 @@ import {
 import type { AppServer, AppSocket, GameIo, GameRoom, LobbyCallbacks } from '@parlor/multiplayer';
 import { registerAllGames } from './games/index.js';
 import { getGameDefinition } from './gameRegistry.js';
+import { catalog } from '../games/catalog.js';
+import { pickTableGames } from '../games/table.js';
 
 interface Ballot {
 	roundId: string;
@@ -23,6 +25,8 @@ interface Ballot {
 	 * ballot is open, so keeping this game restores the room exactly.
 	 */
 	currentGameId: string | null;
+	/** The round's dealt table (game ids), set on first publish and then kept. */
+	table: string[] | null;
 }
 
 export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomManager()): void {
@@ -31,7 +35,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 	const ballots = new WeakMap<GameRoom, Ballot>();
 
 	function openBallot(room: GameRoom, currentGameId: string | null = null): Ballot {
-		const ballot = { roundId: randomUUID(), votes: new Map<string, string>(), currentGameId };
+		const ballot: Ballot = { roundId: randomUUID(), votes: new Map<string, string>(), currentGameId, table: null };
 		ballots.set(room, ballot);
 		return ballot;
 	}
@@ -52,6 +56,11 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const room = roomManager.getRoom(roomCode);
 		if (!room) return;
 		io.to(roomCode).emit('lobby:houseRules', roomCode, room.gameId, room.gameId ? room.houseRules ?? {} : {});
+		// An emptied shared-screen room starts a fresh ballot (and history) for the next group.
+		if (room.sharedScreen && ![...room.players.values()].some((player) => !player.isBot)) {
+			ballots.delete(room);
+			room.playHistory = [];
+		}
 		const ballot = room.gameId === null && room.status === 'waiting'
 			? ballots.get(room) ?? openBallot(room)
 			: undefined;
@@ -63,17 +72,43 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		const totals = tallyVotes(room, ballot);
 		const counts = Object.fromEntries(totals);
 		const votes = Object.fromEntries(ballot.votes);
+		const played = playedGames(room.playHistory);
+		// Dealt once per round, for the room as it is now, then held still.
+		ballot.table ??= dealTable(room, ballot, played);
 		for (const socketId of io.sockets.adapter.rooms.get(roomCode) ?? []) {
 			const playerId = roomManager.getPlayerIdBySocket(socketId);
 			io.to(socketId).emit('lobby:ballot', roomCode, {
 				roundId: ballot.roundId,
-				sharedScreenOnly: room.displayHost ? true : undefined,
+				sharedScreenOnly: room.sharedScreen || undefined,
 				totals: counts,
 				votes,
 				myVote: playerId ? ballot.votes.get(playerId) ?? null : null,
-				currentGameId: ballot.currentGameId
+				currentGameId: ballot.currentGameId,
+				played,
+				table: ballot.table
 			});
 		}
+	}
+
+	function dealTable(room: GameRoom, ballot: Ballot, played: { gameId: string; count: number }[]): string[] {
+		const players = [...room.players.values()];
+		const pool = room.sharedScreen ? catalog.filter((game) => game.displayModes.includes('jackbox')) : catalog;
+		return pickTableGames(pool, {
+			seatCount: players.length,
+			hasBots: players.some((player) => player.isBot),
+			currentGameId: ballot.currentGameId,
+			played,
+			suggested: new Set(),
+			roundId: ballot.roundId
+		}).map((row) => row.game.id);
+	}
+
+	/** The room's history as the ballot shows it: most recently played first, with counts. */
+	function playedGames(history: readonly string[]): { gameId: string; count: number }[] {
+		const counts = new Map<string, number>();
+		for (const gameId of history) counts.set(gameId, (counts.get(gameId) ?? 0) + 1);
+		const order = [...new Set([...history].reverse())];
+		return order.map((gameId) => ({ gameId, count: counts.get(gameId) ?? 0 }));
 	}
 
 	function getCallbacksForGame(gameId: string): LobbyCallbacks | null {
@@ -144,7 +179,9 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 		};
 
 		// Set up lobby handlers with dynamic callbacks
-		setupLobbyHandlers(io, socket, roomManager, dynamicCallbacks);
+		setupLobbyHandlers(io, socket, roomManager, dynamicCallbacks, {
+			findGame: (gameId) => getGameDefinition(gameId)?.meta
+		});
 
 		function updateGameChoice(
 			action: 'select' | 'confirm' | 'vote',
@@ -189,7 +226,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 					ack(false, 'Unknown game');
 					return;
 				}
-				if (definition && room.displayHost && !definition.meta.displayModes.includes('jackbox')) {
+				if (definition && room.sharedScreen && !definition.meta.displayModes.includes('jackbox')) {
 					ack(false, 'Choose a game with a shared screen');
 					return;
 				}
@@ -262,7 +299,7 @@ export function setupParlorSocketHandlers(io: AppServer, roomManager = new RoomM
 				}
 				const definition = ballot.currentGameId ? getGameDefinition(ballot.currentGameId) : undefined;
 				if (!definition) {
-					ack(false, 'There is no current game to keep. Vote on a game instead.');
+					ack(false, 'There is no current game to keep. Pick a game instead.');
 					return;
 				}
 				const { name, maxPlayers } = definition.meta;

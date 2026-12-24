@@ -94,7 +94,12 @@
           </button>
         {/if}
         {#if game?.displayModes.includes('jackbox') && playerState.id}
-          <a class="shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener">Shared screen</a>
+          <a class="shared-screen" href={resolve('/watch/[roomCode]', { roomCode })} target="_blank" rel="noopener" aria-label="Open shared screen" title="Shared screen">
+            <span class="face">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+              <span class="label">Shared screen</span>
+            </span>
+          </a>
         {/if}
         <LeaveRoomButton />
       </div>
@@ -116,6 +121,7 @@
     {/if}
   </div>
 {:else}
+  <h1 class="sr-only">{gameName}</h1>
   <GameRenderer
     state={view}
     socket={getSocket()}
@@ -219,7 +225,54 @@
     border: 0;
   }
 
-  .shared-screen { color: var(--color-espresso); background: var(--color-cream); border: 2px solid currentColor; border-radius: 999px; padding: 0 12px; min-height: 44px; display: inline-flex; align-items: center; font-weight: 800; text-decoration: none; }
+  /* Same build as Leave room: 44px hit area, 40px cream pill. On phones it
+     folds to an icon circle matching the rules button so the lid stays one row. */
+  .shared-screen {
+    flex-shrink: 0;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-espresso);
+    font-size: 0.875rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .shared-screen .face {
+    height: 40px;
+    box-sizing: border-box;
+    padding: 0 14px 0 10px;
+    border: 2px solid var(--color-espresso);
+    border-radius: 999px;
+    background: var(--color-cream);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.2s ease, transform 0.1s ease;
+  }
+
+  @media (hover: hover) {
+    .shared-screen:hover .face {
+      background: var(--color-paper);
+    }
+  }
+
+  .shared-screen:active .face {
+    transform: scale(0.98);
+  }
+
+  @media (max-width: 680px) {
+    .shared-screen .face {
+      width: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .shared-screen .label {
+      display: none;
+    }
+  }
 
   .spectating {
     padding: 4px 10px;
@@ -240,6 +293,7 @@
   /* Rules live in the same place in every game. Cream fill on the lid
      (DESIGN.md: pills on the lid are always cream-filled). */
   .rules-btn {
+    position: relative;
     flex-shrink: 0;
     width: 40px;
     height: 40px;
@@ -253,6 +307,13 @@
     justify-content: center;
     cursor: pointer;
     transition: background 0.2s ease, transform 0.1s ease;
+  }
+
+  /* A 44px hit area around the 40px circle, like its neighbours. */
+  .rules-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .rules-btn:hover {

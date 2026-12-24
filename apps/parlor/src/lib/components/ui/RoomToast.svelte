@@ -30,11 +30,12 @@
 </div>
 
 <style>
-  /* Pinned under the top edge, over the lid: the bottom of the screen holds
-     each page's main action, which a notice must never cover. */
+  /* Pinned near the top: the bottom of the screen holds each page's main
+     action, which a notice must never cover. */
   .room-toast {
     position: fixed;
-    top: max(12px, env(safe-area-inset-top));
+    /* A page with a lid (the lobby) sets --room-toast-top to sit below it. */
+    top: var(--room-toast-top, max(12px, env(safe-area-inset-top)));
     left: 0;
     right: 0;
     z-index: 110;

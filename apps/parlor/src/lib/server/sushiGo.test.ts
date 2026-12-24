@@ -41,6 +41,18 @@ it('scores sets, Wasabi, maki splits and puddings', () => {
   expect(scorePuddings([1, 1, 1])).toEqual([0, 0, 0]);
 });
 
+it('counts maki icons on each plate and awards points from those totals', () => {
+  const plates = [
+    plate({ id: 1, kind: 'maki', count: 3 }, { id: 2, kind: 'maki', count: 2 }),
+    plate({ id: 3, kind: 'maki', count: 1 }, { id: 4, kind: 'maki', count: 2 }),
+    plate({ id: 5, kind: 'tempura' }),
+  ];
+  const icons = plates.map((cards) => scorePlate(cards).makiIcons);
+
+  expect(icons).toEqual([5, 3, 0]);
+  expect(scoreMaki(icons)).toEqual([6, 3, 0]);
+});
+
 it('locks picks in secret, reveals when everyone has picked, and passes left', () => {
   const game = new SushiGoEngine(players(3), keepOrder);
   const hands = ['p0', 'p1', 'p2'].map((id) => game.view(id).myHand);

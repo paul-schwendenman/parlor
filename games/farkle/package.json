@@ -5,9 +5,9 @@
   "type": "module",
   "exports": {
     "./meta": "./src/meta.ts",
+    "./rules": "./src/rules.ts",
     "./server-definition": "./src/definition.ts",
-    "./game-view": "./src/GameView.svelte",
-    "./shared-screen": "./src/SharedScreen.svelte"
+    "./game-view": "./src/GameView.svelte"
   },
   "dependencies": {
     "@parlor/game-types": "workspace:*",

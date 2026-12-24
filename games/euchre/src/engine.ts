@@ -2,7 +2,12 @@ import { aceHighRankValue, cardEquals, createDeck, parseCard, SUITS, type Card, 
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { beats, effectiveSuit, legalCards, scoreRound, trumpRank, winningPlay } from './rules.js';
-import type { EuchreAction, EuchrePhase, EuchreView, RoundResult, Team, TrickPlay } from './types.js';
+import type { EuchreAction, EuchreEvent, EuchreHand, EuchrePhase, EuchreView, RoundResult, Team, TrickPlay } from './types.js';
+
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = EuchreEvent extends infer E ? E extends EuchreEvent ? Omit<E, 'seq'> : never : never;
 
 const SEATS = 4;
 const HAND_SIZE = 5;
@@ -33,6 +38,9 @@ export class EuchreEngine {
   private trickWinnerId: string | null = null;
   private result: RoundResult | null = null;
   private winningTeam: Team | null = null;
+  private readonly hands: EuchreHand[] = [];
+  private log: EuchreEvent[] = [];
+  private seq = 0;
 
   constructor(
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
@@ -52,9 +60,11 @@ export class EuchreEngine {
 
   snapshot() {
     const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer } = this;
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer,
+      hands, log, seq } = this;
     return { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer };
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, goal, stickTheDealer,
+      hands, log, seq };
   }
 
   static restore(data: unknown): EuchreEngine {
@@ -76,6 +86,7 @@ export class EuchreEngine {
       (state.winningTeam !== null && ![0, 1].includes(state.winningTeam)) ||
       !integer(state.goal) || state.goal <= 0 || (state.pendingAt !== null && !integer(state.pendingAt)) ||
       !Array.isArray(state.teams) || state.teams.length !== 2 ||
+      !Array.isArray(state.hands) || !Array.isArray(state.log) || !integer(state.seq) ||
       typeof state.stickTheDealer !== 'boolean' || !parseCard(state.upCard) ||
       (state.trump !== null && !SUITS.includes(state.trump)) ||
       (state.maker !== null && !seatIndex(state.maker)) ||
@@ -89,12 +100,13 @@ export class EuchreEngine {
 
     const engine = new EuchreEngine(state.seats, secureRandomInt, state.goal, state.stickTheDealer, state.upCard);
     const { seats, teams, phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result } = structuredClone(state);
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, hands, log, seq } = structuredClone(state);
     engine.seats.splice(0, engine.seats.length, ...seats);
+    engine.hands.push(...hands);
     engine.teams[0] = teams[0];
     engine.teams[1] = teams[1];
     Object.assign(engine, { phase, dealer, active, round, trickNumber, trick, trickWinnerId,
-      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result });
+      winningTeam, pendingAt, tricks, trump, maker, loner, upCard, result, log, seq });
     return engine;
   }
 
@@ -107,6 +119,10 @@ export class EuchreEngine {
   }
 
   get currentPhase(): EuchrePhase { return this.phase; }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
+  }
 
   private get sittingOut(): number | null {
     return this.loner === null ? null : (this.loner + 2) % SEATS;
@@ -121,6 +137,7 @@ export class EuchreEngine {
     this.assertTurn(id, 'order-up', 'name-trump');
     if (this.phase === 'name-trump' && this.active === this.dealer) {
       if (this.stickTheDealer) throw new GameRuleError('The dealer must name trump.');
+      this.record({ kind: 'redeal', dealerId: this.seats[this.dealer].id });
       this.upCard = this.deal();
       return;
     }
@@ -130,6 +147,7 @@ export class EuchreEngine {
 
   orderUp(id: string, alone: boolean): void {
     this.assertTurn(id, 'order-up');
+    this.record({ kind: 'order-up', playerId: id, card: this.upCard, alone });
     this.callTrump(this.upCard.suit, alone);
     this.seats[this.dealer].hand.push(this.upCard);
     this.active = this.dealer;
@@ -139,6 +157,7 @@ export class EuchreEngine {
   nameTrump(id: string, suit: Suit, alone: boolean): void {
     this.assertTurn(id, 'name-trump');
     if (suit === this.upCard.suit) throw new GameRuleError('Name a suit different from the turned-down card.');
+    this.record({ kind: 'name-trump', playerId: id, suit, alone });
     this.callTrump(suit, alone);
     this.openPlay();
   }
@@ -169,6 +188,7 @@ export class EuchreEngine {
     this.tricks[this.seats[this.active].team]++;
     this.trickWinnerId = winner.playerId;
     this.phase = 'trick-won';
+    this.record({ kind: 'trick', playerId: winner.playerId });
   }
 
   advanceReveal(): void {
@@ -180,6 +200,16 @@ export class EuchreEngine {
       const result = scoreRound(makers, this.tricks[makers], this.loner !== null);
       this.result = result;
       this.teams[result.team] += result.points;
+      this.hands.push({
+        round: this.round,
+        dealerId: this.seats[this.dealer].id,
+        makerId: this.seats[this.maker].id,
+        lonerId: this.loner === null ? null : this.seats[this.loner].id,
+        trump: this.requireTrump(),
+        tricks: [this.tricks[0], this.tricks[1]],
+        result: { ...result },
+      });
+      this.record({ kind: 'hand', round: this.round, makers, result: { ...result } });
       if (this.teams[result.team] >= this.goal) {
         this.winningTeam = result.team;
         this.phase = 'game-over';
@@ -259,6 +289,8 @@ export class EuchreEngine {
       upCard: this.phase === 'order-up' || this.phase === 'discard' ? this.upCard : null,
       turnedSuit: this.upCard.suit,
       trick: [...this.trick], trickWinnerId: this.trickWinnerId, result: this.result, winningTeam: this.winningTeam,
+      hands: this.hands.map((hand) => ({ ...hand, tricks: [hand.tricks[0], hand.tricks[1]], result: { ...hand.result } })),
+      log: [...this.log],
       myHand: seat ? [...seat.hand] : [],
       playableCards: seat && seat === this.seats[this.active] && this.phase === 'playing'
         ? legalCards(seat.hand, this.trick[0]?.card, this.requireTrump())
@@ -285,7 +317,9 @@ export class EuchreEngine {
     for (const [index, seat] of this.seats.entries()) {
       seat.hand = deck.slice(index * HAND_SIZE, (index + 1) * HAND_SIZE);
     }
-    return deck[SEATS * HAND_SIZE];
+    const upCard = deck[SEATS * HAND_SIZE];
+    this.record({ kind: 'deal', round: this.round, dealerId: this.seats[this.dealer].id, upCard });
+    return upCard;
   }
 
   private next(index: number): number { return (index + 1) % SEATS; }

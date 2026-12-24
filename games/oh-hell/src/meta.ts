@@ -29,3 +29,6 @@ export const ohHellMeta: GameMeta & { id: 'oh-hell' } = {
   supportsBots: true,
   houseRules: [ohHellScoringRule],
 };
+
+/** Cards dealt each hand: one up to five and back down. */
+export const OH_HELL_HAND_SIZES: readonly number[] = [1, 2, 3, 4, 5, 4, 3, 2, 1];

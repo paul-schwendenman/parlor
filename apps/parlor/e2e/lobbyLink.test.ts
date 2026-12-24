@@ -8,7 +8,7 @@ test('a pasted lobby link offers to join a live room, and a bogus code is not fo
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Your name').fill('Host');
 	await dialog.getByRole('button', { name: 'Create Room' }).click();
-	await expect(page.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Pick a game' })).toBeVisible();
 	const roomCode = new URL(page.url()).pathname.split('/').pop()!;
 
 	const visitorContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -38,7 +38,7 @@ test('a pasted lobby link offers to join a live room, and a bogus code is not fo
 
 		// A returning player is recognised, not sent back to the join form.
 		await visitor.goto(`/lobby/${roomCode}`);
-		await expect(visitor.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
+		await expect(visitor.getByRole('heading', { name: 'Suggest a game' })).toBeVisible();
 		await expect(visitor).toHaveURL(`/lobby/${roomCode}`);
 
 		// A room that isn't there still says so.

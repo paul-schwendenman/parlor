@@ -18,6 +18,23 @@ export interface RoundScore {
   bags: number;
 }
 
+/** One finished hand, as the score pad records it: each team's contract and what it earned. */
+export interface SpadesHand {
+  round: number;
+  teams: { team: TeamIndex; bid: number; tricks: number; made: boolean; score: RoundScore }[];
+  /** Every nil bid this hand and whether it held. */
+  nils: { playerId: string; made: boolean }[];
+}
+
+/** What happened at the table, for the shared screen's move log. Card plays show on the table itself. */
+export type SpadesEvent = { seq: number } & (
+  | { kind: 'deal'; round: number; dealerId: string }
+  | { kind: 'bid'; playerId: string; amount: number }
+  | { kind: 'broken'; playerId: string }
+  | { kind: 'nil-broken'; playerId: string }
+  | { kind: 'hand'; round: number; made: TeamIndex[]; bagPenalty: TeamIndex[] }
+);
+
 export interface SpadesView {
   phase: SpadesPhase;
   round: number;
@@ -46,6 +63,10 @@ export interface SpadesView {
     tricks: number;
     roundScore: RoundScore | null;
   }[];
+  /** Every finished hand, oldest first. */
+  hands: SpadesHand[];
+  /** The latest table events, oldest first. */
+  log: SpadesEvent[];
   myHand: Card[];
   playableCards: Card[];
 }

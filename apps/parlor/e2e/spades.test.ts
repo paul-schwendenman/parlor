@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { rulesFromSheet, suggestGame } from './lobbyHelpers.js';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -12,11 +13,12 @@ test('a player can bid and play a trick in a Spades room with bots', async ({ pa
 	await page.getByRole('button', { name: 'Create Room' }).click();
 	await expect(page).toHaveURL(/\/lobby\/[A-Z2-9]{4}$/);
 
-	await page.getByRole('button', { name: 'How to play Spades', exact: true }).click();
-	await expect(page.getByRole('dialog').getByRole('heading', { name: 'Trump and Tricks' })).toBeVisible();
+	const rules = await rulesFromSheet(page, 'Spades');
+	await expect(rules.getByRole('heading', { name: 'Trump and Tricks' })).toBeVisible();
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: 'Vote for Spades', exact: true }).click();
+	await suggestGame(page, 'Spades');
 	// Alone, the bottom bar invites; a bot makes two and PLAY comes back.
 	await page.locator('.table-strip').getByRole('button', { name: 'Add bot', exact: true }).click();
 	// The host's one Play button follows the leading game.

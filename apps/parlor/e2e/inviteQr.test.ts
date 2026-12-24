@@ -8,7 +8,7 @@ test('the lobby shows a QR code of the invite link with the room code', async ({
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Your name').fill('Host');
 	await dialog.getByRole('button', { name: 'Create Room' }).click();
-	await expect(page.getByRole('heading', { name: 'Vote on a game' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Pick a game' })).toBeVisible();
 	const roomCode = new URL(page.url()).pathname.split('/').pop()!;
 
 	// The lone host has one set of invite controls in the bottom bar.

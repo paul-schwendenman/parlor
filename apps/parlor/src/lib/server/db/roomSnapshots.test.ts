@@ -7,7 +7,12 @@ import Database from 'better-sqlite3';
 import { Server } from 'socket.io';
 import { io, type Socket } from 'socket.io-client';
 import { expect, it } from 'vitest';
-import { heartsDefinition } from '@parlor/hearts/server-definition';
+import { heartsDefinition, HeartsEngine } from '@parlor/hearts/server-definition';
+import { OhHellEngine } from '@parlor/oh-hell/server-definition';
+import { SpadesEngine } from '@parlor/spades/server-definition';
+import { EuchreEngine } from '@parlor/euchre/server-definition';
+import { BoggleEngine } from '@parlor/boggle/server-definition';
+import { wordSplitDefinition, WordSplitEngine } from '@parlor/word-split/server-definition';
 import type { GameClientEvents, ServerToClientEvents } from '@parlor/game-types';
 import { RoomManager, type AppServer } from '@parlor/multiplayer';
 import { setupParlorSocketHandlers } from '../socketServer.js';
@@ -186,6 +191,9 @@ it.each(['spades', 'euchre', 'oh-hell'] as const)('restores %s private views and
     expect(after.view.phase).toBe(before.view.phase);
     expect(after.view.activePlayerId).toBe(before.view.activePlayerId);
     expect(after.view.players).toEqual(before.view.players);
+    expect(before.view.log).not.toEqual([]);
+    expect(after.view.log).toEqual(before.view.log);
+    expect(app.rooms.getRoom(seat.roomCode)?.playHistory).toEqual([gameId]);
     const firstBotMove = audit.prepare(`
       SELECT actor_id, state_json, details_json FROM room_snapshot_history
       WHERE event_kind = 'bot-move' ORDER BY revision LIMIT 1
@@ -251,9 +259,65 @@ it.each(['boggle', 'word-split'] as const)('restores the %s deadline and scores 
     expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
       .toBe(true);
     expect(deadlineCount()).toEqual({ count: 1 });
+    if (gameId === 'word-split') {
+      expect(wordSplitDefinition.typed.getState(app.rooms, seat.roomCode)?.view().rounds).toHaveLength(1);
+    }
   } finally {
     await app?.close();
     audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+const seats = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, bot: false }));
+
+it.each([
+  ['hearts', new HeartsEngine(seats)],
+  ['spades', new SpadesEngine(seats)],
+  ['euchre', new EuchreEngine(seats)],
+  ['oh-hell', new OhHellEngine(seats)],
+  ['boggle', new BoggleEngine(seats)],
+  ['word-split', new WordSplitEngine(seats)],
+] as const)('saves every %s state field, so a new one cannot be forgotten', (_, engine) => {
+  // Injected dependencies are not state; the timed games save their players as seats.
+  const dependencies = ['randomInt', 'random', 'now'];
+  const fields = Object.keys(engine).filter((key) => !dependencies.includes(key))
+    .map((key) => key === 'players' ? 'seats' : key);
+  expect(Object.keys(engine.snapshot())).toEqual(expect.arrayContaining(fields));
+});
+
+it.each([
+  ['hearts', HeartsEngine],
+  ['spades', SpadesEngine],
+  ['euchre', EuchreEngine],
+  ['oh-hell', OhHellEngine],
+] as const)('restores the %s score pad and move log', (_, Engine) => {
+  const saved = {
+    ...JSON.parse(JSON.stringify(new Engine(seats).snapshot())),
+    hands: [{ round: 1 }], log: [{ seq: 7, kind: 'hand' }], seq: 7,
+  };
+  expect(JSON.parse(JSON.stringify(Engine.restore(saved).snapshot()))).toEqual(saved);
+});
+
+it('restores a shared-screen room as one', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-screen-'));
+  const path = join(directory, 'parlor.sqlite');
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const { roomCode } = app.rooms.createScreenRoom('screen');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:join', roomCode, 'Host')).toMatchObject({ success: true });
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', 'oh-hell')).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    }
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+    app = await start(path);
+    expect(app.rooms.getRoom(roomCode)).toMatchObject({ sharedScreen: true, playHistory: ['oh-hell'] });
+  } finally {
+    await app?.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

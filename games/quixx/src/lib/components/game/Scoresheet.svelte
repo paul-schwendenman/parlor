@@ -18,6 +18,7 @@
     selectedMove = null,
     phase2Preview = [],
     onselect,
+    label = 'Your scoresheet',
   }: {
     sheet: ScoresheetType;
     penalties: number;
@@ -31,6 +32,8 @@
     /** Colour combos the active player will be offered next. */
     phase2Preview?: AvailableMove[];
     onselect?: (row: RowColor, cellIndex: number) => void;
+    /** The sheet's accessible name, when it isn't yours (a shared screen showing the winner's). */
+    label?: string;
   } = $props();
 
   const ROW_NAMES: Record<RowColor, string> = { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue' };
@@ -59,7 +62,7 @@
   }
 </script>
 
-<section class="scoresheet" aria-label="Your scoresheet">
+<section class="scoresheet" aria-label={label}>
   {#each ROW_COLORS as row (row)}
     {@const locked = lockedRows.includes(row)}
     {@const closed = closedRows.includes(row) || locked}
@@ -141,7 +144,7 @@
   .cell,
   .lock {
     position: relative;
-    height: 40px;
+    height: var(--sheet-cell, 40px);
     min-width: 0;
     box-sizing: border-box;
     border-radius: 8px;
@@ -157,7 +160,7 @@
     color: var(--ink);
     font-family: var(--font-heading);
     font-weight: 900;
-    font-size: clamp(0.8125rem, 3.6vw, 1.0625rem);
+    font-size: var(--sheet-num, clamp(0.8125rem, 3.6vw, 1.0625rem));
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.03em;
     cursor: default;
@@ -222,11 +225,11 @@
     border-radius: 50%;
     aspect-ratio: 1;
     height: auto;
-    max-height: 40px;
+    max-height: var(--sheet-cell, 40px);
     align-self: center;
     justify-self: center;
     width: 100%;
-    max-width: 40px;
+    max-width: var(--sheet-cell, 40px);
     background: var(--tint);
     color: var(--ink);
   }
@@ -267,7 +270,7 @@
   }
 
   .foot-label {
-    font-size: 0.8125rem;
+    font-size: var(--sheet-foot, 0.8125rem);
     font-weight: 700;
   }
 
@@ -277,8 +280,8 @@
   }
 
   .pbox {
-    width: 26px;
-    height: 26px;
+    width: var(--sheet-pbox, 26px);
+    height: var(--sheet-pbox, 26px);
     box-sizing: border-box;
     border: 2px solid var(--color-espresso);
     border-radius: 6px;
@@ -302,7 +305,7 @@
   }
 
   .hint {
-    font-size: 0.8125rem;
+    font-size: var(--sheet-foot, 0.8125rem);
     font-weight: 600;
     color: var(--color-ink-muted);
   }
@@ -317,7 +320,7 @@
   .score strong {
     font-family: var(--font-heading);
     font-weight: 900;
-    font-size: 1.75rem;
+    font-size: var(--sheet-score, 1.75rem);
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
@@ -334,12 +337,12 @@
     }
 
     .cell {
-      height: 44px;
+      height: var(--sheet-cell, 44px);
     }
 
     .lock {
-      max-height: 44px;
-      max-width: 44px;
+      max-height: var(--sheet-cell, 44px);
+      max-width: var(--sheet-cell, 44px);
     }
   }
 

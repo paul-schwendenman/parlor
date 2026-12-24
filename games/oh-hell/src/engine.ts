@@ -1,10 +1,13 @@
 import { aceHighRankValue, cardEquals, createDeck, parseCard, type Card, type Suit } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { ohHellMeta, type OhHellScoring } from './meta.js';
-import type { OhHellAction, OhHellPhase, OhHellView, TrickPlay } from './types.js';
+import { OH_HELL_HAND_SIZES as HAND_SIZES, ohHellMeta, type OhHellScoring } from './meta.js';
+import type { OhHellAction, OhHellEvent, OhHellHand, OhHellPhase, OhHellView, TrickPlay } from './types.js';
 
-const HAND_SIZES = [1, 2, 3, 4, 5, 4, 3, 2, 1];
+const LOG_LENGTH = 16;
+
+/** An event without its sequence number; `record` assigns one. */
+type NewEvent = OhHellEvent extends infer E ? E extends OhHellEvent ? Omit<E, 'seq'> : never : never;
 
 interface Seat {
   id: string;
@@ -33,6 +36,9 @@ export class OhHellEngine {
   private trumpCard: Card;
   private trick: TrickPlay[] = [];
   private trickWinnerId: string | null = null;
+  private readonly hands: OhHellHand[] = [];
+  private log: OhHellEvent[] = [];
+  private seq = 0;
 
   constructor(
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
@@ -52,8 +58,10 @@ export class OhHellEngine {
   pendingAt: number | null = null;
 
   snapshot() {
-    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt } = this;
-    return { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt };
+    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt,
+      hands, log, seq } = this;
+    return { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt,
+      hands, log, seq };
   }
 
   static restore(data: unknown): OhHellEngine {
@@ -73,14 +81,17 @@ export class OhHellEngine {
       !state.trick.every((play) => play && state.seats.some(({ id }) => id === play.playerId) && !!parseCard(play.card)) ||
       (state.trickWinnerId !== null && !state.seats.some(({ id }) => id === state.trickWinnerId)) ||
       !['exact-plus-tricks', 'tricks-plus-bonus', 'exact-with-penalty'].includes(state.scoring) ||
-      (state.pendingAt !== null && !integer(state.pendingAt))) {
+      (state.pendingAt !== null && !integer(state.pendingAt)) ||
+      !Array.isArray(state.hands) || !Array.isArray(state.log) || !integer(state.seq)) {
       throw new Error('Invalid Oh Hell snapshot');
     }
 
-    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt } = structuredClone(state);
+    const { seats, round, dealer, active, phase, trumpCard, trick, trickWinnerId, scoring, pendingAt,
+      hands, log, seq } = structuredClone(state);
     const engine = new OhHellEngine(seats, secureRandomInt, scoring, trumpCard);
     engine.seats.splice(0, engine.seats.length, ...seats);
-    Object.assign(engine, { round, dealer, active, phase, trick, trickWinnerId, pendingAt });
+    engine.hands.push(...hands);
+    Object.assign(engine, { round, dealer, active, phase, trick, trickWinnerId, pendingAt, log, seq });
     return engine;
   }
 
@@ -90,6 +101,10 @@ export class OhHellEngine {
 
   isBot(id: string): boolean {
     return this.seats.some((seat) => seat.id === id && seat.bot);
+  }
+
+  private record(event: NewEvent): void {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
   }
 
   get currentPhase(): OhHellPhase { return this.phase; }
@@ -107,6 +122,7 @@ export class OhHellEngine {
     if (action.type === 'bid') {
       if (!this.legalBids().includes(action.tricks)) throw new GameRuleError('Choose an available bid.');
       seat.bid = action.tricks;
+      this.record({ kind: 'bid', playerId: id, tricks: action.tricks });
       if (this.active === this.dealer) this.phase = 'playing';
       this.active = this.next(this.active);
       return;
@@ -126,6 +142,7 @@ export class OhHellEngine {
     this.seats[this.active].tricks++;
     this.trickWinnerId = winner.playerId;
     this.phase = 'trick-won';
+    this.record({ kind: 'trick', playerId: winner.playerId, card: winner.card });
   }
 
   advanceReveal(): void {
@@ -140,6 +157,13 @@ export class OhHellEngine {
         seat.roundPoints = this.scoreHand(seat.bid ?? 0, seat.tricks);
         seat.score += seat.roundPoints;
       }
+      this.hands.push({
+        round: this.round + 1,
+        handSize: HAND_SIZES[this.round],
+        trump: this.trumpCard.suit,
+        results: this.seats.map((seat) => ({ playerId: seat.id, bid: seat.bid ?? 0, tricks: seat.tricks, points: seat.roundPoints ?? 0 })),
+      });
+      this.record({ kind: 'hand', round: this.round + 1, made: this.seats.filter((seat) => seat.bid === seat.tricks).map((seat) => seat.id) });
       this.phase = 'round-scoring';
     } else if (this.phase === 'round-scoring') {
       if (this.round === HAND_SIZES.length - 1) {
@@ -203,6 +227,8 @@ export class OhHellEngine {
       winnerIds: this.phase === 'game-over'
         ? this.seats.filter((player) => player.score === highScore).map((player) => player.id)
         : [],
+      hands: this.hands.map((hand) => ({ ...hand, results: hand.results.map((result) => ({ ...result })) })),
+      log: [...this.log],
       myHand: seat ? [...seat.hand] : [],
       playableCards: seat && seat === active && this.phase === 'playing' ? this.legalCards(seat) : [],
       legalBids: seat && seat === active && this.phase === 'bidding' ? this.legalBids() : [],
@@ -222,7 +248,9 @@ export class OhHellEngine {
     this.trick = [];
     this.trickWinnerId = null;
     this.phase = 'bidding';
-    return deck[this.seats.length * size];
+    const trump = deck[this.seats.length * size];
+    this.record({ kind: 'deal', round: this.round + 1, handSize: size, dealerId: this.seats[this.dealer].id, trump });
+    return trump;
   }
 
   private next(index: number): number {

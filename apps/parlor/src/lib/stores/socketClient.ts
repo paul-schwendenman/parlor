@@ -100,8 +100,8 @@ export async function leaveRoomAction(): Promise<void> {
 	});
 }
 
-export function createRoomAction(playerName: string, gameId?: string, hostOnly?: boolean): Promise<string> {
-	return runtime.createRoomAction(playerName, gameId, hostOnly);
+export function createRoomAction(playerName: string, gameId?: string): Promise<string> {
+	return runtime.createRoomAction(playerName, gameId);
 }
 
 export function joinRoomAction(
@@ -186,8 +186,8 @@ export function readyAction(isReady: boolean): void {
 	runtime.readyAction(isReady);
 }
 
-export function startGameAction(): void {
-	runtime.startGameAction();
+export function startGameAction(anyway = false): void {
+	runtime.startGameAction(anyway);
 }
 
 export function disconnectSocket(): void {
