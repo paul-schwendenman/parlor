@@ -1,7 +1,7 @@
-import { SUITS, type Suit } from '../../types/game.js';
+import { SUITS, type CrazyEightsAction, type Suit } from '../../types/game.js';
 import type { CrazyEightsEngine } from './CrazyEightsEngine.js';
 
-export function takeBotStep(engine: CrazyEightsEngine, botId: string): void {
+export function takeBotStep(engine: CrazyEightsEngine, botId: string): CrazyEightsAction | undefined {
   const view = engine.getPlayerView(botId);
   const suitCounts: Record<Suit, number> = { hearts: 0, diamonds: 0, clubs: 0, spades: 0 };
   for (const card of view.myHand) {
@@ -11,7 +11,7 @@ export function takeBotStep(engine: CrazyEightsEngine, botId: string): void {
   if (view.phase === 'choosing-suit') {
     const suit = SUITS.reduce((best, next) => suitCounts[next] > suitCounts[best] ? next : best);
     engine.chooseSuit(botId, suit);
-    return;
+    return { type: 'choose-suit', suit };
   }
 
   // Save wild cards when a regular card is playable. Favor the suit that
@@ -22,9 +22,12 @@ export function takeBotStep(engine: CrazyEightsEngine, botId: string): void {
   const card = regularCard ?? view.playableCards[0];
   if (card) {
     engine.playCard(botId, card);
+    return { type: 'play-card', card };
   } else if (view.canDraw) {
     engine.drawCard(botId);
+    return { type: 'draw-card' };
   } else if (view.canPass) {
     engine.pass(botId);
+    return { type: 'pass' };
   }
 }

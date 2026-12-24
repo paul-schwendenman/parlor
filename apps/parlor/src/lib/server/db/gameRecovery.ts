@@ -1,3 +1,5 @@
+import { KingsCornerEngine, kingsCornerDefinition } from '@parlor/kings-corner/server-definition';
+import { CrazyEightsEngine, crazyEightsDefinition } from '@parlor/crazy-eights/server-definition';
 import { CoupEngine, coupDefinition } from '@parlor/coup/server-definition';
 import { SignalRelayEngine, signalRelayDefinition } from '@parlor/signal-relay/server-definition';
 import { CouncilLedgerEngine, councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
@@ -52,6 +54,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'kings-corner': recovery(KingsCornerEngine, kingsCornerDefinition),
+  'crazy-eights': recovery(CrazyEightsEngine, crazyEightsDefinition),
   coup: recovery(CoupEngine, coupDefinition),
   'signal-relay': recovery(SignalRelayEngine, signalRelayDefinition),
   'council-ledger': recovery(CouncilLedgerEngine, councilLedgerDefinition),

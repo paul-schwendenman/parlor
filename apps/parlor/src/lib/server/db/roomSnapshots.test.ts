@@ -1,3 +1,5 @@
+import { KingsCornerEngine } from '@parlor/kings-corner/server-definition';
+import { CrazyEightsEngine } from '@parlor/crazy-eights/server-definition';
 import { CoupEngine } from '@parlor/coup/server-definition';
 import { SignalRelayEngine } from '@parlor/signal-relay/server-definition';
 import { CouncilLedgerEngine } from '@parlor/council-ledger/server-definition';
@@ -308,6 +310,8 @@ it.each([
   ['council-ledger', new CouncilLedgerEngine(seats)],
   ['signal-relay', new SignalRelayEngine(seats)],
   ['coup', new CoupEngine(seats)],
+  ['crazy-eights', new CrazyEightsEngine(seats, 'TEST')],
+  ['kings-corner', new KingsCornerEngine(seats, 'TEST')],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -956,4 +960,102 @@ it('expires a partially passed Coup window once after a server restart', async (
     audit.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it.each(['crazy-eights', 'kings-corner'] as const)('restores a private %s turn before the next bot move', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-table-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    const { playerId, roomCode, reconnectToken } = host;
+    const reconnect = async () => {
+      expect(await app!.socket.timeout(1000).emitWithAck('player:reconnect', roomCode, playerId, reconnectToken)).toBe(true);
+    };
+    const moves = audit.prepare("SELECT details_json FROM room_snapshot_history WHERE event_kind = 'bot-move' ORDER BY revision");
+    if (gameId === 'crazy-eights') {
+      await app.close();
+      app = undefined;
+      // Put an eight in the host's hand without adding a duplicate card.
+      const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+      const saved = JSON.parse(row.snapshot_json);
+      const deal = saved.game as ReturnType<CrazyEightsEngine['snapshot']>;
+      const hand = deal.seats[0].hand;
+      const piles = [hand, deal.seats[1].hand, deal.drawPile];
+      const source = piles.find((cards) => cards.some(({ rank }) => rank === '8'))!;
+      const index = source.findIndex(({ rank }) => rank === '8');
+      [hand[0], source[index]] = [source[index], hand[0]];
+      const game = CrazyEightsEngine.restore(deal);
+      game.playCard(playerId, hand[0]);
+      saved.game = game.snapshot();
+      audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+      app = await start(path);
+      await reconnect();
+      const restored = app.rooms.getRoom(roomCode)?.gameData as CrazyEightsEngine;
+      expect(restored.getPlayerView(playerId)).toEqual(game.getPlayerView(playerId));
+      expect(restored.getSpectatorView().myHand).toEqual([]);
+      expect(await app.socket.timeout(1000).emitWithAck('game:action', { type: 'choose-suit', suit: 'clubs' })).toEqual({ ok: true });
+      expect(restored.pendingAt).toEqual(expect.any(Number));
+      await expect.poll(() => moves.get()).toBeDefined();
+    } else {
+      const game = app.rooms.getRoom(roomCode)?.gameData as KingsCornerEngine;
+      expect(await app.socket.timeout(1000).emitWithAck('game:action', { type: 'draw-card' })).toEqual({ ok: true });
+      while (game.getPlayerView(playerId).mustPlayKing) {
+        const king = game.getPlayerView(playerId).playableCards.find(({ card }) => card.rank === 'K')!;
+        expect(await app.socket.timeout(1000).emitWithAck('game:action',
+          { type: 'play-card', card: king.card, target: king.validTargets[0] })).toEqual({ ok: true });
+      }
+      expect(await app.socket.timeout(1000).emitWithAck('game:action', { type: 'end-turn' })).toEqual({ ok: true });
+      await expect.poll(() => moves.get(), { timeout: 2500 }).toMatchObject({ details_json: '{"type":"draw-card"}' });
+      const before = game.snapshot();
+      await app.close();
+      app = undefined;
+      app = await start(path);
+      await reconnect();
+      const restored = app.rooms.getRoom(roomCode)?.gameData as KingsCornerEngine;
+      expect(restored.snapshot()).toEqual(before);
+      expect(restored.getSpectatorView().myHand).toEqual([]);
+      await expect.poll(() => moves.all().length, { timeout: 3000 }).toBeGreaterThan(1);
+      expect(moves.all().filter((row) => (row as { details_json: string }).details_json === '{"type":"draw-card"}')).toHaveLength(1);
+    }
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  ['crazy-eights', CrazyEightsEngine],
+  ['kings-corner', KingsCornerEngine],
+] as const)('restores removed seats and rejects damaged %s decks', (_, Engine) => {
+  const engine = new Engine(seats, 'TEST');
+  engine.removePlayer('b');
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = Engine.restore(saved);
+  expect(restored.snapshot()).toEqual(saved);
+  restored.takeAbsentTurn('a');
+  expect(restored.getActivePlayerId()).toBe('c');
+  saved.drawPile.pop();
+  expect(() => Engine.restore(saved)).toThrow(/snapshot/);
+});
+
+it('keeps Crazy Eights draw restrictions after reconnect and amended log entries after a pass', () => {
+  const saved = new CrazyEightsEngine(seats, 'TEST', undefined, (max) => max - 1).snapshot();
+  const eight = saved.drawPile.findIndex(({ rank }) => rank === '8');
+  const last = saved.drawPile.length - 1;
+  [saved.drawPile[eight], saved.drawPile[last]] = [saved.drawPile[last], saved.drawPile[eight]];
+  const game = CrazyEightsEngine.restore(saved);
+  game.drawCard('a');
+  const restored = CrazyEightsEngine.restore(JSON.parse(JSON.stringify(game.snapshot())));
+  expect(restored.getPlayerView('a').playableCards).toEqual([saved.drawPile[last]]);
+  expect(() => restored.drawCard('a')).toThrow();
+  restored.pass('a');
+  expect(CrazyEightsEngine.restore(restored.snapshot()).getSpectatorView()).toEqual(restored.getSpectatorView());
 });

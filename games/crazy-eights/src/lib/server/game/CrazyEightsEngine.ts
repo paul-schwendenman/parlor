@@ -1,11 +1,10 @@
-import { cardEquals, createDeck } from '@parlor/cards';
+import { cardEquals, createDeck, parseCard, validDeck } from '@parlor/cards';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { GameRuleError, RoomManager } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, RoomManager, validSeatSnapshot } from '@parlor/multiplayer';
 import type {
   Card,
   Suit,
   CrazyEightsPhase,
-  CrazyEightsAction,
   CrazyEightsPlayerView,
   CrazyEightsConfig,
   CrazyEightsEvent,
@@ -85,6 +84,68 @@ export class CrazyEightsEngine {
     }
     this.discardPile.push(deck.splice(startCardIndex, 1)[0]);
     this.drawPile = deck;
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  // Restoring socket presence must not take an absent player's turn.
+  setConnected(id: string, connected: boolean) {
+    const player = this.players.find((seat) => seat.id === id);
+    if (player) player.connected = connected && !this.removed.has(id);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players.map((player) => ({ ...player, bot: RoomManager.isBotPlayer(player.id) })),
+      drawPile: this.drawPile, activePlayerIndex: this.activePlayerIndex, phase: this.phase,
+      winner: this.winner, roomCode: this.roomCode, config: this.config, removed: [...this.removed],
+      log: this.log, seq: this.seq, pendingAt: this.pendingAt,
+      discardPile: this.discardPile, declaredSuit: this.declaredSuit,
+      drawnThisTurn: this.drawnThisTurn, drewCard: this.drewCard,
+    });
+  }
+
+  static restore(data: unknown): CrazyEightsEngine {
+    const state = data as ReturnType<CrazyEightsEngine['snapshot']>;
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (!validSeatSnapshot(state, 5) || !isIntInRange(state.activePlayerIndex, 0, state.seats.length - 1) ||
+        typeof state.roomCode !== 'string' || !state.roomCode || !state.config ||
+        (state.config.turnTimer !== null && !count(state.config.turnTimer)) || !Array.isArray(state.drawPile) ||
+        !state.seats.every((seat) => seat.bot === RoomManager.isBotPlayer(seat.id) && Array.isArray(seat.hand) &&
+          count(seat.played) && count(seat.eights) && count(seat.drawn))) {
+      throw new Error('Invalid Crazy Eights snapshot seats');
+    }
+    const { seats, activePlayerIndex, phase, winner } = state;
+    const known = (id: string) => seats.some((seat) => seat.id === id);
+    if (!Array.isArray(state.removed) || !state.removed.every(known) ||
+        new Set(state.removed).size !== state.removed.length ||
+        (phase !== 'game-over' && (winner !== null || state.removed.includes(seats[activePlayerIndex].id))) ||
+        (winner !== null && (!winner || !seats.some((seat) => seat.id === winner.id && seat.name === winner.name))) ||
+        !count(state.seq) || !Array.isArray(state.log) || state.log.length > LOG_LENGTH ||
+        !state.log.every((event, i) => event && known(event.playerId) && count(event.seq) &&
+          event.seq <= state.seq && (!i || event.seq > state.log[i - 1].seq) &&
+          ('card' in event ? !!parseCard(event.card) : true))) {
+      throw new Error('Invalid Crazy Eights snapshot history');
+    }
+    if (!['playing', 'choosing-suit', 'game-over'].includes(phase) ||
+        !Array.isArray(state.discardPile) || !state.discardPile.length ||
+        !validDeck([...state.drawPile, ...state.discardPile, ...seats.flatMap((seat) => seat.hand)]) ||
+        (state.declaredSuit !== null && !SUITS.includes(state.declaredSuit)) ||
+        ((state.declaredSuit !== null || phase === 'choosing-suit') && state.discardPile.at(-1)!.rank !== '8') ||
+        state.drawnThisTurn !== (state.drewCard !== null) ||
+        (state.drewCard !== null && (!parseCard(state.drewCard) ||
+          (phase === 'playing' && !seats[activePlayerIndex].hand.some((card) => cardEquals(card, state.drewCard!)))))) {
+      throw new Error('Invalid Crazy Eights snapshot cards');
+    }
+    const engine = new CrazyEightsEngine(seats, state.roomCode, state.config);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Crazy Eights snapshot fields');
+    const { seats: saved, removed, ...rest } = structuredClone(state);
+    const players = saved.map(({ bot: _bot, ...player }) => player);
+    return Object.assign(engine, rest, {
+      players, removed: new Set(removed),
+    });
   }
 
   private record(event: NewEvent): void {
