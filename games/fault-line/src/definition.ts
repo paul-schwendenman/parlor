@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { FaultLineEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { cacheSupply, maxBounty } from './rules.js';
 import { faultLineMeta } from './meta.js';
 import type { FaultAction } from './types.js';
 
-const drive = createTurnDriver<FaultLineEngine>('fault-line-step', 550, (state) => state.revealing ? 3300 : undefined);
+export { FaultLineEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<FaultLineEngine>('fault-line-step', 550, (state) => state.revealing ? 3300 : undefined);
 
 function act(game: PlayerContext<FaultLineEngine>, action: FaultAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<FaultLineEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'fault-line', FaultLineEngine> = {
@@ -43,10 +40,7 @@ const game: TypedGameDefinition<'fault-line', FaultLineEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

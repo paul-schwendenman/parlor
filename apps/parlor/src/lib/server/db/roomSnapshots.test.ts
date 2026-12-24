@@ -1,3 +1,5 @@
+import { FaultLineEngine } from '@parlor/fault-line/server-definition';
+import { CipherPostEngine } from '@parlor/cipher-post/server-definition';
 import { NightMarketEngine } from '@parlor/night-market/server-definition';
 import { SushiGoEngine } from '@parlor/sushi-go/server-definition';
 import { LoveLetterEngine } from '@parlor/love-letter/server-definition';
@@ -294,6 +296,8 @@ it.each([
   ['love-letter', new LoveLetterEngine(seats)],
   ['sushi-go', new SushiGoEngine(seats)],
   ['night-market', new NightMarketEngine(seats)],
+  ['cipher-post', new CipherPostEngine(seats)],
+  ['fault-line', new FaultLineEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -432,6 +436,8 @@ it.each([
   ['gin-rummy', /pass-upcard|take-discard/],
   ['golf', /"reveal"/],
   ['love-letter', /"play"/],
+  ['cipher-post', /"pass"/],
+  ['fault-line', /"plant"/],
   ['skull', /"ante"/],
   ['sushi-go', /"pick"/],
   ['night-market', /"pick"/],
@@ -446,7 +452,7 @@ it.each([
     if (!seat) throw new Error('Expected a host seat');
     expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
     expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
-    if (gameId === 'skull') expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    if (gameId === 'skull' || gameId === 'fault-line') expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
     expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
     await app.close();
     app = undefined;
@@ -496,6 +502,8 @@ it.each([
   ['love-letter', LoveLetterEngine, 4],
   ['sushi-go', SushiGoEngine, 5],
   ['night-market', NightMarketEngine, 5],
+  ['cipher-post', CipherPostEngine, 6],
+  ['fault-line', FaultLineEngine, 6],
   ['skull', SkullEngine, 4],
 ] as const)('restores %s cards, scores and seat views at every step', (_, Engine, count) => {
   let seed = 10;
@@ -603,4 +611,45 @@ it.each(['sushi-go', 'night-market'] as const)('keeps a locked %s pick private a
     audit.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it('keeps Fault Line passes distinct from unanswered choices and resolves the round once', () => {
+  const engine = new FaultLineEngine(seats);
+  for (const { id } of seats) engine.act(id, { type: 'plant', round: 1, cache: 2, bounty: 1 });
+  engine.act('a', { type: 'open', round: 1, target: null });
+  engine.act('b', { type: 'open', round: 1, target: 'c' });
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = FaultLineEngine.restore(saved);
+  expect(restored.view().players.map(({ ready }) => ready)).toEqual([true, true, false, false]);
+  expect(restored.view('b').myTarget).toBe('c');
+  expect(restored.view().myTarget).toBeNull();
+  expect(() => restored.act('a', { type: 'open', round: 1, target: 'd' })).toThrow();
+  for (const game of [engine, restored]) {
+    for (const id of ['c', 'd']) game.act(id, { type: 'open', round: 1, target: 'a' });
+    expect(game.currentPhase).toBe('reveal');
+    expect(game.view().players.every(({ history }) => history.length === 1)).toBe(true);
+  }
+  expect(restored.view()).toEqual(engine.view());
+  saved.seats[1].target = 'b';
+  expect(() => FaultLineEngine.restore(saved)).toThrow(/snapshot/);
+});
+
+it('restores private Cipher Post correspondence and a locked guess before scoring', () => {
+  const engine = new CipherPostEngine(seats);
+  for (const type of ['pass', 'expose'] as const) {
+    for (const { id } of seats) engine.act(id, { type, round: 1, sealId: engine.view(id).hand[0].id });
+  }
+  engine.act('a', { type: 'guess', round: 1, target: 'b', face: 4 });
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = CipherPostEngine.restore(saved);
+  expect(restored.view('a')).toEqual(engine.view('a'));
+  expect(restored.view('b').myGuess).toBeNull();
+  expect(restored.view()).toMatchObject({ sent: null, hand: [], myGuess: null, results: [] });
+  for (const game of [engine, restored]) {
+    for (const id of ['b', 'c', 'd']) game.act(id, { type: 'guess', round: 1, target: 'a', face: 3 });
+    expect(game.currentPhase).toBe('reveal');
+  }
+  expect(restored.view()).toEqual(engine.view());
+  saved.seats[0].hand = saved.seats[1].hand;
+  expect(() => CipherPostEngine.restore(saved)).toThrow(/snapshot/);
 });

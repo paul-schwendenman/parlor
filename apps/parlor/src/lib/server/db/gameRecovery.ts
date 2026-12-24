@@ -1,3 +1,5 @@
+import { FaultLineEngine, faultLineDefinition } from '@parlor/fault-line/server-definition';
+import { CipherPostEngine, cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { NightMarketEngine, nightMarketDefinition } from '@parlor/night-market/server-definition';
 import { SushiGoEngine, sushiGoDefinition } from '@parlor/sushi-go/server-definition';
 import { LoveLetterEngine, loveLetterDefinition } from '@parlor/love-letter/server-definition';
@@ -45,6 +47,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'fault-line': recovery(FaultLineEngine, faultLineDefinition),
+  'cipher-post': recovery(CipherPostEngine, cipherPostDefinition),
   'night-market': recovery(NightMarketEngine, nightMarketDefinition),
   'sushi-go': recovery(SushiGoEngine, sushiGoDefinition),
   'love-letter': recovery(LoveLetterEngine, loveLetterDefinition),
