@@ -209,3 +209,31 @@ it('keeps the outcome of a challenge in the view until the turn ends', () => {
   bluff.game.act('a', { type: 'expose', index: 0 });
   expect(bluff.game.view()).toMatchObject({ phase: 'reveal', pending: { challenge: { proved: false } } });
 });
+
+it('shows claims to everyone but keeps bluff counts and hands hidden until the end', () => {
+  const { game } = setup({ a: ['captain', 'contessa'], b: ['contessa', 'ambassador'], c: ['contessa', 'captain'] });
+  game.act('a', { type: 'declare', action: 'tax' });
+  game.act('b', { type: 'challenge', windowId: window(game) });
+  game.act('a', { type: 'expose', index: 0 });
+  expect(game.view('c').players[0]).toMatchObject({ claims: [{ character: 'duke', count: 1, disproved: true }], final: null });
+  expect(JSON.stringify(game.view('c').players)).not.toContain('bluffs');
+
+  game.removePlayer('b');
+  game.removePlayer('c');
+  expect(game.view().phase).toBe('game-over');
+  expect(game.view('b').players[0].final).toEqual({
+    hand: [{ character: 'captain', exposed: true }, { character: 'contessa', exposed: false }], bluffs: 1, caught: 1,
+  });
+});
+
+it('lists your own cards first in an exchange, and returns only the drawn ones if you leave', () => {
+  const t = setup({ a: ['ambassador', 'captain'], b: ['assassin', 'contessa'], c: ['contessa', 'duke'] });
+  t.game.act('a', { type: 'declare', action: 'exchange' });
+  t.wait(16_000);
+  expect(t.game.view('a').me).toMatchObject({ exchangeOptions: ['ambassador', 'captain', 'captain', 'contessa'], exchangeOwn: 2 });
+  const deckBefore = t.game.view().deckCount;
+  t.game.removePlayer('a');
+  expect(t.game.view().deckCount).toBe(deckBefore + 2);
+  // The leaver's own cards stay in their (face-up) hand; only the two drawn go back.
+  expect(t.game.peekDeck().sort()).toEqual(['captain', 'contessa', 'duke']);
+});

@@ -13,6 +13,8 @@
     corner?: string | number;
     /** A drawn mark (an SVG sized 1em) printed in place of `corner`. */
     mark?: Snippet;
+    /** Portrait art for the foot of a full-size card (an SVG sized 1em), printed faint. */
+    art?: Snippet;
     /** One plain-words line, shown when the card is wide enough. */
     effect?: string;
     faceDown?: boolean;
@@ -29,7 +31,7 @@
   }
 
   let {
-    name = '', corner = '', mark, effect, faceDown = false, playable = false, selected = false, marked = false,
+    name = '', corner = '', mark, art, effect, faceDown = false, playable = false, selected = false, marked = false,
     dimmed = false, spent = false, compact = false, label, onclick,
   }: Props = $props();
 
@@ -53,6 +55,7 @@
   <span class="corner" aria-hidden="true">{#if mark}{@render mark()}{:else}{corner}{/if}</span>
   {#if !compact}<span class="name" aria-hidden="true">{name}</span>{/if}
   {#if effect && !compact}<span class="effect" aria-hidden="true">{effect}</span>{/if}
+  {#if art && !compact}<span class="art" aria-hidden="true">{@render art()}</span>{/if}
 {/snippet}
 
 <style>
@@ -110,6 +113,16 @@
     font-size: max(9px, calc(var(--w) * 0.1));
     line-height: 1.2;
     color: var(--color-ink-muted, #71625A);
+  }
+
+  .art {
+    position: absolute;
+    right: calc(var(--w) * 0.08);
+    bottom: calc(var(--w) * 0.08);
+    font-size: calc(var(--w) * 0.4);
+    line-height: 0;
+    opacity: 0.16;
+    pointer-events: none;
   }
 
   .compact .corner { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--w) * 0.5); }

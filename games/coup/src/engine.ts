@@ -1,7 +1,7 @@
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import {
-  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTER_INFO, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
+  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTER_INFO, CHARACTERS, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
   type Character, type CourtAction,
 } from './rules.js';
 import type { CoupActionMsg, CoupView, CourtPhase, LoseReason, WindowKind } from './types.js';
@@ -18,7 +18,15 @@ interface LogLine { id: number; parts: LogPart[] }
 export function article(word: string) { return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`; }
 
 interface Card { character: Character; exposed: boolean }
-interface Seat { id: string; name: string; bot: boolean; connected: boolean; coins: number; hand: Card[]; out: boolean }
+interface Seat {
+  id: string; name: string; bot: boolean; connected: boolean; coins: number; hand: Card[]; out: boolean;
+  /** Public: how often each character has been claimed, and which were shown to be bluffs. */
+  claims: Partial<Record<Character, number>>;
+  disproved: Set<Character>;
+  /** Private until the game ends: claims made without the card, and how many were caught. */
+  bluffs: number;
+  caught: number;
+}
 interface Turn {
   actor: number;
   action: CourtAction;
@@ -52,6 +60,8 @@ export class CoupEngine {
   private afterReveal: (() => void) | null = null;
   private afterExpose: (() => void) | null = null;
   private exchangeOptions: Character[] | null = null;
+  /** How many of the exchange options came from the exchanger's hand (they come first). */
+  private exchangeOwn = 0;
   private log: LogLine[] = [];
   private loseReason: LoseReason | null = null;
   private logSeq = 0;
@@ -68,7 +78,7 @@ export class CoupEngine {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     const cards = fisherYatesShuffle(fullDeck(), random);
     this.seats = players.map((player) => ({
-      ...player, connected: true, coins: 2, out: false,
+      ...player, connected: true, coins: 2, out: false, claims: {}, disproved: new Set(), bluffs: 0, caught: 0,
       hand: cards.splice(0, 2).map((character) => ({ character, exposed: false })),
     }));
     this.deck = cards;
@@ -89,6 +99,9 @@ export class CoupEngine {
     this.startTurn();
   }
 
+  /** Test hook: the court deck's cards, top last. */
+  peekDeck() { return [...this.deck]; }
+
   get currentPhase() { return this.phase; }
   get revealing() { return this.phase === 'reveal'; }
   get deadline() { return this.humansPresent ? this.window?.deadlineAt ?? null : null; }
@@ -106,6 +119,12 @@ export class CoupEngine {
   private note(...parts: LogPart[]) {
     this.log.push({ id: ++this.logSeq, parts });
     if (this.log.length > 40) this.log.shift();
+  }
+
+  private recordClaim(i: number, character: Character) {
+    const seat = this.seats[i];
+    seat.claims[character] = (seat.claims[character] ?? 0) + 1;
+    if (!this.holds(seat, character)) seat.bluffs++;
   }
 
   private render(parts: LogPart[], viewer: number) {
@@ -179,6 +198,7 @@ export class CoupEngine {
     this.seats[i].coins -= paid;
     this.turn = { actor: i, action, target, paid, block: null, challenge: null };
     const claim = CLAIM[action];
+    if (claim) this.recordClaim(i, claim);
     const verb = claim ? [`claims the ${CHARACTER_INFO[claim].name}: ${ACTION_INFO[action].name}`, `claim the ${CHARACTER_INFO[claim].name}: ${ACTION_INFO[action].name}`] as const
       : action === 'coup' ? ['stages a Coup', 'stage a Coup'] as const : [`takes ${ACTION_INFO[action].name}`, `take ${ACTION_INFO[action].name}`] as const;
     this.note(i, ' ', verb, ...(target !== null ? [' on ', target] : []), '.');
@@ -227,6 +247,7 @@ export class CoupEngine {
       if (window.kind !== 'block' || !BLOCKERS[turn.action]?.includes(character!)) throw new GameRuleError('That character can’t block this.');
       this.window = null;
       turn.block = { blocker: i, character: character! };
+      this.recordClaim(i, character!);
       this.note(i, ' ', ['blocks', 'block'], ` as the ${CHARACTER_INFO[character!].name}.`);
       this.openWindow('challenge-block', this.alive().filter((other) => other !== i), () => {
         this.note('The block stands.');
@@ -306,6 +327,8 @@ export class CoupEngine {
       this.phase = 'reveal';
       this.awaiting = null;
       turn.challenge.proved = false;
+      seat.disproved.add(claim);
+      if (!this.holds(seat, claim)) seat.caught++;
       this.reveal = { claimantId: seat.id, claim, proved: false, shown: null };
       this.note(i, ' can’t', ` show the ${CHARACTER_INFO[claim].name}.`);
       if (this.flip(i, index)) return;
@@ -396,7 +419,9 @@ export class CoupEngine {
       case 'exchange': {
         if (actor.out) break;
         const drawn = this.deck.splice(-2);
-        this.exchangeOptions = fisherYatesShuffle([...this.hidden(actor).map(({ character }) => character), ...drawn], this.random);
+        // Your own cards first, then the ones drawn: the order is yours to see, and it says which to return if you leave.
+        this.exchangeOwn = this.hidden(actor).length;
+        this.exchangeOptions = [...this.hidden(actor).map(({ character }) => character), ...drawn];
         this.phase = 'exchange';
         this.awaiting = turn.actor;
         return;
@@ -451,7 +476,7 @@ export class CoupEngine {
     if (this.checkWinner()) return;
     const turn = this.turn;
     if (this.phase === 'exchange' && this.awaiting === i) {
-      this.deck = fisherYatesShuffle([...this.deck, ...this.exchangeOptions!.slice(0, 2)], this.random);
+      this.deck = fisherYatesShuffle([...this.deck, ...this.exchangeOptions!.slice(this.exchangeOwn)], this.random);
       return this.endTurn();
     }
     if (i === this.active && (this.phase === 'choose-action' || this.window)) return this.endTurn();
@@ -593,6 +618,8 @@ export class CoupEngine {
       players: this.seats.map((seat, i) => ({
         id: seat.id, name: seat.name, bot: seat.bot, connected: seat.connected, seat: i, coins: seat.coins,
         hiddenCount: this.hidden(seat).length, exposed: seat.hand.filter(({ exposed }) => exposed).map(({ character }) => character), out: seat.out,
+        claims: CHARACTERS.flatMap((character) => seat.claims[character] ? [{ character, count: seat.claims[character], disproved: seat.disproved.has(character) }] : []),
+        final: playing ? null : { hand: seat.hand.map((card) => ({ ...card })), bluffs: seat.bluffs, caught: seat.caught },
       })),
       deckCount: this.deck.length,
       pending: turn ? {
@@ -625,6 +652,7 @@ export class CoupEngine {
         canProve: this.phase === 'answer-challenge' && turn?.challenge?.claimant === at && this.holds(me, this.claimOf(turn)),
         canExpose: (this.phase === 'answer-challenge' && turn?.challenge?.claimant === at) || (this.phase === 'expose' && this.awaiting === at),
         exchangeOptions: this.phase === 'exchange' && this.awaiting === at ? [...this.exchangeOptions!] : null,
+        exchangeOwn: this.phase === 'exchange' && this.awaiting === at ? this.exchangeOwn : 0,
         keepCount: this.phase === 'exchange' && this.awaiting === at ? this.hidden(me).length : 0,
       },
     };

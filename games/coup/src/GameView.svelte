@@ -121,7 +121,10 @@
       return `${cap(name(challengerId))} ${verb(challengerId, 'challenges', 'challenge')} ${name(claimantId)}`;
     }
     if (view.phase === 'expose') return view.awaitingId === playerId ? 'You lose a card' : `${cap(name(view.awaitingId))} ${verb(view.awaitingId, 'is', 'are')} losing a card`;
-    if (view.phase === 'exchange') return view.awaitingId === playerId ? 'Choose cards to keep' : `${cap(name(view.awaitingId))} is exchanging`;
+    if (view.phase === 'exchange') {
+      if (view.awaitingId !== playerId) return `${cap(name(view.awaitingId))} is exchanging`;
+      return me?.keepCount === 1 ? 'Keep 1 card' : `Keep ${me?.keepCount ?? 2} cards`;
+    }
     if (view.phase === 'block' && p) return claimLine;
     if (view.phase === 'challenge-block' && p?.block) return `${cap(name(p.block.blockerId))} ${p.block.blockerId === playerId ? 'block' : 'blocks'} as ${charName(p.block.character)}`;
     return claimLine;
@@ -166,9 +169,19 @@
         : view.loseReason === 'assassinate' ? `${cap(whose(view.actorId))} Assassin gets through.` : '';
       return view.awaitingId === playerId ? `${reason} Pick a card to give up. Everyone will see it.`.trim() : reason || undefined;
     }
-    if (view.phase === 'exchange' && me?.exchangeOptions) return `Tap ${me.keepCount} ${me.keepCount === 1 ? 'card' : 'cards'} to keep.`;
+    if (view.phase === 'exchange' && me?.exchangeOptions) return `Tap ${me.keepCount === 1 ? 'the card' : `the ${me.keepCount} cards`} you want. The rest go back in the deck.`;
     return view.log.at(-1)?.text;
   });
+
+  const claimsLabel = (claims: CoupView['players'][number]['claims']) => claims.length
+    ? `, claimed ${claims.map((c) => `${charName(c.character)}${c.count > 1 ? ` ${c.count} times` : ''}${c.disproved ? ' (caught bluffing)' : ''}`).join(', ')}`
+    : '';
+
+  function bluffLine(bluffs: number, caught: number) {
+    if (!bluffs) return 'Never bluffed';
+    const times = (n: number) => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
+    return `Bluffed ${times(bluffs)}${caught ? `, caught ${times(caught)}` : ', never caught'}`;
+  }
 
   async function send(action: CoupActionMsg) {
     if (pending) return;
@@ -216,12 +229,38 @@
   }
 </script>
 
-<CardBoard label="Coup game">
+<CardBoard label="Coup game" wide={view.phase !== 'game-over'}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerId === playerId ? 'You win!' : `${name(view.winnerId)} wins!`}
+      detail={`${cap(name(view.winnerId))} ${verb(view.winnerId, 'is', 'are')} the last with a card still hidden.`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
-      onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
+      onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined}>
+      {#snippet more()}
+        <section class="reveal-all" aria-labelledby="coup-hands">
+          <h3 id="coup-hands">Hands on the table</h3>
+          <ul>
+            {#each standings as player (player.id)}
+              {#if player.final}
+                <li>
+                  <span class="who">{player.id === playerId ? 'You' : player.name}</span>
+                  <span class="final-cards">
+                    {#each player.final.hand as card, i (i)}
+                      <CharacterCard compact spent={card.exposed} label={`${charName(card.character)}${card.exposed ? ', lost' : ', kept hidden'}`}>
+                        {#snippet mark()}<CourtMark character={card.character} />{/snippet}
+                      </CharacterCard>
+                    {/each}
+                  </span>
+                  <span class="tally">{bluffLine(player.final.bluffs, player.final.caught)}</span>
+                </li>
+              {/if}
+            {/each}
+          </ul>
+        </section>
+      {/snippet}
+    </GameOver>
   {:else}
+    <div class="layout">
+    <div class="main">
     <TurnBanner {mine} {title} {detail} />
     <Felt label="Stage" tone="night">
       <div class="stage">
@@ -288,17 +327,22 @@
             </Button></div>
           {/if}
         {:else if me?.exchangeOptions}
-          <div class="row" role="group" aria-label="Cards to keep">
+          <div class="keep" role="group" aria-label="Cards to keep" style:--cols={me.exchangeOptions.length === 4 ? 2 : me.exchangeOptions.length}>
             {#each me.exchangeOptions as character, i (i)}
-              <CharacterCard name={charName(character)} effect={CHARACTER_INFO[character].ability}
-                playable={!pending} selected={keep.includes(i)}
-                onclick={() => (keep = keep.includes(i) ? keep.filter((at) => at !== i) : [...keep, i].slice(-me.keepCount))}>
-                {#snippet mark()}<CourtMark {character} />{/snippet}
-              </CharacterCard>
+              {@const yours = i < me.exchangeOwn}
+              <span class="option">
+                <span class="origin" class:drawn={!yours} aria-hidden="true">{yours ? 'Yours' : 'Drawn'}</span>
+                <CharacterCard name={charName(character)} effect={CHARACTER_INFO[character].ability}
+                  label={`${charName(character)}, ${yours ? 'yours' : 'drawn'}`}
+                  playable={!pending} selected={keep.includes(i)}
+                  onclick={() => (keep = keep.includes(i) ? keep.filter((at) => at !== i) : [...keep, i].slice(-me.keepCount))}>
+                  {#snippet mark()}<CourtMark {character} />{/snippet}
+                </CharacterCard>
+              </span>
             {/each}
           </div>
           {#if keep.length === me.keepCount}
-            <Button shout disabled={pending} onclick={() => send({ type: 'keep', indices: [...keep] })}>Keep these</Button>
+            <Button shout disabled={pending} onclick={() => send({ type: 'keep', indices: [...keep] })}>{me.keepCount === 1 ? 'Keep this one' : 'Keep these two'}</Button>
           {/if}
         {/if}
         {#if view.phase === 'answer-challenge' && view.awaitingId === playerId && me?.canProve && challenged}
@@ -317,7 +361,11 @@
         {/if}
       </div>
     </Felt>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if me}{@render hand(me)}{/if}
+    </div>
 
+    <aside class="side">
     <ul class="seats" aria-label="Players">
       {#each view.players as player (player.id)}
         {@const pickable = !!option && option.targets.includes(player.id)}
@@ -325,7 +373,7 @@
           <SeatChip name={player.name} seat={player.seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
             active={player.id === (view.awaitingId ?? view.actorId)} out={player.out} wide targetable={pickable}
             onclick={pickable ? () => pickTarget(player.id) : undefined}
-            stat={`${player.coins} ${player.coins === 1 ? 'coin' : 'coins'}${target === player.id ? ', target' : ''}`}>
+            stat={`${player.coins} ${player.coins === 1 ? 'coin' : 'coins'}${claimsLabel(player.claims)}${target === player.id ? ', target' : ''}`}>
             {#if target === player.id}<span class="target-tag">Target</span>{/if}
             <span class="coins">
               <svg class="coin" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" /><circle cx="10" cy="10" r="5" /></svg>{player.coins}
@@ -337,11 +385,31 @@
               <CharacterCard compact spent label={`${charName(character)}, lost`}>{#snippet mark()}<CourtMark {character} />{/snippet}</CharacterCard>
             {/each}
           </span>
+          {#if player.claims.length}
+            <span class="claims" aria-hidden="true">
+              <span class="claims-label">Claimed</span>
+              {#each player.claims as claim (claim.character)}
+                <span class="chip" class:disproved={claim.disproved} title={charName(claim.character)}>
+                  <CourtMark character={claim.character} />{#if claim.count > 1}<b>×{claim.count}</b>{/if}
+                </span>
+              {/each}
+            </span>
+          {/if}
         </li>
       {/each}
     </ul>
 
-    {#if me}
+    {#if view.log.length}
+      <ol class="log" aria-label="Recent moves">
+        {#each view.log.slice(-4) as entry (entry.id)}<li>{entry.text}</li>{/each}
+      </ol>
+    {/if}
+    </aside>
+    </div>
+  {/if}
+</CardBoard>
+
+    {#snippet hand(me: NonNullable<CoupView['me']>)}
       <section class="hand" class:choose={me.canExpose && !pending} class:swapping={!!me.exchangeOptions} aria-label="Your cards" bind:this={handEl}>
         {#if me.exchangeOptions}<p class="hand-note">Your hidden cards are in the exchange above.</p>{/if}
         <div class="row">
@@ -350,6 +418,7 @@
               spent={card.exposed} dimmed={!!me.exchangeOptions && !card.exposed} selected={lifted === i} playable={me.canExpose && !card.exposed && !pending}
               onclick={me.canExpose && !card.exposed ? () => tapHand(i) : undefined}>
               {#snippet mark()}<CourtMark character={card.character} />{/snippet}
+              {#snippet art()}<CourtMark character={card.character} />{/snippet}
             </CharacterCard>
           {/each}
         </div>
@@ -358,15 +427,7 @@
           <Button variant="danger" disabled={pending} onclick={() => send({ type: 'expose', index: lifted! })}>Lose the {charName(me.hand[lifted].character)}</Button>
         {/if}
       </section>
-    {/if}
-    {#if error}<p role="alert">{error}</p>{/if}
-    {#if view.log.length}
-      <ol class="log" aria-label="Recent moves">
-        {#each view.log.slice(-4) as entry (entry.id)}<li>{entry.text}</li>{/each}
-      </ol>
-    {/if}
-  {/if}
-</CardBoard>
+    {/snippet}
 
 <style>
   .stage { width: 100%; display: grid; gap: 12px; justify-items: center; text-align: center; }
@@ -404,6 +465,11 @@
   /* A claim you hold is filled in butter; a bluff keeps the plain outline and says so. */
   .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: rgba(243, 226, 182, .14); }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 22vw, 104px); }
+  /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
+  .keep { display: grid; grid-template-columns: repeat(var(--cols), auto); justify-content: center; gap: 10px; --card-w: clamp(84px, 25vw, 104px); }
+  .option { display: grid; justify-items: center; gap: 4px; }
+  .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
+  .origin.drawn { color: var(--color-mustard); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
   .hand .row { --card-w: clamp(104px, 30vw, 124px); gap: 12px; }
   .picker :global(.btn) { display: grid; justify-items: center; align-content: center; gap: 1px; line-height: 1.15; }
@@ -417,7 +483,32 @@
   .hand-note { margin: 0; font-size: .85rem; color: var(--color-ink-muted); }
   .log { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px solid var(--color-linen); font-size: .85rem; color: var(--color-ink-muted); display: grid; gap: 4px; text-align: center; }
   .log li:last-child { color: var(--color-espresso); font-weight: 600; }
+  .layout, .main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  /* On a wide screen the table and your hand take the left, the seats and moves a column on the right. */
+  @media (min-width: 960px) {
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 24px; }
+    .side { position: sticky; top: 16px; }
+    .side .log { border-top: 0; padding-top: 0; text-align: left; }
+  }
+  .error { margin: 0; padding: 8px 12px; border: 2px solid var(--color-danger); border-radius: 12px; color: var(--color-danger); font-weight: 700; text-align: center; }
   .seats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .seats li { flex-wrap: wrap; row-gap: 2px; }
+  /* What each seat has claimed so far, on its own line so it never squeezes the name. */
+  .claims { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding-left: 48px; font-size: .75rem; color: var(--color-ink-muted); }
+  .claims-label { font-weight: 700; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; font-size: 15px; color: var(--color-espresso); }
+  .chip b { font-size: .75rem; font-weight: 800; }
+  .chip.disproved { opacity: .45; text-decoration: line-through; }
+  .reveal-all { display: grid; gap: 10px; }
+  .reveal-all h3 { margin: 0; font-family: var(--font-heading); font-weight: 900; font-size: 1.1rem; text-align: center; }
+  .reveal-all ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .reveal-all li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 12px;
+    border: 2px solid var(--color-espresso); border-radius: 14px; background: var(--color-paper); }
+  .who { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .final-cards { display: flex; gap: 4px; grid-row: span 2; --card-w: 34px; }
+  .final-cards :global(.face.spent::after) { display: none; }
+  .final-cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.62); }
+  .tally { font-size: .85rem; color: var(--color-ink-muted); }
   .coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .coin { width: 16px; height: 16px; fill: var(--color-mustard); stroke: var(--color-espresso); stroke-width: 1.5; }
   .coin circle + circle { fill: none; stroke-opacity: .55; }
@@ -428,7 +519,7 @@
   /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card. */
   .cards :global(.face.spent::after) { display: none; }
   .cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.66); }
-  .hand { display: grid; justify-items: center; gap: 10px; padding-top: 12px; }
+  .hand { display: grid; justify-items: center; gap: 10px; }
   /* The hand is where to act: the board kit's mustard ring, as on target seats. */
   .hand.choose :global(.face.playable:not(.selected)) { outline: 3px solid var(--color-mustard, #D4A843); outline-offset: 3px; }
   .out-note { margin: 0; font-weight: 700; text-align: center; }

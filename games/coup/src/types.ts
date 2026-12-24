@@ -33,6 +33,10 @@ export interface CoupView {
     hiddenCount: number;
     exposed: Character[];
     out: boolean;
+    /** Each character this player has claimed, how often, and whether a challenge caught it as a bluff. */
+    claims: { character: Character; count: number; disproved: boolean }[];
+    /** Only once the game is over: every card they held, and their bluffs. */
+    final: null | { hand: { character: Character; exposed: boolean }[]; bluffs: number; caught: number };
   }[];
   deckCount: number;
   pending: null | {
@@ -66,6 +70,8 @@ export interface CoupView {
     canExpose: boolean;
     exchangeOptions: Character[] | null;
     keepCount: number;
+    /** The first this-many exchange options are the cards you already held; the rest were drawn. */
+    exchangeOwn: number;
   };
 }
 
