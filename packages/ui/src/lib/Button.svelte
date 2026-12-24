@@ -8,14 +8,16 @@
     shout?: boolean;
     /** Makes it a toggle (aria-pressed); pressed is printed on butter. */
     pressed?: boolean;
+    /** Fills its container and stacks its content centred: a label over a short note, as in a menu grid. */
+    block?: boolean;
     onclick?: () => void;
     children: Snippet;
   }
 
-  let { variant = 'primary', disabled = false, shout = false, pressed, onclick, children }: Props = $props();
+  let { variant = 'primary', disabled = false, shout = false, pressed, block = false, onclick, children }: Props = $props();
 </script>
 
-<button type="button" class="btn btn-{variant}" class:shout aria-pressed={pressed} {disabled} {onclick}>
+<button type="button" class="btn btn-{variant}" class:shout class:block aria-pressed={pressed} {disabled} {onclick}>
   {@render children()}
 </button>
 
@@ -35,6 +37,16 @@
     font-weight: 700;
     cursor: pointer;
     transition: background 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
+  }
+
+  .btn.block {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 1px;
+    padding-block: 6px;
+    line-height: 1.15;
   }
 
   .btn:active:not(:disabled) {
@@ -68,8 +80,9 @@
     background: var(--surface-ink-press, #2E2727);
   }
 
+  /* --btn-rest: a game may tint a resting secondary button (pressed and disabled still win). */
   .btn-secondary {
-    background: transparent;
+    background: var(--btn-rest, transparent);
     color: var(--surface-ink, var(--color-espresso, #3B2F2F));
   }
 

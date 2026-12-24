@@ -138,7 +138,9 @@
     cursor: default;
   }
 
+  /* A seat you tap keeps the full 44px target, even where phones slim the rest to 40px. */
   button.seat.targetable {
+    min-height: 44px;
     cursor: pointer;
     outline: 3px solid var(--color-mustard, #D4A843);
     outline-offset: 3px;
@@ -190,9 +192,13 @@
     text-decoration-thickness: 2px;
   }
 
-  .seat.out .avatar,
-  .seat.out .stats {
+  /* Out seats fade their avatar; the coin count stays readable muted ink (it is still information). */
+  .seat.out .avatar {
     opacity: 0.5;
+  }
+
+  .seat.out .stats {
+    color: var(--color-ink-muted, #71625A);
   }
 
   .stats {

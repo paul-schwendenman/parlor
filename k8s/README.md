@@ -106,8 +106,9 @@ headers do not affect the quota. The inbound message limit is 16 KiB.
   disallows privilege escalation, and uses the `RuntimeDefault` seccomp profile. No
   service-account token is mounted.
 - The root filesystem is **read-only**. Nothing writes under `/app` at runtime. The
-  only writable path is `/tmp`, a 64Mi in-memory `emptyDir` that holds tsx's
-  transform cache (the server still runs TypeScript through `tsx` at startup).
+  only writable paths are `/data`, the persistent volume that holds the SQLite
+  database, and `/tmp`, a 64Mi in-memory `emptyDir` that holds tsx's transform cache
+  (the server still runs TypeScript through `tsx` at startup).
 - To reproduce the same constraints locally:
 
   ```bash
@@ -133,8 +134,8 @@ kubectl delete namespace parlor  # removes everything
 ## Scaling beyond one replica (not yet implemented)
 
 The deployment is pinned to `replicas: 1` because each pod owns its in-memory
-`RoomManager` and Socket.io connections. Hearts snapshots let a replacement
-pod restore a room. Two prerequisites must
+`RoomManager` and Socket.io connections. Room snapshots let a replacement pod
+restore started and finished games. Two prerequisites must
 land **before** raising the replica count, or players will be routed to pods that
 don't hold their room:
 

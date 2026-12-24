@@ -131,8 +131,9 @@
     border-radius: 14px;
     background: var(--color-paper, #FFFFFF);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 4px 12px;
   }
 
   .row.winner {
@@ -168,13 +169,14 @@
   .tone-mustard { background: var(--color-mustard, #D4A843); color: var(--color-espresso, #3B2F2F); }
   .tone-ink { background: var(--color-espresso, #3B2F2F); }
 
+  /* The name keeps a real column; when text is large the result drops to its own line instead of squeezing it. */
   .name {
-    flex: 1;
+    flex: 1 1 6rem;
     min-width: 0;
     font-family: var(--font-heading, 'Nunito', system-ui, sans-serif);
     font-weight: 800;
     font-size: 1.0625rem;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .role {
@@ -187,6 +189,7 @@
 
   .measure {
     flex-shrink: 0;
+    margin-left: auto;
     font-family: var(--font-body, 'DM Sans', system-ui, sans-serif);
     font-weight: 700;
     font-size: 0.875rem;

@@ -947,6 +947,100 @@ it('preserves Coup exchange choices and returns only the drawn cards when the ac
   expect(CoupEngine.restore(restored.snapshot()).view()).toEqual(restored.view());
 });
 
+function coupRestart(game: CoupEngine, now: () => number) {
+  const saved = JSON.parse(JSON.stringify(game.snapshot()));
+  const restored = CoupEngine.restore(saved);
+  Object.assign(restored, { now });
+  expect(restored.snapshot()).toEqual(saved);
+  for (const viewer of ['a', 'b', 'c', 'd', undefined]) expect(restored.view(viewer)).toEqual(game.view(viewer));
+  return restored;
+}
+
+function coupTable(hands: Parameters<CoupEngine['rig']>[0]['hands'], deck: Parameters<CoupEngine['rig']>[0]['deck']) {
+  let clock = 1000;
+  const now = () => clock;
+  const game = new CoupEngine(seats, () => 0, {}, now);
+  game.rig({ hands, deck, active: 'a' });
+  return { game, now, tick: (ms: number) => { clock += ms; } };
+}
+
+it('keeps a Coup request for more time across a restart', () => {
+  const { game, now, tick } = coupTable({
+    a: ['duke', 'captain'], b: ['assassin', 'ambassador'], c: ['contessa', 'duke'], d: ['assassin', 'captain'],
+  }, ['duke', 'assassin', 'captain', 'ambassador', 'ambassador', 'contessa', 'contessa']);
+  game.act('a', { type: 'declare', action: 'tax' });
+  const windowId = game.view().window!.id;
+  game.act('b', { type: 'wait', windowId });
+  const restored = coupRestart(game, now);
+  expect(() => restored.act('b', { type: 'wait', windowId })).toThrow('already asked');
+  tick(15_600);
+  expect(restored.expire()).toBe(false);
+  restored.act('c', { type: 'wait', windowId });
+  restored.removePlayer('b');
+  const again = coupRestart(restored, now);
+  tick(30_000);
+  expect(again.expire()).toBe(true);
+  expect(again.view().players[0].coins).toBe(5);
+});
+
+it('keeps Coup claims, caught bluffs and the reason for a lost card across restarts', () => {
+  const { game, now } = coupTable({
+    a: ['captain', 'contessa'], b: ['duke', 'ambassador'], c: ['contessa', 'duke'], d: ['assassin', 'captain'],
+  }, ['duke', 'assassin', 'assassin', 'captain', 'ambassador', 'ambassador', 'contessa']);
+  game.act('a', { type: 'declare', action: 'tax' });
+  game.act('c', { type: 'challenge', windowId: game.view().window!.id });
+  let live = coupRestart(game, now);
+  live.act('a', { type: 'expose', index: 0 });
+  live = coupRestart(live, now);
+  expect(live.view()).toMatchObject({ phase: 'reveal', pending: { challenge: { proved: false } } });
+  live.advanceReveal();
+  live.act('b', { type: 'declare', action: 'tax' });
+  live.act('c', { type: 'challenge', windowId: live.view().window!.id });
+  live.act('b', { type: 'prove' });
+  live = coupRestart(live, now);
+  live.advanceReveal();
+  live = coupRestart(live, now);
+  expect(live.view()).toMatchObject({
+    phase: 'expose', awaitingId: 'c', loseReason: 'challenge', pending: { challenge: { proved: true } },
+    players: [{ claims: [{ character: 'duke', count: 1, disproved: true }] }, { claims: [{ character: 'duke', count: 1, disproved: false }] }, {}, {}],
+  });
+  live.act('c', { type: 'expose', index: 0 });
+  for (const id of ['b', 'c', 'd']) live.removePlayer(id);
+  live = coupRestart(live, now);
+  expect(live.view().players[0].final).toMatchObject({ bluffs: 1, caught: 1 });
+});
+
+it('rejects Coup snapshots with inconsistent claims, time requests, log lines or exchanges', () => {
+  const { game } = coupTable({
+    a: ['ambassador', 'captain'], b: ['assassin', 'contessa'], c: ['contessa', 'duke'], d: ['assassin', 'captain'],
+  }, ['duke', 'duke', 'assassin', 'contessa', 'ambassador', 'captain', 'ambassador']);
+  game.act('a', { type: 'declare', action: 'exchange' });
+  const open = () => JSON.parse(JSON.stringify(game.snapshot()));
+  const broken: [string, (saved: ReturnType<typeof open>) => void][] = [
+    ['disproved as an object', (saved) => { saved.seats[0].disproved = {}; }],
+    ['disproved without a claim', (saved) => { saved.seats[0].disproved = ['duke']; }],
+    ['more catches than bluffs', (saved) => { saved.seats[0].caught = 1; }],
+    ['unknown claim', (saved) => { saved.seats[0].claims = { jester: 1 }; }],
+    ['request from an ineligible seat', (saved) => { saved.window.extended = [0]; }],
+    ['old log format', (saved) => { saved.log = [{ id: 1, text: 'A claims.' }]; }],
+    ['log line for a missing seat', (saved) => { saved.log[0].parts = [9]; }],
+    ['unknown loss reason', (saved) => { saved.loseReason = 'boredom'; }],
+  ];
+  expect(() => CoupEngine.restore(open())).not.toThrow();
+  for (const [name, change] of broken) {
+    const saved = open();
+    change(saved);
+    expect(() => CoupEngine.restore(saved), name).toThrow('Invalid Coup snapshot');
+  }
+
+  const window = game.view().window!;
+  for (const id of window.eligibleIds) game.act(id, { type: 'pass', windowId: window.id });
+  const exchange = open();
+  expect(() => CoupEngine.restore(exchange)).not.toThrow();
+  [exchange.exchangeOptions[0], exchange.exchangeOptions[1]] = [exchange.exchangeOptions[1], exchange.exchangeOptions[0]];
+  expect(() => CoupEngine.restore(exchange)).toThrow('Invalid Coup snapshot exchange');
+});
+
 it('expires a partially passed Coup window once after a server restart', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-coup-'));
   const path = join(directory, 'parlor.sqlite');
