@@ -2,7 +2,7 @@
   import type { GameSocket } from '@parlor/multiplayer/client';
   import { tick } from 'svelte';
   import { Button, CardBoard, CharacterCard, Countdown, Felt, GameOver, SeatChip, TurnBanner } from '@parlor/ui';
-  import { ACTION_INFO, CHARACTER_INFO, CLAIM, COST, type Character, type CourtAction } from './rules.js';
+  import { ACTION_INFO, BLOCKERS, CHARACTER_INFO, CLAIM, COST, type Character, type CourtAction } from './rules.js';
   import type { CoupActionMsg, CoupView } from './types.js';
   import CourtMark from './CourtMark.svelte';
 
@@ -77,10 +77,22 @@
       }),
     })).filter((group) => group.items.length);
   });
+  /**
+   * The target of a blockable action is asked to challenge first and only
+   * offered the block once that window closes, so say so up front: "Let it
+   * go" must not read as accepting the Assassin.
+   */
+  let blockNext = $derived.by(() => {
+    const p = view.pending;
+    if (view.window?.kind !== 'challenge-action' || !p || p.targetId !== playerId || !me?.respond) return null;
+    const blockers = BLOCKERS[p.action];
+    return blockers?.length ? blockers.map(charName).join(' or ') : null;
+  });
   /** What happens when nobody steps in before the clock runs out. */
   let goesThrough = $derived.by(() => {
     const p = view.pending;
     if (!view.window || !p) return '';
+    if (blockNext) return 'Your chance to block comes';
     if (view.window.kind === 'challenge-block') return 'The block stands';
     return `${cap(whose(view.actorId))} ${ACTION_INFO[p.action].name} goes through`;
   });
@@ -136,6 +148,9 @@
       if (!option) return 'Pick an action.';
       if (option.targets.length && !target) return `Pick who to ${ACTION_INFO[option.action].name.toLowerCase()}.`;
       return `${ACTION_INFO[option.action].effect}.${option.bluff ? ' This is a bluff.' : ''}`;
+    }
+    if (blockNext && onTable) {
+      return `Let it go and you can block as the ${blockNext} next. Challenge only if you think ${name(onTable.by)} doesn’t have the ${charName(onTable.character)}.`;
     }
     if (me?.respond && onTable && me.respond.challenge) {
       return `If ${name(onTable.by)} ${verb(onTable.by, 'has', 'have')} the ${charName(onTable.character)}, challenging costs you a card. If not, ${verb(onTable.by, 'they lose', 'you lose')} one.`;
@@ -295,7 +310,7 @@
                 Block as {charName(block.character)}{block.bluff ? ' (bluff)' : ''}
               </Button>
             {/each}
-            <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'pass', windowId })}>Let it go</Button>
+            <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'pass', windowId })}>{blockNext ? 'Let it go, block next' : 'Let it go'}</Button>
           </div>
           {#if me.respond.canWait}
             <button type="button" class="moment" disabled={pending} onclick={() => send({ type: 'wait', windowId })}>
