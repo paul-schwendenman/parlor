@@ -343,7 +343,7 @@
             </Button></div>
           {/if}
         {:else if me?.exchangeOptions}
-          <div class="keep" role="group" aria-label="Cards to keep" style:--cols={me.exchangeOptions.length === 4 ? 2 : me.exchangeOptions.length}>
+          <div class="keep" class:pairs={me.exchangeOptions.length === 4} role="group" aria-label="Cards to keep">
             {#each me.exchangeOptions as character, i (i)}
               {@const yours = i < me.exchangeOwn}
               <span class="option">
@@ -448,19 +448,19 @@
 <style>
   .stage { width: 100%; display: grid; gap: 12px; justify-items: center; text-align: center; }
   .stage p { margin: 0; }
-  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: 96px; position: relative; }
+  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: min(6rem, 46vw); position: relative; }
   .claim figcaption { margin-top: 6px; font-weight: 800; font-size: .9rem; }
   /* The verdict is stamped across the foot of the card, a little askew, like ink on a court document. */
-  .stamp { position: absolute; top: calc(var(--card-w) * 1.42 - 36px); left: 50%; translate: -50% 0; rotate: -5deg; white-space: nowrap;
+  .stamp { position: absolute; top: calc(var(--card-w) * 1.42 - 2.25rem); left: 50%; translate: -50% 0; rotate: -5deg; white-space: nowrap;
     padding: 3px 10px; border: 2px solid var(--color-espresso); border-radius: 6px; font-family: var(--font-heading); font-weight: 900;
-    font-size: .8rem; letter-spacing: .02em; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
+    font-size: .8rem; letter-spacing: .02em; box-shadow: 0 2px 6px rgb(0 0 0 / .3); }
   .claim.challenged .stamp { background: var(--color-mustard); color: var(--color-espresso); }
   .claim.proved .stamp { background: var(--color-cream); color: var(--color-forest-deep); }
   .claim.bluff .stamp { background: var(--color-terracotta); color: var(--color-cream); }
   .goes { font-weight: 700; }
   .confirm { display: contents; }
   /* The court deck: three backs stacked a little askew, cream-edged on the espresso table. */
-  .court { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; --card-w: 58px; --card-back: var(--color-espresso); }
+  .court { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; --card-w: 3.625rem; --card-back: var(--color-espresso); }
   .pile { display: grid; }
   .pile > :global(.card) { grid-area: 1 / 1; border-color: var(--color-cream); }
   .pile > :global(:nth-child(1)) { transform: rotate(-7deg) translate(-4px, 2px); }
@@ -472,28 +472,28 @@
   .menu { display: grid; gap: 12px; width: 100%; max-width: 420px; }
   .menu-group { display: grid; gap: 6px; }
   .menu-label { font-weight: 800; font-size: .8rem; color: var(--surface-muted); text-align: left; }
-  .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  /* Two columns while the labels fit; at large text sizes each action takes its own row. */
+  .picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 6px; }
   .picker > .pick:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pick { display: grid; }
   .pick > :global(.btn) { width: 100%; }
   .act { display: inline-flex; align-items: center; gap: 6px; }
   .act :global(.mark) { font-size: 1.1em; flex-shrink: 0; }
   /* A claim you hold is filled in butter; a bluff keeps the plain outline and says so. */
-  .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: rgba(243, 226, 182, .14); }
-  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 22vw, 104px); }
+  .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: color-mix(in srgb, var(--color-mustard-tint) 14%, transparent); }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
-  .keep { display: grid; grid-template-columns: repeat(var(--cols), auto); justify-content: center; gap: 10px; --card-w: clamp(90px, 25vw, 104px); }
+  .keep { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: min(6.5rem, 42vw); --card-lift: 0px; }
+  .keep.pairs { max-width: calc(var(--card-w) * 2 + 10px); }
   .option { display: grid; justify-items: center; gap: 4px; }
-  /* A picked option stays in place (fill and heavier rule mark it), so it never covers its Yours / Drawn label. */
-  .keep :global(.face.selected), .keep :global(.face.selected:hover) { transform: none; }
   .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
   .origin.drawn { color: var(--color-mustard); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
-  .hand .row { --card-w: clamp(104px, 30vw, 124px); gap: 12px; }
+  .hand .row { --card-w: min(clamp(6.5rem, 30vw, 7.75rem), 44vw); gap: 12px; }
   .picker :global(.btn) { display: grid; justify-items: center; align-content: center; gap: 1px; line-height: 1.15; }
   .act-note { font-size: .75rem; font-weight: 700; opacity: .8; }
   .moment { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; font: inherit; font-size: .9rem;
-    font-weight: 700; color: var(--surface-ink); background: rgba(253, 246, 236, .08); border: 2px dashed var(--surface-muted);
+    font-weight: 700; color: var(--surface-ink); background: color-mix(in srgb, var(--color-cream) 8%, transparent); border: 2px dashed var(--surface-muted);
     border-radius: 999px; cursor: pointer; }
   .moment svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
   .moment .plus { color: var(--color-mustard); font-weight: 800; }
@@ -523,9 +523,7 @@
   .reveal-all li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 12px;
     border: 2px solid var(--color-espresso); border-radius: 14px; background: var(--color-paper); }
   .who { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .final-cards { display: flex; gap: 4px; grid-row: span 2; --card-w: 34px; }
-  .final-cards :global(.face.spent::after) { display: none; }
-  .final-cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.62); }
+  .final-cards { display: flex; gap: 4px; grid-row: span 2; --card-w: 34px; --card-mark: .62; --card-strike: none; }
   .tally { font-size: .85rem; color: var(--color-ink-muted); }
   .coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .coin { width: 16px; height: 16px; fill: var(--color-mustard); stroke: var(--color-espresso); stroke-width: 1.5; }
@@ -533,15 +531,11 @@
   .target-tag { margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--color-mustard); color: var(--color-espresso); font-size: .75rem; font-weight: 800; }
   .seats li { display: flex; align-items: center; gap: 6px; }
   .seats li > :global(:first-child) { flex: 1; min-width: 0; }
-  .cards { display: flex; gap: 3px; --card-w: 32px; }
-  /* Small backs read as heavy boxes at full stroke: thinner rules keep them cards, not holes. */
-  .cards :global(.back) { border-width: 1.5px; padding: 3px; }
-  .cards :global(.back-inset) { border-width: 1px; border-radius: 3px; background-image: none; }
-  /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card. */
-  .cards :global(.face.spent::after) { display: none; }
-  .cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.66); }
+  /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card;
+     backs this small skip the pattern so they read as cards, not holes. */
+  .cards { display: flex; gap: 3px; --card-w: 32px; --card-mark: .66; --card-strike: none; --card-back-pattern: none; }
   .hand { display: grid; justify-items: center; gap: 10px; }
   /* The hand is where to act: the board kit's mustard ring, as on target seats. */
-  .hand.choose :global(.face.playable:not(.selected)) { outline: 3px solid var(--color-mustard, #D4A843); outline-offset: 3px; }
+  .hand.choose { --card-ring: 3px solid var(--color-mustard); }
   .out-note { margin: 0; font-weight: 700; text-align: center; }
 </style>
