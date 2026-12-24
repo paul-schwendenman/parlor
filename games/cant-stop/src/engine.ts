@@ -42,7 +42,8 @@ export class CantStopEngine {
   }
 
   get currentPhase() { return this.phase; }
-  get revealing() { return this.phase === 'busted'; }
+  /** A bust or a claim is on show; the turn passes when it has been seen. */
+  get revealing() { return this.phase === 'busted' || this.phase === 'claimed'; }
   private get seat() { return this.seats[this.active]; }
   private get board(): Board {
     return { runners: this.runners, markers: this.seat.markers, claimed: this.claimedBy };
@@ -106,10 +107,9 @@ export class CantStopEngine {
             for (const other of this.seats) delete other.markers[column];
           }
         }
-        if (this.claims(seat.id).length >= this.goal) {
-          this.winnerId = seat.id;
-          this.phase = 'game-over';
+        if (claimed.length) {
           this.runners = {};
+          this.phase = 'claimed';
           return;
         }
         this.endTurn();
@@ -133,7 +133,10 @@ export class CantStopEngine {
   }
 
   advanceReveal() {
-    if (this.revealing) this.endTurn();
+    if (!this.revealing) return;
+    if (this.claims(this.seat.id).length < this.goal) return this.endTurn();
+    this.winnerId = this.seat.id;
+    this.phase = 'game-over';
   }
 
   automaticMove(): (() => void) | undefined {

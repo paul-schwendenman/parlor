@@ -21,8 +21,8 @@ it('makes you use both sums when they fit and choose one when only one runner is
   expect(pairingOptions([2, 2, 4, 5], board({ runners: { 5: 1, 7: 1 } }))[0].moves).toEqual([[4], [9]]);
   expect(pairingOptions([3, 4, 4, 5], board({ runners: { 7: 1, 5: 1 } }))[0].moves).toEqual([[7, 9]]);
   expect(pairingOptions([3, 3, 3, 3], board({ runners: { 7: 1, 5: 1 } }))[0].moves).toEqual([[6, 6]]);
-  expect(pairingOptions([2, 2, 2, 2], board({ runners: { 4: 6 } }))[0].moves).toEqual([[4]]);
-  expect(pairingOptions([1, 1, 4, 5], board({ claimed: { 2: 'b' } }))[0]).toMatchObject({ moves: [[9]] });
+  expect(pairingOptions([2, 2, 2, 2], board({ runners: { 4: 6 } }))[0]).toMatchObject({ moves: [[4]], fits: [true, false], reason: 'One space left on 4' });
+  expect(pairingOptions([1, 1, 4, 5], board({ claimed: { 2: 'b' } }))[0]).toMatchObject({ moves: [[9]], fits: [false, true], reason: '2 is claimed' });
   expect(pairingOptions([1, 1, 1, 1], board({ claimed: { 2: 'a' } }))[0]).toMatchObject({ moves: [], reason: '2 is claimed' });
   expect(pairingOptions([1, 1, 5, 5], board({ runners: { 7: 1, 8: 1, 9: 1 } }))[0]).toMatchObject({ moves: [], reason: 'No runners left' });
 });
@@ -65,6 +65,11 @@ it('claims a column on stop, removes rival markers, and loses unstopped climbs o
   game.act('a', { type: 'place', columns: [2, 2] });
   expect(game.view().runners).toEqual({ 2: 3 });
   game.act('a', { type: 'stop' });
+  // The claim is on show before the turn passes.
+  expect(game.view()).toMatchObject({ phase: 'claimed', activePlayerId: 'a', runners: {}, claimedBy: { 2: 'a' }, winnerId: null });
+  expect(game.view('a').canAct).toBe(false);
+  expect(() => game.act('b', { type: 'roll' })).toThrow('not your turn');
+  game.advanceReveal();
   let view = game.view();
   expect(view.claimedBy).toEqual({ 2: 'a' });
   expect(view.players.map(({ markers }) => markers)).toEqual([{ 9: 1 }, {}]);
@@ -101,6 +106,7 @@ it('keeps a public history of how each turn ended', () => {
   game.act('b', { type: 'roll' });
   game.act('b', { type: 'place', columns: [2] });
   game.act('b', { type: 'stop' });
+  game.advanceReveal();
   turn('a', [7, 7]);
   game.act('a', { type: 'roll' });
   expect(game.view().log).toEqual([
@@ -119,6 +125,8 @@ it('wins on the third claimed column', () => {
   game.act('a', { type: 'place', columns: [2] });
   expect(game.view()).toMatchObject({ stopWins: true, certainBust: false });
   game.act('a', { type: 'stop' });
+  expect(game.view()).toMatchObject({ phase: 'claimed', winnerId: null });
+  game.advanceReveal();
   expect(game.view()).toMatchObject({ phase: 'game-over', winnerId: 'a', activePlayerId: null });
   expect(() => game.act('b', { type: 'roll' })).toThrow('over');
 });

@@ -7,6 +7,7 @@
     "./meta": "./src/meta.ts",
     "./server-definition": "./src/definition.ts",
     "./rules": "./src/rules.ts",
+    "./reveal": "./src/reveal.svelte.ts",
     "./column-board": "./src/ColumnBoard.svelte",
     "./game-view": "./src/GameView.svelte"
   },

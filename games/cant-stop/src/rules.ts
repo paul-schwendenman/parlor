@@ -13,7 +13,9 @@ export interface PairingOption {
   sums: [number, number];
   /** [] unusable, [[a, b]] both, [[a]] one, [[a], [b]] choose one. */
   moves: Move[];
-  /** Why a pairing places nothing, for the dimmed row. */
+  /** Which totals move a runner, matching `sums`. */
+  fits: [boolean, boolean];
+  /** Why a total cannot be used, when one can't. */
   reason?: string;
 }
 
@@ -78,7 +80,13 @@ export function pairingOptions(dice: readonly number[], board: Board): PairingOp
     const [a, b] = [...sums].sort((x, y) => x - y) as [Column, Column];
     const singles: Move[] = a === b ? [[a]] : [[a], [b]];
     const moves: Move[] = tryPlace([a, b], board) ? [[a, b]] : singles.filter((move) => tryPlace(move, board));
-    return { pairs, sums, moves, reason: moves.length ? undefined : [...new Set([a, b].map((c) => unusable(c, board)))].join(', ') };
+    const usable = (sum: number) => moves.some((move) => (move as number[]).includes(sum));
+    // A double with one space left moves once: the second pair is spare.
+    const fits: PairingOption['fits'] = [usable(sums[0]), usable(sums[1]) && !(a === b && moves[0].length === 1)];
+    const blocked = [a, b].filter((c) => !usable(c));
+    const reason = blocked.length ? [...new Set(blocked.map((c) => unusable(c, board)))].join(', ')
+      : fits[1] ? undefined : `One space left on ${a}`;
+    return { pairs, sums, moves, fits, reason };
   });
 }
 

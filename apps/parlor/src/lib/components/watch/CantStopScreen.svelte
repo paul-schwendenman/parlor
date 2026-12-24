@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GameView } from '@parlor/game-types';
   import ColumnBoard from '@parlor/cant-stop/column-board';
+  import { bustReveal } from '@parlor/cant-stop/reveal';
   import { list, moveLabel, spaces } from '@parlor/cant-stop/rules';
   import { DiceTray, Felt, PipDie, seatTone } from '@parlor/ui';
   import MoveLog, { type LogLine } from './MoveLog.svelte';
@@ -11,21 +12,24 @@
   let { view }: { view: CantStop } = $props();
 
   let over = $derived(view.phase === 'game-over');
-  let busted = $derived(view.phase === 'busted');
+  const bust = bustReveal(() => view);
   let active = $derived(view.players.find(({ id }) => id === view.activePlayerId));
   let winner = $derived(view.players.find(({ id }) => id === view.winnerId));
   let lastEvent = $derived(view.log.at(-1));
 
   let title = $derived(
     over ? `${winner?.name} wins!`
-      : busted ? `${active?.name} busts!`
+      : bust.busted ? `${active?.name} busts!`
+      : view.phase === 'claimed' && lastEvent?.kind === 'stop' ? `${active?.name} claims ${list(lastEvent.claimed)}!`
       : `${active?.name}’s turn`,
   );
   let detail = $derived.by(() => {
     if (over) return `Claimed ${list(winner?.claimed ?? [])}`;
-    if (busted) return lastEvent?.kind === 'bust' && lastEvent.lost ? `${spaces(lastEvent.lost)} lost` : 'Nothing to lose yet';
+    if (bust.landing) return 'Rolling…';
+    if (view.phase === 'claimed') return `${active?.claimed.length} of ${view.goal} columns`;
+    if (bust.busted) return lastEvent?.kind === 'bust' && lastEvent.lost ? `${spaces(lastEvent.lost)} lost` : 'Nothing to lose yet';
     if (view.phase === 'first-roll') return 'Ready to roll';
-    if (view.phase === 'choosing') return 'Choosing a pair';
+    if (view.phase === 'choosing') return 'Choosing a move';
     return view.stopWins ? 'Stop now to win!' : 'Roll again or stop?';
   });
 
@@ -54,7 +58,7 @@
       {#if !over}
         <div class="roll">
           <DiceTray dice={view.dice ?? []} count={4} rollId={view.rollId} rolledAt={Array(4).fill(view.rollId)} />
-          {#if view.pairings && view.dice}
+          {#if view.pairings && view.dice && !bust.landing}
             <ul class="pairings" aria-label="Pairings">
               {#each view.pairings as option, index (index)}
                 <li class:unusable={!option.moves.length}>

@@ -71,17 +71,17 @@
                 <svg class="flag" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V4M7 4h11l-3 4 3 4H7" /></svg>
               {/if}
               {#if here.length}
-                <span class="markers" class:beside={runner === space || here.length > 2} style:--count={here.length}>
+                <span class="markers" class:shared={runner === space || here.length > 1} class:under={runner === space} style:--count={here.length} data-count={here.length}>
                   {#each here as player (player.id)}
-                    <span class="marker corner-{player.seat} {seatTone(player.seat)}"
-                      in:scale={{ start: 1.6, duration: still ? 0 : 420, easing: cubicOut }}>{initial(player.name)}</span>
+                    <span class="marker {seatTone(player.seat)}"
+                      in:scale={{ start: 1.6, duration: still ? 0 : 420, easing: cubicOut }}><b>{initial(player.name)}</b></span>
                   {/each}
                 </span>
               {/if}
             </div>
           {/each}
           {#if runner && !owner}
-            <span class="runner" class:summit={runner === HEIGHT[column]} style:--at={busted ? 1 : runner}></span>
+            <span class="runner" class:crowded={view.players.some(({ markers }) => markers[column] === runner)} class:summit={runner === HEIGHT[column]} style:--at={busted ? 1 : runner}></span>
           {/if}
           {#if preview && previewed.includes(column)}
             <span class="runner ghost" style:--at={preview[column]}></span>
@@ -118,16 +118,13 @@
   .cell.reach { background: var(--color-mustard-tint); box-shadow: inset 0 0 0 3px var(--color-mustard); }
   .flag { grid-area: 1 / 1; width: calc(var(--row) * .66); fill: none; stroke: var(--color-ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  .markers { grid-area: 1 / 1; display: flex; justify-content: center; gap: 2px; width: 100%;
-    --piece: min(calc(var(--row) * .84), calc(7.6cqi / min(var(--count), 2))); }
+  .markers { grid-area: 1 / 1; display: grid; place-items: center; --piece: min(calc(var(--row) * .84), 7.6cqi); }
   .marker { display: grid; place-items: center; flex: none; box-sizing: border-box; width: var(--piece); height: var(--piece);
     border: 2px solid var(--color-espresso); border-radius: 50%; background: var(--tone); color: var(--tone-ink);
     font: 900 calc(var(--piece) * .54)/1 var(--font-heading); }
-  /* Sharing a space with a runner: each seat steps aside to its own corner. */
-  .markers.beside { position: absolute; inset: 0; z-index: 1; --piece: min(calc(var(--row) * .46), 3.4cqi); }
-  .beside .marker { position: absolute; }
-  .corner-0 { top: 2px; left: 2px; } .corner-1 { top: 2px; right: 2px; }
-  .corner-2 { bottom: 2px; left: 2px; } .corner-3 { bottom: 2px; right: 2px; }
+  /* A shared space is split between its players, edge to edge, always in seat order. */
+  .markers.shared { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; place-items: stretch; }
+  .shared .marker { width: auto; height: auto; border: 0; border-radius: 0; font-size: min(calc(var(--row) * .6), calc(8.4cqi / var(--count) * .8)); }
 
   .runner { position: absolute; left: 50%; bottom: 0; box-sizing: border-box; width: calc(var(--row) * .8); height: calc(var(--row) * .8);
     margin-left: calc(var(--row) * -.4); margin-bottom: calc(var(--row) * .08);
@@ -136,6 +133,8 @@
     /* The frame eats a little of each row. */
     transform: translateY(calc((var(--at) - 1) * (var(--row) - 5px / var(--height)) * -1));
     transition: transform .45s cubic-bezier(.22, 1, .36, 1), opacity .3s ease; }
+  /* Smaller, so the colours it shares the space with show either side. */
+  .runner.crowded { width: calc(var(--row) * .62); height: calc(var(--row) * .62); margin-left: calc(var(--row) * -.31); margin-bottom: calc(var(--row) * .17); box-shadow: 0 0 0 2px var(--color-paper); }
   .runner.ghost { opacity: .6; border-style: dashed; box-shadow: none; }
   .runner.summit { background: var(--color-mustard); box-shadow: none; }
   /* A bust: a beat to read the dice, then everything climbed this turn comes down. */
@@ -148,8 +147,12 @@
     font-family: var(--font-heading); font-weight: 900;
     font-size: clamp(.62rem, min(4.4cqw, calc(var(--row) * var(--height) / var(--chars) * 1.08)), 4rem); }
 
+  /* Under about 9px a letter is a smudge: colour and order carry it. */
+  .under b { display: none; }
+  @container (max-width: 520px) { .shared[data-count='3'] b, .shared[data-count='4'] b { display: none; } }
+
   .number { display: grid; place-items: center; height: max(calc(var(--row) * .78), 1.15rem); border: 2px solid transparent; border-radius: 999px;
-    font: 900 clamp(.95rem, calc(var(--row) * .62), 2.4rem)/1 var(--font-heading); font-variant-numeric: tabular-nums; }
+    font: 900 clamp(.95rem, min(calc(var(--row) * .62), 5.4cqi), 2.4rem)/1 var(--font-heading); font-variant-numeric: tabular-nums; }
   .number.live { border-color: var(--color-espresso); background: var(--color-mustard); color: var(--color-espresso); }
   @media (prefers-reduced-motion: reduce) {
     .runner, .cell, .mountain li, .busted .runner, .busted .cell.risk { transition: none; }

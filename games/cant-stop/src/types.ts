@@ -1,6 +1,6 @@
 import type { Column, ColumnMap, Move, PairingOption } from './rules.js';
 
-export type CantStopPhase = 'first-roll' | 'choosing' | 'deciding' | 'busted' | 'game-over';
+export type CantStopPhase = 'first-roll' | 'choosing' | 'deciding' | 'busted' | 'claimed' | 'game-over';
 export type CantStopAction = { type: 'roll' } | { type: 'place'; columns: Move } | { type: 'stop' };
 
 /** How a turn ended, for the shared screen's move log. Rolls and moves show on the board itself. */

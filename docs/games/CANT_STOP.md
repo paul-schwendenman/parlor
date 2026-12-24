@@ -206,7 +206,7 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 | `stop` | `hasExactKeys(['type'])` | phase `deciding`; `canStop` | Commit runners to markers; claim topped columns (remove others' markers in those columns); win check; else advance seat, reset runners/dice/lastMove, `turn++`, `first-roll`. |
 
 **Timing / reveals (`definition.ts` `drive`, copy Hearts):**
-- `busted` → `advanceReveal()` after **2800 ms** (the dice and the stranded runners stay visible).
+- `busted` → `advanceReveal()` after **2600 ms** (the dice and the stranded runners stay visible).
 - Bot / stand-in steps every **700 ms**, slower than Hearts' 400 ms so humans can follow roll → choose → roll. Recompute `automaticMove()` inside the callback.
 - No reveal phase for Stop. The client animates the commit from the view diff.
 - Stop on a fresh roll isn't possible: you can't stop in `choosing`, because a usable roll has to be used.
@@ -242,15 +242,17 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 **Reworked 2026-12-23** after a critique of the first version. This describes what ships.
 
 **Board:** `ColumnBoard.svelte`, shared by phones and the shared screen, so a column looks the same everywhere. Paper columns stand on felt as a stepped peak. Its row height comes from `--row`, sized so the board and controls fit the screen together.
-- **Markers:** a disc in the seat colour with the player's initial. Three or more in a space, or one sharing with a runner, take fixed corners by seat.
+- **Markers:** a disc in the seat colour with the player's initial. Players sharing a space split it into bands of their colours, always in seat order, and a runner there shrinks so the bands show either side. Letters are left out where they would be too small to read.
 - **Runners:** cream discs that slide up their column, mustard at the top. Spaces climbed this turn are tinted in the player's colour. On a bust the runners fall and the tint drains.
+- **A claim is held on show** (phase `claimed`, 2.6s, like a bust) with "You claimed 7!" and the count, before the turn passes or the game ends. A bust is announced once the dice have landed.
 - **Claimed column:** a banner in the claimer's colour with their name running up it. The column number stays.
 - **Corners of the peak:** spare runners on the left, the four dice on the right.
 
-**Controls:** one dock, stuck to the bottom of a phone and beside the board from 760px. It keeps one height through a player's turn, so nothing jumps.
-- **Choosing:** one tile per different pair of totals. Tapping a tile only selects and previews it; a separate Move button confirms. If only one move fits, it starts selected. A split pairing holds two buttons. An unusable one says why.
+**Controls:** one dock, stuck to the bottom of a phone. From 700px wide the board takes the full height and the banner, seats, dock and latest turns stack beside it; a phone on its side uses the same layout. It keeps one height through a player's turn, so nothing jumps.
+- **Choosing:** one tile per different pair of totals. Tapping a tile only selects and previews it; a separate Move button confirms. If only one move fits, it starts selected. Each pair shows its dice with their total below, and a total that can't be used is struck through with the reason. With one runner left, a pairing splits into two buttons with "or" between them.
 - **Stop is always on the left and the next step (Roll or Move) on the right.** For 500ms after a player's own action, and while taps keep coming, taps are ignored, so a repeated tap can't roll or stop by accident.
-- **Roll or stop:** the buttons say what is at stake ("Risk 5 spaces", "Bank 5 spaces", "Claim 7"). Stop becomes the main button when it wins or when rolling is certain to bust. No odds are shown.
+- **Roll or stop:** the buttons say what is at stake ("Risk 5 spaces", "Bank 5 spaces", "Claim 7"). Stop becomes the main button whenever a runner is at the top of a column. No odds are shown.
+- **Game over:** the final board stays below the standings, with the winner's columns ringed.
 - **Between turns:** the dock says how the last turn ended.
 - **Keyboard and screen reader:** after each action, focus moves to the next control. The banner reads out the roll and the possible moves.
 
