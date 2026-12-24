@@ -23,6 +23,7 @@
   /** An action still unanswered after a moment, so its button can say so. */
   let slow = $state<YahtzeeAction['type'] | null>(null);
   let landedAt = 0;
+  let pickedAt = 0;
   let error = $state('');
   let selected = $state<Category | null>(null);
   let localHeld = $state<boolean[] | null>(null);
@@ -81,7 +82,7 @@
     if (last?.bonus) return `${who} earned a Yahtzee bonus!`;
     if (last?.category === 'yahtzee' && last.points) return `${who} scored a Yahtzee!`;
     if (last) return last.points ? `${who} scored ${last.points}` : `${who} scratched ${LABELS[last.category]}`;
-    if (fiveAlike && bonus) return mine ? `Another Yahtzee! +${YAHTZEE_BONUS}` : `${who} rolled another Yahtzee! +${YAHTZEE_BONUS}`;
+    if (fiveAlike && bonus) return mine ? `Another Yahtzee! Worth +${YAHTZEE_BONUS}` : `${who} rolled another Yahtzee!`;
     if (fiveAlike) return `${who} rolled a Yahtzee!`;
     if (!mine) return `${active?.name}’s turn`;
     return view.dice ? `Your turn · ${rolls}` : 'Your turn';
@@ -146,7 +147,12 @@
   }
 
   function pick(category: Category) {
-    if (!pending) selected = selected === category ? null : category;
+    if (pending) return;
+    // The second half of a double tap must not undo the pick.
+    const again = performance.now() - pickedAt < 400;
+    pickedAt = performance.now();
+    if (selected !== category) selected = category;
+    else if (!again) selected = null;
   }
 
   // Rolling and scoring retire the button that was pressed. Keyboard players
@@ -228,7 +234,7 @@
     <ul class="seats" bind:this={seats} aria-label="Players. Pick one to see their scorecard.">
       {#each view.players as player, seat (player.id)}
         <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-          you={player.id === playerId} active={player.id === view.activePlayerId} stat={`${player.total} pts`}
+          you={player.id === playerId} active={player.id === view.activePlayerId} stat={`${player.total} ${player.total === 1 ? 'pt' : 'pts'}`}
           viewable viewing={player.id === shown.id}
           onclick={() => (viewing = viewing === player.id || player.id === view.myId ? null : player.id)} /></li>
       {/each}
@@ -279,7 +285,7 @@
           {#if choice}
             {#if view.canRoll}<Button variant="secondary" onclick={() => send({ type: 'roll' })}>{slow === 'roll' ? 'Rolling…' : 'Roll again'}</Button>{/if}
             <Button shout onclick={() => send({ type: 'score', category: choice.category })}>
-              {slow === 'score' ? 'Scoring…' : choice.points ? `Score ${choice.points}` : 'Scratch for 0'}
+              {slow === 'score' ? 'Scoring…' : bonus ? `Score ${choice.points} + ${YAHTZEE_BONUS}` : choice.points ? `Score ${choice.points}` : 'Scratch for 0'}
             </Button>
           {:else if fiveAlike && view.canRoll}
             <Button variant="secondary" onclick={() => send({ type: 'roll' })}>{slow === 'roll' ? 'Rolling…' : 'Roll again'}</Button>
@@ -304,7 +310,7 @@
 
   /* One scrolling row on phones, so the sheet stays near the top. The padding leaves room for focus rings. */
   .seats { position: relative; display: flex; gap: 6px; margin: -7px -16px; padding: 7px 16px; overflow-x: auto; scrollbar-width: none; }
-  .seats li { flex: none; max-width: 240px; }
+  .seats li { flex: none; max-width: 15rem; }
   .seats li:first-child { margin-left: auto; }
   .seats li:last-child { margin-right: auto; }
 
@@ -347,12 +353,13 @@
     font: 900 1.1875rem/1 var(--font-heading); font-variant-numeric: tabular-nums; }
   .filled { background: var(--color-linen); }
 
-  button.box { cursor: pointer; outline: 1.5px dashed var(--rule); outline-offset: -4px; border-radius: 9px; }
+  button.box { cursor: pointer; outline: 1.5px dashed color-mix(in srgb, var(--color-espresso) 60%, transparent); outline-offset: -4px; border-radius: 9px; }
   button.box .mark { border-left-color: transparent; color: var(--color-ink-muted); font-weight: 700; }
-  button.pays { outline: 2.5px solid var(--color-mustard); outline-offset: -3.5px; }
+  /* Mustard alone is faint on paper, so an ink hairline edges the ring. */
+  button.pays { outline: 3px solid var(--color-mustard); outline-offset: -4px; box-shadow: inset 0 0 0 1px var(--color-espresso); }
   button.pays .mark, button.picked .mark { color: var(--color-espresso); font-weight: 900; }
-  button.picked { background: var(--color-mustard-tint); outline: 2.5px solid var(--color-espresso); outline-offset: -3.5px; }
-  button.box:disabled { cursor: default; outline: none; color: var(--color-ink-muted); }
+  button.picked { background: var(--color-mustard-tint); box-shadow: none; outline: 2.5px solid var(--color-espresso); outline-offset: -3.5px; }
+  button.box:disabled { cursor: default; outline: none; box-shadow: none; color: var(--color-ink-muted); }
   button.box:focus-visible { outline: 3px solid var(--color-espresso); outline-offset: -3px; }
   @media (hover: hover) { button.box:not(:disabled, .picked):hover { background: var(--color-linen); } }
 
@@ -379,7 +386,6 @@
   .bar :global(.btn.shout) { flex: 1; }
   @media (max-width: 379px) {
     .box { padding-left: 7px; font-size: .875rem; }
-    small { font-size: .6875rem; }
     .mark { width: 1.8em; }
     .bar :global(.btn) { padding: 0 14px; font-size: 1rem; }
   }
@@ -389,8 +395,10 @@
   .compare:focus-visible { outline: 3px solid var(--color-espresso); outline-offset: -3px; }
   .compare table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
   .compare th, .compare td { padding: 4px; text-align: center; border-bottom: 1px solid var(--rule); }
-  .compare th[scope='row'], .compare .corner { position: sticky; left: 0; padding-left: 12px; background: var(--color-paper); text-align: left; white-space: nowrap; }
-  .compare thead th { max-width: 5.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compare th[scope='row'], .compare .corner { position: sticky; left: 0; padding-left: 12px; background: var(--color-paper); text-align: left; }
+  /* Labels hold one line until larger text would crowd out the scores. */
+  .compare th[scope='row'] { min-width: min(8.4em, 37vw); line-height: 1.15; }
+  .compare thead th { max-width: 8em; vertical-align: bottom; line-height: 1.15; overflow-wrap: break-word; hyphens: auto; }
   .compare .band th, .compare .band td { background: var(--color-linen); }
   .compare .total { font-weight: 900; }
 
@@ -417,6 +425,8 @@
   @media (min-width: 900px), (min-width: 700px) and (max-height: 500px) {
     .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto 1fr; gap: 12px 20px; align-items: start; }
     .sheet:not(.results) { grid-area: 1 / 2 / span 2; }
+    /* Five dice and their gaps across the narrower column. Not cqi: Safari then ignores the turn of the phone. */
+    .dice { --die-size: min(60px, ((100vw - 52px) / 2.2 - 61px) / 5); }
     .bar { top: 8px; bottom: auto; grid-area: 2 / 1; padding: 0; }
     .bar [role='alert'] { order: 1; }
     .box { scroll-margin-bottom: 12px; }

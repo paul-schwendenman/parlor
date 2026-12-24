@@ -26,7 +26,8 @@ test('a Yahtzee player rolls, holds, and scores a box', async ({ page }) => {
   await tray.getByRole('button').first().click();
   await expect(tray.getByRole('button', { pressed: true })).toHaveCount(1);
   const card = page.getByRole('region', { name: 'Your scorecard' });
-  await card.getByRole('button', { name: /^Chance, \d+ points/ }).click();
+  // A double tap picks a box; its second half must not undo the pick.
+  await card.getByRole('button', { name: /^Chance, \d+ points/ }).dblclick();
   await page.getByRole('button', { name: /^Score \d+/ }).click();
   await expect(card.getByRole('listitem').filter({ hasText: 'Chance' })).toContainText(/\d/);
   await page.screenshot({ path: test.info().outputPath('board.png'), fullPage: true });
@@ -71,4 +72,22 @@ test('a rolled Yahtzee is picked, and a double tap cannot roll it away or score 
   await page.getByRole('button', { name: 'Score 50' }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toContain('"score"');
+});
+
+test('five dice stay on one row on a phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/games');
+  await page.getByRole('button', { name: 'Play Yahtzee', exact: true }).click();
+  await page.getByPlaceholder('Enter your name').fill('Alex');
+  await page.getByRole('button', { name: 'Create Room' }).click();
+  await page.getByRole('button', { name: /^Add bot to seat/ }).first().click();
+  await page.getByRole('button', { name: 'Start Game' }).click();
+  await page.getByRole('button', { name: 'Roll', exact: true }).click({ timeout: 20_000 });
+
+  const dice = page.getByRole('button', { name: /^Die \d showing/ });
+  await expect(dice).toHaveCount(5);
+  await expect.poll(async () => {
+    const tops = await dice.evaluateAll((all) => all.map((die) => die.getBoundingClientRect().top));
+    return Math.max(...tops) - Math.min(...tops);
+  }).toBeLessThan(20);
 });
