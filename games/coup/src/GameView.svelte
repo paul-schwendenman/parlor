@@ -446,7 +446,7 @@
     {/snippet}
 
 <style>
-  .stage { width: 100%; display: grid; gap: 12px; justify-items: center; text-align: center; }
+  .stage { width: 100%; container-type: inline-size; display: grid; gap: 12px; justify-items: center; text-align: center; }
   .stage p { margin: 0; }
   .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: min(6rem, 46vw); position: relative; }
   .claim figcaption { margin-top: 6px; font-weight: 800; font-size: .9rem; }
@@ -483,7 +483,8 @@
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
   .keep { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: min(6.5rem, 42vw); --card-lift: 0px; }
-  .keep.pairs { max-width: calc(var(--card-w) * 2 + 10px); }
+  /* Four options sit as two pairs, sized against the table so a pair always fits side by side. */
+  .keep.pairs { --card-w: min(6.5rem, calc((100cqi - 10px) / 2)); max-width: calc(var(--card-w) * 2 + 10px); }
   .option { display: grid; justify-items: center; gap: 4px; }
   .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
   .origin.drawn { color: var(--color-mustard); }
@@ -495,7 +496,7 @@
     font-weight: 700; color: var(--surface-ink); background: color-mix(in srgb, var(--color-cream) 8%, transparent); border: 2px dashed var(--surface-muted);
     border-radius: 999px; cursor: pointer; }
   .moment svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-  .moment .plus { color: var(--color-mustard); font-weight: 800; }
+  .moment .plus { color: var(--color-mustard); font-weight: 800; white-space: nowrap; }
   .moment:disabled { opacity: .5; cursor: default; }
   .hand-note { margin: 0; font-size: .85rem; color: var(--color-ink-muted); }
   .log { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px solid var(--color-linen); font-size: .85rem; color: var(--color-ink-muted); display: grid; gap: 4px; text-align: center; }
