@@ -6,6 +6,10 @@ on:
       - main
     tags:
       - 'v*'
+    # Docs-only pushes to main don't need CI or a new image. Tag pushes ignore this filter.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
 
 # Least privilege by default; only build-and-push is elevated (packages: write).
 permissions:
