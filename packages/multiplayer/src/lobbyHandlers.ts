@@ -487,6 +487,42 @@ export function setupLobbyHandlers(
     }
   });
 
+  socket.on('lobby:releaseAway', (targetId, callback) => {
+    try {
+      if (typeof callback !== 'function') return;
+      if (!allowSocketRequest(socket)) {
+        callback(false, RATE_LIMIT_MESSAGE);
+        return;
+      }
+      const roomCode = socket.data.roomCode;
+      if (!roomCode) {
+        callback(false, 'Not in a room');
+        return;
+      }
+      if (!roomManager.canManageRoom(roomCode, socket.data.playerId, socket.id)) {
+        callback(false, 'Only the host can do that');
+        return;
+      }
+      if (!isNonEmptyString(targetId)) {
+        callback(false, 'Invalid player id');
+        return;
+      }
+
+      const result = roomManager.releaseAwayPlayer(roomCode, targetId);
+      if (!result.success) {
+        callback(false, result.error);
+        return;
+      }
+
+      callback(true);
+      emitExpiry(io, roomManager, result.outcome, callbacks);
+    } catch (err) {
+      if (typeof callback === 'function') {
+        callback(false, toPublicError(err, 'Could not release the seat', context()).message);
+      }
+    }
+  });
+
   socket.on('lobby:transferHost', (targetId, callback) => {
     const ack = safeAck(callback);
     try {

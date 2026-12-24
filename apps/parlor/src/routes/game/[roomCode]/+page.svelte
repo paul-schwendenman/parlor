@@ -121,6 +121,7 @@
     {/if}
   </div>
 {:else}
+  <h1 class="sr-only">{gameName}</h1>
   <GameRenderer
     state={view}
     socket={getSocket()}
@@ -292,6 +293,7 @@
   /* Rules live in the same place in every game. Cream fill on the lid
      (DESIGN.md: pills on the lid are always cream-filled). */
   .rules-btn {
+    position: relative;
     flex-shrink: 0;
     width: 40px;
     height: 40px;
@@ -305,6 +307,13 @@
     justify-content: center;
     cursor: pointer;
     transition: background 0.2s ease, transform 0.1s ease;
+  }
+
+  /* A 44px hit area around the 40px circle, like its neighbours. */
+  .rules-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .rules-btn:hover {

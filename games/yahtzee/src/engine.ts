@@ -20,6 +20,7 @@ export class YahtzeeEngine {
   private held: boolean[] = Array<boolean>(DICE_COUNT).fill(false);
   private rollsUsed = 0;
   private rollId = 0;
+  private rolledAt: number[] = Array<number>(DICE_COUNT).fill(0);
   private lastScore: LastScore | null = null;
   private winnerIds: string[] = [];
 
@@ -60,9 +61,10 @@ export class YahtzeeEngine {
         if (this.rollsUsed >= ROLL_LIMIT) throw new GameRuleError('No rolls left. Pick a box.');
         if (this.rollsUsed && this.held.every(Boolean)) throw new GameRuleError('Release at least one die.');
         if (!this.dice) this.held = this.held.map(() => false);
+        this.rollId++;
+        this.rolledAt = this.rolledAt.map((at, i) => this.dice && this.held[i] ? at : this.rollId);
         this.dice = Array.from({ length: DICE_COUNT }, (_, i) => this.dice && this.held[i] ? this.dice[i] : this.random(6) + 1);
         this.rollsUsed++;
-        this.rollId++;
         return;
       case 'score': {
         if (!this.dice) throw new GameRuleError('Roll first.');
@@ -134,6 +136,7 @@ export class YahtzeeEngine {
       dice: this.dice ? [...this.dice] : null,
       held: [...this.held],
       rollId: this.rollId,
+      rolledAt: [...this.rolledAt],
       rollsUsed: this.rollsUsed,
       rollsLeft: ROLL_LIMIT - this.rollsUsed,
       scoreOptions: turn && scoring ? scoring.options : [],

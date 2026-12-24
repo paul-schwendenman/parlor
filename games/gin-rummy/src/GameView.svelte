@@ -75,11 +75,11 @@
       {#if result?.knocker && result.defender}
         <div class="reveal">
           <section>
-            <h3>{knocker?.name} · {result.knocker.deadwoodCount} deadwood</h3>
+            <h2>{knocker?.name} · {result.knocker.deadwoodCount} deadwood</h2>
             <MeldSpread melds={result.knocker.melds} deadwood={result.knocker.deadwood} />
           </section>
           <section>
-            <h3>{defender?.name} · {result.defender.deadwoodCount} deadwood</h3>
+            <h2>{defender?.name} · {result.defender.deadwoodCount} deadwood</h2>
             <MeldSpread melds={result.defender.melds} deadwood={result.defender.deadwood}
               layoffs={result.defender.layoffs.map(({ card }) => card)} />
           </section>
@@ -122,6 +122,6 @@
   .piles { width: 100%; gap: 22px; --card-w: 58px; }
   .piles > div { display: grid; justify-items: center; gap: 8px; font-weight: 800; }
   .melds, .reveal section { padding: 10px 12px; background: var(--color-linen); border-radius: 10px; --card-w: 36px; }
-  .melds p, h3 { margin: 0 0 7px; font-weight: 850; }
+  .melds p, h2 { margin: 0 0 7px; font-weight: 850; }
   .reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
 </style>

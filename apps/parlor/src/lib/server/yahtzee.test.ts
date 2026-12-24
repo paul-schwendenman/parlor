@@ -57,7 +57,9 @@ it('rolls, holds, and rejects bad moves without changing state', () => {
   expect(() => game.act('a', { type: 'roll' })).toThrow('Release');
   expect(JSON.stringify(game.view('a'))).toBe(before);
   game.act('a', { type: 'hold', held: [false, true, true, true, false] });
+  expect(game.view().rolledAt).toEqual([1, 1, 1, 1, 1]);
   game.act('a', { type: 'roll' });
+  expect(game.view().rolledAt).toEqual([2, 1, 1, 1, 2]);
   expect(game.view().dice).toEqual([5, 2, 3, 4, 5]);
   game.act('a', { type: 'score', category: 'smallStraight' });
   expect(game.view()).toMatchObject({ phase: 'scored', lastScore: { points: 30 } });
