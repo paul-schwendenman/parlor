@@ -28,6 +28,6 @@ test('a Coup player takes an action', async ({ page }) => {
   await expect(actions).toBeVisible();
   await actions.getByRole('button', { name: /^Income/ }).click();
   await page.getByRole('button', { name: 'Income: take 1 coin' }).click();
-  await expect(page.getByRole('list', { name: 'Recent moves' })).toContainText('Alex takes Income.');
+  await expect(page.getByRole('list', { name: 'Recent moves' })).toContainText('You take Income.');
   await page.screenshot({ path: test.info().outputPath('board.png'), fullPage: true });
 });

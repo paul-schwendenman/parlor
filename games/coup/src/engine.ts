@@ -1,26 +1,48 @@
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import {
-  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTER_INFO, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
+  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTER_INFO, CHARACTERS, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
   type Character, type CourtAction,
 } from './rules.js';
-import type { CoupActionMsg, CoupView, CourtPhase, LogEntry, WindowKind } from './types.js';
+import type { CoupActionMsg, CoupView, CourtPhase, LoseReason, WindowKind } from './types.js';
+
+/**
+ * A log line kept as parts so each viewer reads it in their own person:
+ * a seat number prints as its name (or "you"), and a [third, second] pair
+ * picks the verb that agrees with the seat just before it.
+ */
+type LogPart = string | number | readonly [string, string];
+interface LogLine { id: number; parts: LogPart[] }
+
+/** "a Duke", "an Assassin". */
+export function article(word: string) { return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`; }
 
 interface Card { character: Character; exposed: boolean }
-interface Seat { id: string; name: string; bot: boolean; connected: boolean; coins: number; hand: Card[]; out: boolean }
+interface Seat {
+  id: string; name: string; bot: boolean; connected: boolean; coins: number; hand: Card[]; out: boolean;
+  /** Public: how often each character has been claimed, and which were shown to be bluffs. */
+  claims: Partial<Record<Character, number>>;
+  disproved: Set<Character>;
+  /** Private until the game ends: claims made without the card, and how many were caught. */
+  bluffs: number;
+  caught: number;
+}
 interface Turn {
   actor: number;
   action: CourtAction;
   target: number | null;
   paid: number;
   block: { blocker: number; character: Character } | null;
-  challenge: { challenger: number; claimant: number; about: 'action' | 'block' } | null;
+  /** `proved` is null until the claimant shows the card (true) or gives one up (false). */
+  challenge: { challenger: number; claimant: number; about: 'action' | 'block'; proved: boolean | null } | null;
 }
-interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; deadlineAt: number | null }
+interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; extended: Set<number>; deadlineAt: number | null }
 
 export interface CoupOptions { windowSeconds: number | null; twoPlayerStartCoin: boolean }
 export const DEFAULT_OPTIONS: CoupOptions = { windowSeconds: 15, twoPlayerStartCoin: true };
 const GRACE_MS = 600;
+/** "I need a moment": how much time one player can add to a window, once. */
+export const MOMENT_MS = 15_000;
 
 export class CoupEngine {
   private readonly seats: Seat[];
@@ -38,7 +60,10 @@ export class CoupEngine {
   private afterReveal: (() => void) | null = null;
   private afterExpose: (() => void) | null = null;
   private exchangeOptions: Character[] | null = null;
-  private log: LogEntry[] = [];
+  /** How many of the exchange options came from the exchanger's hand (they come first). */
+  private exchangeOwn = 0;
+  private log: LogLine[] = [];
+  private loseReason: LoseReason | null = null;
   private logSeq = 0;
   private outOrder: string[] = [];
   private winnerId: string | null = null;
@@ -53,7 +78,7 @@ export class CoupEngine {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     const cards = fisherYatesShuffle(fullDeck(), random);
     this.seats = players.map((player) => ({
-      ...player, connected: true, coins: 2, out: false,
+      ...player, connected: true, coins: 2, out: false, claims: {}, disproved: new Set(), bluffs: 0, caught: 0,
       hand: cards.splice(0, 2).map((character) => ({ character, exposed: false })),
     }));
     this.deck = cards;
@@ -74,6 +99,9 @@ export class CoupEngine {
     this.startTurn();
   }
 
+  /** Test hook: the court deck's cards, top last. */
+  peekDeck() { return [...this.deck]; }
+
   get currentPhase() { return this.phase; }
   get revealing() { return this.phase === 'reveal'; }
   get deadline() { return this.humansPresent ? this.window?.deadlineAt ?? null : null; }
@@ -88,9 +116,27 @@ export class CoupEngine {
   private holds(seat: Seat, character: Character) { return this.hidden(seat).some((card) => card.character === character); }
   private name(i: number) { return this.seats[i].name; }
 
-  private note(text: string) {
-    this.log.push({ id: ++this.logSeq, text });
+  private note(...parts: LogPart[]) {
+    this.log.push({ id: ++this.logSeq, parts });
     if (this.log.length > 40) this.log.shift();
+  }
+
+  private recordClaim(i: number, character: Character) {
+    const seat = this.seats[i];
+    seat.claims[character] = (seat.claims[character] ?? 0) + 1;
+    if (!this.holds(seat, character)) seat.bluffs++;
+  }
+
+  private render(parts: LogPart[], viewer: number) {
+    let you = false;
+    const text = parts.map((part) => {
+      if (typeof part === 'number') {
+        you = part === viewer;
+        return you ? 'you' : this.name(part);
+      }
+      return typeof part === 'string' ? part : part[you ? 1 : 0];
+    }).join('');
+    return text.charAt(0).toUpperCase() + text.slice(1);
   }
 
   private startTurn() {
@@ -129,6 +175,7 @@ export class CoupEngine {
       case 'declare': return this.declare(i, msg.action, msg.targetId);
       case 'challenge': return this.respond(i, msg.windowId, 'challenge');
       case 'pass': return this.respond(i, msg.windowId, 'pass');
+      case 'wait': return this.wait(i, msg.windowId);
       case 'block': return this.respond(i, msg.windowId, 'block', msg.character);
       case 'prove': return this.prove(i);
       case 'expose': return this.expose(i, msg.index);
@@ -151,13 +198,15 @@ export class CoupEngine {
     this.seats[i].coins -= paid;
     this.turn = { actor: i, action, target, paid, block: null, challenge: null };
     const claim = CLAIM[action];
-    const verb = claim ? `claims ${CHARACTER_INFO[claim].name}: ${ACTION_INFO[action].name}` : action === 'coup' ? 'stages a Coup' : `takes ${ACTION_INFO[action].name}`;
-    this.note(`${this.name(i)} ${verb}${target !== null ? ` on ${this.name(target)}` : ''}.`);
+    if (claim) this.recordClaim(i, claim);
+    const verb = claim ? [`claims the ${CHARACTER_INFO[claim].name}: ${ACTION_INFO[action].name}`, `claim the ${CHARACTER_INFO[claim].name}: ${ACTION_INFO[action].name}`] as const
+      : action === 'coup' ? ['stages a Coup', 'stage a Coup'] as const : [`takes ${ACTION_INFO[action].name}`, `take ${ACTION_INFO[action].name}`] as const;
+    this.note(i, ' ', verb, ...(target !== null ? [' on ', target] : []), '.');
     if (action === 'income') {
       this.seats[i].coins++;
       return this.endTurn();
     }
-    if (action === 'coup') return this.loseCard(target!, () => this.endTurn());
+    if (action === 'coup') return this.loseCard(target!, 'coup', () => this.endTurn());
     if (action === 'foreign-aid') return this.openWindow('block', this.alive().filter((other) => other !== i), () => this.resolve());
     this.openWindow('challenge-action', this.alive().filter((other) => other !== i), () => this.afterActionClaim());
   }
@@ -172,7 +221,7 @@ export class CoupEngine {
     this.onQuiet = quiet;
     const seconds = this.options.windowSeconds;
     this.window = {
-      id: ++this.windowSeq, kind, eligible: new Set(eligible), passed: new Set(),
+      id: ++this.windowSeq, kind, eligible: new Set(eligible), passed: new Set(), extended: new Set(),
       deadlineAt: seconds === null ? null : this.now() + seconds * 1000 + GRACE_MS,
     };
   }
@@ -198,7 +247,8 @@ export class CoupEngine {
       if (window.kind !== 'block' || !BLOCKERS[turn.action]?.includes(character!)) throw new GameRuleError('That character can’t block this.');
       this.window = null;
       turn.block = { blocker: i, character: character! };
-      this.note(`${this.name(i)} blocks, claiming ${CHARACTER_INFO[character!].name}.`);
+      this.recordClaim(i, character!);
+      this.note(i, ' ', ['blocks', 'block'], ` as the ${CHARACTER_INFO[character!].name}.`);
       this.openWindow('challenge-block', this.alive().filter((other) => other !== i), () => {
         this.note('The block stands.');
         this.endTurn();
@@ -209,15 +259,28 @@ export class CoupEngine {
     const about = window.kind === 'challenge-action' ? 'action' : 'block';
     const claimant = about === 'action' ? turn.actor : turn.block!.blocker;
     this.window = null;
-    turn.challenge = { challenger: i, claimant, about };
-    this.note(`${this.name(i)} challenges ${this.name(claimant)}.`);
+    turn.challenge = { challenger: i, claimant, about, proved: null };
+    this.note(i, ' ', ['challenges', 'challenge'], ' ', claimant, '.');
     this.phase = 'answer-challenge';
     this.awaiting = claimant;
+  }
+
+  /** A player still deciding adds time to the window, once each. */
+  private wait(i: number, windowId: number) {
+    const window = this.window;
+    if (!window || window.id !== windowId) throw new GameRuleError('Too late, that moment has passed.');
+    if (!window.eligible.has(i) || window.passed.has(i)) throw new GameRuleError('You can’t respond to this.');
+    if (window.extended.has(i)) throw new GameRuleError('You already asked for a moment.');
+    if (window.deadlineAt === null) return;
+    window.extended.add(i);
+    window.deadlineAt += MOMENT_MS;
+    this.note(i, ' ', ['asks', 'ask'], ' for a moment.');
   }
 
   /** Called by the definition when a window's time is up. */
   expire() {
     if (!this.window || this.window.deadlineAt === null || this.now() < this.window.deadlineAt) return false;
+    this.note(this.window.kind === 'block' ? 'Time’s up: nobody blocks.' : this.window.kind === 'challenge-block' ? 'Time’s up: nobody challenges the block.' : 'Time’s up: nobody challenges.');
     this.closeQuiet();
     return true;
   }
@@ -234,15 +297,16 @@ export class CoupEngine {
     if (!card) throw new GameRuleError(`You don’t hold the ${CHARACTER_INFO[claim].name}.`);
     this.phase = 'reveal';
     this.awaiting = null;
+    turn.challenge.proved = true;
     this.reveal = { claimantId: this.seats[i].id, claim, proved: true, shown: claim };
-    this.note(`${this.name(i)} shows the ${CHARACTER_INFO[claim].name} and draws a new card.`);
+    this.note(i, ' ', ['shows', 'show'], ` the ${CHARACTER_INFO[claim].name} and `, ['draws', 'draw'], ' a new card.');
     const { challenger, about } = turn.challenge;
     this.afterReveal = () => {
       const seat = this.seats[i];
       seat.hand.splice(seat.hand.indexOf(card), 1);
       this.deck = fisherYatesShuffle([...this.deck, claim], this.random);
       seat.hand.push({ character: this.deck.pop()!, exposed: false });
-      this.loseCard(challenger, () => {
+      this.loseCard(challenger, 'challenge', () => {
         if (about === 'action') this.afterActionClaim();
         else {
           this.note('The block stands.');
@@ -262,8 +326,11 @@ export class CoupEngine {
       const { about } = turn.challenge;
       this.phase = 'reveal';
       this.awaiting = null;
+      turn.challenge.proved = false;
+      seat.disproved.add(claim);
+      if (!this.holds(seat, claim)) seat.caught++;
       this.reveal = { claimantId: seat.id, claim, proved: false, shown: null };
-      this.note(`${this.name(i)} can’t prove it.`);
+      this.note(i, ' can’t', ` show the ${CHARACTER_INFO[claim].name}.`);
       if (this.flip(i, index)) return;
       this.afterReveal = () => {
         if (about === 'action') {
@@ -285,12 +352,12 @@ export class CoupEngine {
   private flip(i: number, index: number) {
     const seat = this.seats[i];
     seat.hand[index].exposed = true;
-    this.note(`${seat.name} loses a ${CHARACTER_INFO[seat.hand[index].character].name}.`);
+    this.note(i, ' ', ['loses', 'lose'], ` ${article(CHARACTER_INFO[seat.hand[index].character].name)}.`);
     if (!this.hidden(seat).length) {
       seat.out = true;
       seat.coins = 0;
       this.outOrder.push(seat.id);
-      this.note(`${seat.name} is out.`);
+      this.note(i, ' ', ['is', 'are'], ' out.');
     }
     return this.checkWinner();
   }
@@ -302,13 +369,14 @@ export class CoupEngine {
     this.phase = 'game-over';
     this.window = null;
     this.awaiting = null;
-    this.note(`${this.seats[alive[0]].name} wins.`);
+    this.note(alive[0], ' ', ['wins', 'win'], '.');
     return true;
   }
 
   /** The seat picks a card to lose (or loses its last one), then `then` runs. */
-  private loseCard(i: number, then: () => void) {
+  private loseCard(i: number, reason: LoseReason, then: () => void) {
     const seat = this.seats[i];
+    this.loseReason = reason;
     if (seat.out) return then();
     const hidden = this.hidden(seat);
     if (hidden.length === 1) {
@@ -342,16 +410,18 @@ export class CoupEngine {
         const amount = Math.min(2, target.coins);
         target.coins -= amount;
         actor.coins += amount;
-        this.note(`${actor.name} takes ${amount} from ${target.name}.`);
+        this.note(turn.actor, ' ', ['takes', 'take'], ` ${amount} from `, turn.target!, '.');
         break;
       }
       case 'assassinate':
-        if (target && !target.out) return this.loseCard(turn.target!, () => this.endTurn());
+        if (target && !target.out) return this.loseCard(turn.target!, 'assassinate', () => this.endTurn());
         break;
       case 'exchange': {
         if (actor.out) break;
         const drawn = this.deck.splice(-2);
-        this.exchangeOptions = fisherYatesShuffle([...this.hidden(actor).map(({ character }) => character), ...drawn], this.random);
+        // Your own cards first, then the ones drawn: the order is yours to see, and it says which to return if you leave.
+        this.exchangeOwn = this.hidden(actor).length;
+        this.exchangeOptions = [...this.hidden(actor).map(({ character }) => character), ...drawn];
         this.phase = 'exchange';
         this.awaiting = turn.actor;
         return;
@@ -402,11 +472,11 @@ export class CoupEngine {
     seat.out = true;
     seat.coins = 0;
     this.outOrder.push(seat.id);
-    this.note(`${seat.name} left and is out.`);
+    this.note(i, ' left and ', ['is', 'are'], ' out.');
     if (this.checkWinner()) return;
     const turn = this.turn;
     if (this.phase === 'exchange' && this.awaiting === i) {
-      this.deck = fisherYatesShuffle([...this.deck, ...this.exchangeOptions!.slice(0, 2)], this.random);
+      this.deck = fisherYatesShuffle([...this.deck, ...this.exchangeOptions!.slice(this.exchangeOwn)], this.random);
       return this.endTurn();
     }
     if (i === this.active && (this.phase === 'choose-action' || this.window)) return this.endTurn();
@@ -548,12 +618,15 @@ export class CoupEngine {
       players: this.seats.map((seat, i) => ({
         id: seat.id, name: seat.name, bot: seat.bot, connected: seat.connected, seat: i, coins: seat.coins,
         hiddenCount: this.hidden(seat).length, exposed: seat.hand.filter(({ exposed }) => exposed).map(({ character }) => character), out: seat.out,
+        claims: CHARACTERS.flatMap((character) => seat.claims[character] ? [{ character, count: seat.claims[character], disproved: seat.disproved.has(character) }] : []),
+        final: playing ? null : { hand: seat.hand.map((card) => ({ ...card })), bluffs: seat.bluffs, caught: seat.caught },
       })),
       deckCount: this.deck.length,
       pending: turn ? {
         action: turn.action, targetId: turn.target === null ? null : this.seats[turn.target].id, claim: CLAIM[turn.action] ?? null, paid: turn.paid,
         challenge: turn.challenge && {
           challengerId: this.seats[turn.challenge.challenger].id, claimantId: this.seats[turn.challenge.claimant].id, about: turn.challenge.about,
+          proved: turn.challenge.proved,
         },
         block: turn.block && { blockerId: this.seats[turn.block.blocker].id, character: turn.block.character },
       } : null,
@@ -563,7 +636,8 @@ export class CoupEngine {
         endsInMs: window.deadlineAt === null ? null : Math.max(0, window.deadlineAt - GRACE_MS - this.now()),
       } : null,
       reveal: this.reveal && { ...this.reveal },
-      log: this.log.map((entry) => ({ ...entry })),
+      loseReason: this.phase === 'expose' ? this.loseReason : null,
+      log: this.log.map(({ id, parts }) => ({ id, text: this.render(parts, at) })),
       winnerId: this.winnerId,
       outOrder: [...this.outOrder],
       me: me && {
@@ -572,11 +646,13 @@ export class CoupEngine {
         mustCoup: this.phase === 'choose-action' && at === this.active && this.turnStartCoins >= FORCED_COUP,
         respond: canRespond ? {
           challenge: window.kind !== 'block',
+          canWait: window.deadlineAt !== null && !window.extended.has(at),
           blocks: window.kind === 'block' ? (BLOCKERS[turn!.action] ?? []).map((character) => ({ character, bluff: !this.holds(me, character) })) : [],
         } : null,
         canProve: this.phase === 'answer-challenge' && turn?.challenge?.claimant === at && this.holds(me, this.claimOf(turn)),
         canExpose: (this.phase === 'answer-challenge' && turn?.challenge?.claimant === at) || (this.phase === 'expose' && this.awaiting === at),
         exchangeOptions: this.phase === 'exchange' && this.awaiting === at ? [...this.exchangeOptions!] : null,
+        exchangeOwn: this.phase === 'exchange' && this.awaiting === at ? this.exchangeOwn : 0,
         keepCount: this.phase === 'exchange' && this.awaiting === at ? this.hidden(me).length : 0,
       },
     };
