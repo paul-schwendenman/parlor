@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validSeatSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { antennas, deck, fits, levels, roundMs, type Signal } from './rules.js';
 import type { RelayAction, RelayView } from './types.js';
@@ -19,6 +19,58 @@ export class SignalRelayEngine {
     private readonly random: RandomInt = secureRandomInt, private readonly now: () => number = Date.now) {
     this.players = players.map((player) => ({ ...player, connected: true, hand: [] }));
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  hasConnectedHuman() {
+    return this.players.some((seat) => seat.connected && !seat.bot);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players, phase: this.phase, level: this.level, endsAt: this.endsAt,
+      antennaState: this.antennaState, rerouteAvailable: this.rerouteAvailable, last: this.last,
+      won: this.won, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): SignalRelayEngine {
+    const state = data as ReturnType<SignalRelayEngine['snapshot']>;
+    if (!validSeatSnapshot(state, 4) || !isIntInRange(state.level, 1, levels) ||
+        !['playing', 'clear', 'game-over'].includes(state.phase) ||
+        (state.phase === 'playing' ? !isIntInRange(state.endsAt, 0, Number.MAX_SAFE_INTEGER) : state.endsAt !== null) ||
+        typeof state.won !== 'boolean' || typeof state.rerouteAvailable !== 'boolean') {
+      throw new Error('Invalid Signal Relay snapshot');
+    }
+    const { seats, antennaState, level, last, phase, won } = state;
+    const signals = deck();
+    const validSignal = (signal: Signal) => signal && isIntInRange(signal.id, 0, signals.length - 1) &&
+      signal.channel === signals[signal.id].channel && signal.strength === signals[signal.id].strength;
+    if (!Array.isArray(antennaState) || antennaState.length !== antennas.length ||
+        !antennaState.every((item) => item && validSignal(item.signal) && isIntInRange(item.version, 0, signals.length)) ||
+        !seats.every(({ hand }) => Array.isArray(hand) && hand.length <= level + 1 && hand.every(validSignal))) {
+      throw new Error('Invalid Signal Relay snapshot signals');
+    }
+    const hands = seats.flatMap((seat) => seat.hand);
+    const inPlay = [...hands, ...antennaState.map(({ signal }) => signal)];
+    const sent = antennaState.reduce((sum, item) => sum + item.version, 0);
+    if (new Set(inPlay.map(({ id }) => id)).size !== inPlay.length ||
+        sent + hands.length !== seats.length * (level + 1) ||
+        (phase === 'clear' || won) !== (hands.length === 0) || (won && (phase !== 'game-over' || level !== levels)) ||
+        (sent === 0 ? last !== null || !state.rerouteAvailable :
+          !last || !seats.some((seat) => seat.id === last.playerId) || !antennas.includes(last.antenna) ||
+          !validSignal(last.signal) || !antennaState[last.antenna].version ||
+          last.signal.id !== antennaState[last.antenna].signal.id || typeof last.rerouted !== 'boolean' ||
+          (last.rerouted && state.rerouteAvailable))) {
+      throw new Error('Invalid Signal Relay snapshot transmission');
+    }
+    const engine = new SignalRelayEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Signal Relay snapshot fields');
+    const { seats: players, ...rest } = structuredClone(state);
+    return Object.assign(engine, rest, { players });
   }
 
   get revealing() { return this.phase === 'clear'; }
@@ -92,26 +144,30 @@ export class SignalRelayEngine {
     }
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     const now = this.now();
     if (this.phase !== 'playing' || this.endsAt === null || now >= this.endsAt ||
       (!this.players.every((seat) => seat.bot) && !this.players.some((seat) => seat.connected && !seat.bot))) return;
+    const play = (actorId: string, action: RelayAction) => Object.assign(() => {
+      this.apply(actorId, action, now);
+      return action;
+    }, { actorId });
     for (const seat of this.players) {
       if (!seat.bot && seat.connected) continue;
       for (const antenna of antennas) {
         const current = this.antennaState[antenna];
         const card = seat.hand.find((signal) => fits(signal, current.signal));
-        if (card) return () => this.apply(seat.id, {
+        if (card) return play(seat.id, {
           type: 'send', level: this.level, signal: card.id, antenna, version: current.version,
-        }, now);
+        });
       }
     }
     const allWaiting = this.players.every(({ bot, connected, hand }) => bot || !connected || !hand.length);
     const seat = this.players.find(({ bot, connected, hand }) => (bot || !connected) && hand.length);
     if (allWaiting && this.rerouteAvailable && seat) {
-      return () => this.apply(seat.id, {
+      return play(seat.id, {
         type: 'reroute', level: this.level, signal: seat.hand[0].id, antenna: 0, version: this.antennaState[0].version,
-      }, now);
+      });
     }
   }
 

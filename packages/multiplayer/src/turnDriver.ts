@@ -3,7 +3,7 @@ import type { GameContext, PlayerContext } from './defineGame.js';
 
 interface AutomatedTurns {
   advanceReveal(): void;
-  automaticMove(): (() => unknown) | undefined;
+  automaticMove(): ((() => unknown) & { actorId?: string }) | undefined;
 }
 
 /** Reschedule a game's single pending reveal or automated turn on its instance. */
@@ -32,7 +32,7 @@ export function createTurnDriver<State extends AutomatedTurns>(
 interface PersistentTurns extends AutomatedTurns {
   pendingAt: number | null;
   readonly currentPhase: string;
-  readonly activePlayerId: string | undefined;
+  readonly activePlayerId?: string | undefined;
   hasConnectedHuman(): boolean;
   setConnected(id: string, connected: boolean): void;
   remove?(id: string): void;
@@ -41,6 +41,7 @@ interface PersistentTurns extends AutomatedTurns {
 /** Compute the next deadline before saving each transition, including automated steps. */
 export function createPersistentTurnDriver<State extends PersistentTurns>(
   key: string, botDelay: number, revealDelay: (state: State) => number | undefined,
+  scheduleDeadline?: (game: GameContext<State>, afterExpire: () => void) => void,
 ) {
   function commit(game: GameContext<State>, kind: string, actorId?: string, details?: unknown) {
     const { state, instance, roomManager, roomCode } = game;
@@ -63,7 +64,7 @@ export function createPersistentTurnDriver<State extends PersistentTurns>(
           } else {
             const move = state.automaticMove();
             if (!move) return;
-            const id = state.activePlayerId;
+            const id = move.actorId ?? state.activePlayerId;
             if (id === undefined) throw new Error('Missing automated player');
             const action = move();
             commit(game, RoomManager.isBotPlayer(id) ? 'bot-move' : 'stand-in-move', id, action);
@@ -72,6 +73,7 @@ export function createPersistentTurnDriver<State extends PersistentTurns>(
         }, Math.max(0, state.pendingAt - Date.now()), key);
       }
     }
+    scheduleDeadline?.(game, () => commit(game, 'deadline', undefined, { phase }));
     roomManager.commitRoom(roomCode, { kind, actorId, details });
   }
   const hooks = {

@@ -1,3 +1,5 @@
+import { SignalRelayEngine, signalRelayDefinition } from '@parlor/signal-relay/server-definition';
+import { CouncilLedgerEngine, councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
 import { TheMindEngine, theMindDefinition } from '@parlor/the-mind/server-definition';
 import { PresidentEngine, presidentDefinition } from '@parlor/president/server-definition';
 import { FaultLineEngine, faultLineDefinition } from '@parlor/fault-line/server-definition';
@@ -49,6 +51,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'signal-relay': recovery(SignalRelayEngine, signalRelayDefinition),
+  'council-ledger': recovery(CouncilLedgerEngine, councilLedgerDefinition),
   'the-mind': recovery(TheMindEngine, theMindDefinition),
   'president': recovery(PresidentEngine, presidentDefinition),
   'fault-line': recovery(FaultLineEngine, faultLineDefinition),

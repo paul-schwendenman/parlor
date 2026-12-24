@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { challengeMs, goal, maxRounds, permitIds, permits, type Permit } from './rules.js';
 import type { CouncilAction, CouncilView } from './types.js';
@@ -24,6 +24,57 @@ export class CouncilLedgerEngine {
   }
 
   private get player() { return this.seats[this.active]; }
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => seat.connected && !seat.bot);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, active: this.active, permit: this.permit, phase: this.phase, turn: this.turn,
+      claim: this.claim, endsAt: this.endsAt, responses: [...this.responses], outcome: this.outcome,
+      pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): CouncilLedgerEngine {
+    const state = data as ReturnType<CouncilLedgerEngine['snapshot']>;
+    if (!validTurnSnapshot(state, 6) || !isIntInRange(state.turn, 1, state.seats.length * maxRounds) ||
+        !permitIds.includes(state.permit) || !['proposal', 'response', 'reveal', 'game-over'].includes(state.phase) ||
+        !state.seats.every((seat) => Number.isSafeInteger(seat.coins) && seat.coins >= 0 &&
+          Number.isSafeInteger(seat.standing) && seat.standing >= 0)) {
+      throw new Error('Invalid Council Ledger snapshot');
+    }
+    const { phase, seats, active, claim, endsAt, responses, outcome } = state;
+    if ((phase === 'response' ? !isIntInRange(endsAt, 0, Number.MAX_SAFE_INTEGER) || claim === null ||
+          !permitIds.includes(claim) || seats[active].coins < permits[claim].cost : endsAt !== null) ||
+        (phase === 'proposal' && claim !== null) || (claim !== null && !permitIds.includes(claim)) ||
+        !Array.isArray(responses) || (claim === null && responses.length > 0) ||
+        !responses.every((entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[1] === 'boolean' &&
+          seats.some((seat, i) => i !== active && seat.id === entry[0] && (phase !== 'response' || seat.coins > 0))) ||
+        new Map(responses).size !== responses.length) {
+      throw new Error('Invalid Council Ledger snapshot responses');
+    }
+    const challengers = responses.filter(([, challenge]) => challenge).map(([id]) => id);
+    const resolved = phase === 'reveal' || phase === 'game-over';
+    if (resolved ? !outcome || !Array.isArray(outcome.challengerIds) ||
+        outcome.challengerIds.length !== challengers.length || !challengers.every((id) => outcome.challengerIds.includes(id)) ||
+        outcome.shown !== (challengers.length ? state.permit : null) ||
+        outcome.accepted !== (!challengers.length || claim === state.permit) : outcome !== null) {
+      throw new Error('Invalid Council Ledger snapshot outcome');
+    }
+    const engine = new CouncilLedgerEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Council Ledger snapshot fields');
+    Object.assign(engine, structuredClone(state), { responses: new Map(responses) });
+    if (phase === 'response' && !engine.seats.some((seat) => engine.mayRespond(seat))) {
+      throw new Error('Invalid Council Ledger snapshot challenge window');
+    }
+    return engine;
+  }
+
   get revealing() { return this.phase === 'reveal'; }
   get gameOver() { return this.phase === 'game-over'; }
   get deadline() { return this.endsAt; }
@@ -113,7 +164,7 @@ export class CouncilLedgerEngine {
     this.phase = 'proposal';
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     if (this.revealing || this.gameOver ||
       (!this.seats.every((seat) => seat.bot) && !this.seats.some((seat) => seat.connected && !seat.bot))) return;
     const now = this.now();
@@ -121,17 +172,23 @@ export class CouncilLedgerEngine {
       if (this.endsAt === null || now >= this.endsAt) return;
       const rival = this.seats.find((seat) => (seat.bot || !seat.connected) && this.mayRespond(seat));
       if (!rival) return;
-      return () => this.apply(rival.id, { type: 'respond', turn: this.turn, challenge: rival.coins > 1 && this.random(3) === 0 }, now);
+      return Object.assign(() => {
+        const action: CouncilAction = { type: 'respond', turn: this.turn, challenge: rival.coins > 1 && this.random(3) === 0 };
+        this.apply(rival.id, action, now);
+        return action;
+      }, { actorId: rival.id });
     }
     const player = this.player;
     if (!player.bot && player.connected) return;
-    return () => {
+    return Object.assign(() => {
       const suitable = this.permit === 'outreach' || (this.permit === 'works' && player.coins >= 2) ||
         (this.permit === 'contracts' && player.coins < 2);
-      if (suitable) this.apply(player.id, { type: 'claim', turn: this.turn, permit: this.permit }, now);
-      else if (this.random(4) === 0) this.apply(player.id, { type: 'claim', turn: this.turn, permit: 'outreach' }, now);
-      else this.apply(player.id, { type: 'service', turn: this.turn }, now);
-    };
+      const action: CouncilAction = suitable || this.random(4) === 0
+        ? { type: 'claim', turn: this.turn, permit: suitable ? this.permit : 'outreach' }
+        : { type: 'service', turn: this.turn };
+      this.apply(player.id, action, now);
+      return action;
+    }, { actorId: player.id });
   }
 
   view(id?: string): CouncilView {

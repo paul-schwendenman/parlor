@@ -1,33 +1,21 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, scheduleGameDeadline, valid, validateByType,
-  type GameContext, type PlayerContext, type TypedGameDefinition,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, scheduleGameDeadline, valid, validateByType,
+  type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { SignalRelayEngine } from './engine.js';
 import { levels, signalCount } from './rules.js';
 import { signalRelayMeta } from './meta.js';
 import type { RelayAction } from './types.js';
 
-const deadlineKey = 'signal-relay-deadline';
-const driveTurn = createTurnDriver<SignalRelayEngine>('signal-relay-step', 525, (state) => state.revealing ? 2000 : undefined,
-  (game) => scheduleDeadline(game));
+export { SignalRelayEngine };
 
-function scheduleDeadline(game: GameContext<SignalRelayEngine>) {
-  scheduleGameDeadline(game, deadlineKey, driveTurn);
-}
-
-function drive(game: GameContext<SignalRelayEngine>) {
-  scheduleDeadline(game);
-  driveTurn(game);
-}
+const { commit, hooks } = createPersistentTurnDriver<SignalRelayEngine>('signal-relay-step', 525,
+  (state) => state.revealing ? 2000 : undefined,
+  (game, expired) => scheduleGameDeadline(game, 'signal-relay-deadline', expired));
 
 function act(game: PlayerContext<SignalRelayEngine>, action: RelayAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<SignalRelayEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function validate(type: RelayAction['type']) {
@@ -50,10 +38,7 @@ const game: TypedGameDefinition<'signal-relay', SignalRelayEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

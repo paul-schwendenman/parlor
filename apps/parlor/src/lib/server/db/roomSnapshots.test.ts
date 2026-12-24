@@ -1,3 +1,5 @@
+import { SignalRelayEngine } from '@parlor/signal-relay/server-definition';
+import { CouncilLedgerEngine } from '@parlor/council-ledger/server-definition';
 import { TheMindEngine } from '@parlor/the-mind/server-definition';
 import { PresidentEngine } from '@parlor/president/server-definition';
 import { FaultLineEngine } from '@parlor/fault-line/server-definition';
@@ -302,6 +304,8 @@ it.each([
   ['fault-line', new FaultLineEngine(seats)],
   ['president', new PresidentEngine(seats)],
   ['the-mind', new TheMindEngine(seats)],
+  ['council-ledger', new CouncilLedgerEngine(seats)],
+  ['signal-relay', new SignalRelayEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -774,4 +778,93 @@ it('preserves The Mind bot timing and reports the automated card for the audit h
   expect(restored.nextDeadline()).toBe(engine.nextDeadline());
   expect(restored.tick()).toEqual({ id: 'b', action: { type: 'play', card: 2 } });
   expect(restored.view('b').myInFlight).toEqual([2]);
+});
+
+it.each([
+  ['council-ledger', true], ['council-ledger', false],
+  ['signal-relay', true], ['signal-relay', false],
+] as const)('resumes %s with a pending bot and expired deadline = %s', async (gameId, expired) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-timed-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    for (let i = 0; i < 2; i++) expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+
+    // Keep the real room and tokens, with a deterministic deal and a bot due while offline.
+    const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+    const saved = JSON.parse(row.snapshot_json);
+    const players = saved.game.seats as typeof seats;
+    const [first, second] = players.filter(({ bot }) => bot);
+    const clock = () => Date.now() - (expired ? 60000 : 1000);
+    if (gameId === 'council-ledger') {
+      const game = new CouncilLedgerEngine(players, () => 0, clock);
+      const proposer = game.view().activePlayerId!;
+      game.act(proposer, { type: 'claim', turn: 1, permit: 'outreach' });
+      const challenger = proposer === host.playerId ? first.id : host.playerId;
+      game.act(challenger, { type: 'respond', turn: 1, challenge: true });
+      saved.game = game.snapshot();
+    } else {
+      const game = new SignalRelayEngine(players, (max) => max - 1, clock);
+      const [signal] = game.view(host.playerId).hand;
+      game.act(host.playerId, { type: 'reroute', signal: signal.id, level: 1, antenna: 0, version: 0 });
+      saved.game = game.snapshot();
+    }
+    saved.game.pendingAt = Date.now() - 500;
+    audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+
+    app = await start(path);
+    const restored = app.rooms.getRoom(host.roomCode)?.gameData as CouncilLedgerEngine | SignalRelayEngine;
+    expect(restored.deadline).toBe(saved.game.endsAt);
+    if (restored instanceof CouncilLedgerEngine) {
+      expect(restored.view().myPermit).toBeNull();
+      expect(restored.view(players[0].id).myPermit).toBe('contracts');
+      expect(restored.snapshot().responses).toEqual(saved.game.responses);
+    } else {
+      expect(restored.view().hand).toEqual([]);
+      expect(restored.view().rerouteAvailable).toBe(false);
+      expect(restored.view().antennas[0].version).toBe(1);
+    }
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', host.roomCode, host.playerId, host.reconnectToken))
+      .toBe(true);
+    const events = audit.prepare("SELECT event_kind, actor_id, details_json FROM room_snapshot_history WHERE event_kind IN ('bot-move', 'deadline') ORDER BY revision");
+    await expect.poll(() => events.get()).toMatchObject(expired ? { event_kind: 'deadline' } : {
+      event_kind: 'bot-move', actor_id: gameId === 'council-ledger' ? second.id : first.id,
+      details_json: expect.stringContaining(gameId === 'council-ledger' ? '"respond"' : '"send"'),
+    });
+    if (expired) {
+      expect(events.all()).toHaveLength(1);
+      expect(restored.deadline).toBeNull();
+      if (restored instanceof CouncilLedgerEngine) {
+        expect(restored.view().outcome).toEqual({ accepted: false, challengerIds: [saved.game.responses[0][0]], shown: 'contracts' });
+        expect(restored.pendingAt).toEqual(expect.any(Number));
+      } else {
+        expect(restored.view()).toMatchObject({ phase: 'game-over', won: false });
+        expect(app.rooms.getRoom(host.roomCode)?.status).toBe('finished');
+      }
+    }
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('rejects duplicate Council Ledger responses and impossible Signal Relay versions', () => {
+  const council = new CouncilLedgerEngine(seats, () => 0);
+  council.act('a', { type: 'claim', turn: 1, permit: 'contracts' });
+  council.act('b', { type: 'respond', turn: 1, challenge: false });
+  const vote = council.snapshot();
+  vote.responses.push(['b', true]);
+  expect(() => CouncilLedgerEngine.restore(vote)).toThrow(/snapshot/);
+  const relay = new SignalRelayEngine(seats).snapshot();
+  relay.antennaState[0].version++;
+  expect(() => SignalRelayEngine.restore(relay)).toThrow(/snapshot/);
 });
