@@ -7,7 +7,7 @@ import { cantStopMeta } from './meta.js';
 import { isColumn, type Move } from './rules.js';
 import type { CantStopAction } from './types.js';
 
-const drive = createTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2000 : undefined);
+const drive = createTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2600 : undefined);
 
 function act(game: PlayerContext<CantStopEngine>, action: CantStopAction) {
   game.state.act(game.playerId, action);

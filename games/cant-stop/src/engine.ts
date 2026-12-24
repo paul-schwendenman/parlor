@@ -2,12 +2,16 @@ import { GameRuleError } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { chooseMove, shouldStop } from './bot.js';
 import {
-  COLUMNS, HEIGHT, legalMoves, moveKey, pairingOptions, tryPlace,
+  COLUMNS, HEIGHT, legalMoves, moveKey, pairingOptions, spacesAtRisk, tryPlace,
   type Board, type Column, type ColumnMap, type Move,
 } from './rules.js';
-import type { CantStopAction, CantStopPhase, CantStopView } from './types.js';
+import type { CantStopAction, CantStopEvent, CantStopPhase, CantStopView } from './types.js';
 
-interface Seat { id: string; name: string; bot: boolean; connected: boolean; markers: ColumnMap<number> }
+const LOG_LENGTH = 12;
+
+interface Seat {
+  id: string; name: string; bot: boolean; connected: boolean; markers: ColumnMap<number>; busts: number;
+}
 export interface CantStopOptions { goal: number }
 
 export class CantStopEngine {
@@ -19,6 +23,9 @@ export class CantStopEngine {
   private dice: number[] | null = null;
   private rollId = 0;
   private turn = 1;
+  private turnRolls = 0;
+  private log: CantStopEvent[] = [];
+  private seq = 0;
   private lastMove: Move | null = null;
   private winnerId: string | null = null;
   private readonly goal: number;
@@ -29,13 +36,14 @@ export class CantStopEngine {
     options: CantStopOptions = { goal: 3 },
   ) {
     if (players.length < 2 || players.length > 4) throw new GameRuleError("Can't Stop needs 2 to 4 players.");
-    this.seats = players.map((player) => ({ ...player, connected: true, markers: {} }));
+    this.seats = players.map((player) => ({ ...player, connected: true, markers: {}, busts: 0 }));
     this.active = random(players.length);
     this.goal = options.goal;
   }
 
   get currentPhase() { return this.phase; }
-  get revealing() { return this.phase === 'busted'; }
+  /** A bust or a claim is on show; the turn passes when it has been seen. */
+  get revealing() { return this.phase === 'busted' || this.phase === 'claimed'; }
   private get seat() { return this.seats[this.active]; }
   private get board(): Board {
     return { runners: this.runners, markers: this.seat.markers, claimed: this.claimedBy };
@@ -64,8 +72,13 @@ export class CantStopEngine {
         if (this.phase !== 'first-roll' && this.phase !== 'deciding') throw new GameRuleError('Choose a move before rolling again.');
         this.dice = Array.from({ length: 4 }, () => this.random(6) + 1);
         this.rollId++;
+        this.turnRolls++;
         this.lastMove = null;
         this.phase = legalMoves(this.dice, this.board).length ? 'choosing' : 'busted';
+        if (this.phase === 'busted') {
+          this.seat.busts++;
+          this.record({ kind: 'bust', playerId: id, rolls: this.turnRolls, lost: spacesAtRisk(this.board) });
+        }
         return;
       }
       case 'place': {
@@ -82,6 +95,9 @@ export class CantStopEngine {
         if (this.phase !== 'deciding') throw new GameRuleError(this.phase === 'first-roll'
           ? 'Roll to start your turn.' : 'Use this roll before stopping.');
         const seat = this.seat;
+        const moved = COLUMNS.filter((column) => this.runners[column] !== undefined);
+        const claimed = moved.filter((column) => this.runners[column] === HEIGHT[column]);
+        this.record({ kind: 'stop', playerId: id, rolls: this.turnRolls, moved, claimed });
         for (const column of COLUMNS) {
           const at = this.runners[column];
           if (at === undefined) continue;
@@ -91,10 +107,9 @@ export class CantStopEngine {
             for (const other of this.seats) delete other.markers[column];
           }
         }
-        if (this.claims(seat.id).length >= this.goal) {
-          this.winnerId = seat.id;
-          this.phase = 'game-over';
+        if (claimed.length) {
           this.runners = {};
+          this.phase = 'claimed';
           return;
         }
         this.endTurn();
@@ -103,17 +118,25 @@ export class CantStopEngine {
     }
   }
 
+  private record(event: Omit<Extract<CantStopEvent, { kind: 'stop' }>, 'seq'> | Omit<Extract<CantStopEvent, { kind: 'bust' }>, 'seq'>) {
+    this.log = [...this.log, { ...event, seq: ++this.seq }].slice(-LOG_LENGTH);
+  }
+
   private endTurn() {
     this.runners = {};
     this.dice = null;
     this.lastMove = null;
     this.active = (this.active + 1) % this.seats.length;
     this.turn++;
+    this.turnRolls = 0;
     this.phase = 'first-roll';
   }
 
   advanceReveal() {
-    if (this.revealing) this.endTurn();
+    if (!this.revealing) return;
+    if (this.claims(this.seat.id).length < this.goal) return this.endTurn();
+    this.winnerId = this.seat.id;
+    this.phase = 'game-over';
   }
 
   automaticMove(): (() => void) | undefined {
@@ -136,8 +159,8 @@ export class CantStopEngine {
     return {
       phase: this.phase,
       goal: this.goal,
-      players: this.seats.map(({ id, name, bot, connected, markers }, seat) => ({
-        id, name, bot, connected, seat, markers: { ...markers }, claimed: this.claims(id),
+      players: this.seats.map(({ id, name, bot, connected, markers, busts }, seat) => ({
+        id, name, bot, connected, seat, markers: { ...markers }, claimed: this.claims(id), busts,
       })),
       activePlayerId: this.phase === 'game-over' ? null : this.seat.id,
       claimedBy: { ...this.claimedBy },
@@ -153,6 +176,8 @@ export class CantStopEngine {
         runners.every(([column, at]) => at === HEIGHT[Number(column) as Column]),
       winnerId: this.winnerId,
       turn: this.turn,
+      turnRolls: this.turnRolls,
+      log: [...this.log],
     };
   }
 }
