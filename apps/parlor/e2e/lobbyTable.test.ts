@@ -35,7 +35,7 @@ test('the ballot is a short shared table, and the whole shelf is in a private sh
 		const table = await tableNames(page);
 		expect(table).toEqual(dealt);
 		expect(await tableNames(guest)).toEqual(table);
-		await expect(page.getByRole('button', { name: /^Find another game/ })).toContainText(/\d+ games/);
+		await expect(page.getByRole('button', { name: /^Find another game/ })).toContainText(/\d+ on the shelf/);
 
 		// A room of three: under "3 or more", games bots can fill are offered and say so.
 		const sheet = await openFindGame(guest, 'hearts');

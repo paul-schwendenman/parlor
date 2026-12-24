@@ -5,7 +5,8 @@
    * (`children`). The seat whose turn it is turns felt.
    *
    * With `onclick` the seat is a button: when `targetable` it wears the
-   * mustard "act here" ring, as when picking who a cutlass hits.
+   * mustard "act here" ring, as when picking who a cutlass hits; when
+   * `viewable` a tap shows that player's things (their scorecard) instead.
    */
   import type { Snippet } from 'svelte';
   import { seatTone, initial } from './seat.js';
@@ -25,6 +26,10 @@
     /** Fill the row, stats pushed right (for lists of seats). */
     wide?: boolean;
     targetable?: boolean;
+    /** The seat opens what this player has on the table. */
+    viewable?: boolean;
+    /** With `viewable`: theirs is the one showing now. */
+    viewing?: boolean;
     onclick?: () => void;
     children?: Snippet;
   }
@@ -40,6 +45,8 @@
     out = false,
     wide = false,
     targetable = false,
+    viewable = false,
+    viewing = false,
     onclick,
     children,
   }: Props = $props();
@@ -79,8 +86,11 @@
     class:out
     class:wide
     class:targetable
-    disabled={!targetable}
-    aria-label={targetable ? `Target ${label}` : label}
+    class:viewable
+    class:viewing={viewable && viewing}
+    disabled={!targetable && !viewable}
+    aria-pressed={viewable ? viewing : undefined}
+    aria-label={targetable ? `Target ${label}` : viewable ? `Show ${label}` : label}
     {onclick}
   >
     {@render body()}
@@ -145,6 +155,27 @@
     transform: scale(0.98);
   }
 
+  button.seat.viewable {
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  button.seat.viewing:not(.active) {
+    background: var(--color-mustard-tint, #F3E2B6);
+  }
+
+  button.seat.viewing .name {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    button.seat.viewable:not(.active, .viewing):hover {
+      background: var(--color-linen, #F5EDE0);
+    }
+  }
+
   button.seat:focus-visible {
     outline: 3px solid var(--color-espresso, #3B2F2F);
     outline-offset: 3px;
@@ -177,6 +208,10 @@
 
   .seat.away {
     border-style: dashed;
+  }
+
+  /* An away player's turn stays felt: its cream text would vanish on linen. */
+  .seat.away:not(.active) {
     background: var(--color-linen, #F5EDE0);
   }
 

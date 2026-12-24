@@ -1,10 +1,15 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { label, children }: { label: string; children: Snippet } = $props();
+  let { label, wide = false, children }: {
+    label: string;
+    /** Room for two columns on a desktop (dice beside a scorecard). */
+    wide?: boolean;
+    children: Snippet;
+  } = $props();
 </script>
 
-<section class="board" aria-label={label}>
+<section class="board" class:wide aria-label={label}>
   {@render children()}
 </section>
 
@@ -21,6 +26,8 @@
     color: var(--color-espresso);
     font-family: var(--font-body);
   }
+
+  .board.wide { max-width: 880px; }
 
   @media (min-width: 600px) {
     .board { --card-w: 80px; gap: 20px; }

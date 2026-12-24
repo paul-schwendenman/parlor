@@ -806,6 +806,29 @@ export class RoomManager {
     this.disconnectTimers.set(playerId, timer);
   }
 
+  /**
+   * The host's "Continue without Joe": end a disconnected player's grace now.
+   * Lobby only (a game in progress has its own seat handling); the player can
+   * rejoin with the code like anyone else.
+   */
+  releaseAwayPlayer(
+    code: string,
+    playerId: string,
+  ): { success: true; outcome: ExpiryOutcome } | { success: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { success: false, error: 'Room not found' };
+    if (room.status !== 'waiting') return { success: false, error: 'Game already in progress' };
+    const player = room.players.get(playerId);
+    if (!player || player.isBot) return { success: false, error: 'Player not found' };
+    if (player.connected) return { success: false, error: `${player.name} is back` };
+    if (room.hostId === playerId) return { success: false, error: 'The host can\'t be released' };
+
+    this.clearDisconnectTimer(playerId);
+    const outcome = this.expireDisconnectedPlayer(room.code, playerId);
+    if (!outcome) return { success: false, error: 'Player not found' };
+    return { success: true, outcome };
+  }
+
   private expireDisconnectedPlayer(roomCode: string, playerId: string): ExpiryOutcome | null {
     const room = this.rooms.get(roomCode);
     if (!room) return null;

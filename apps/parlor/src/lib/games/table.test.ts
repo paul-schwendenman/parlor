@@ -85,10 +85,13 @@ describe('pickTableGames', () => {
     }
   });
 
-  it('deals a host on their own games for two or more', () => {
+  it('deals a host on their own games for two that still seat four', () => {
     const rows = pickTableGames(catalog, { ...base, seatCount: 1 });
     expect(rows).toHaveLength(TABLE_SIZE);
-    for (const { game } of rows) expect(seats(game, 2)).toBe(true);
+    for (const { game } of rows) {
+      expect(seats(game, 2)).toBe(true);
+      expect(seats(game, 4)).toBe(true);
+    }
   });
 });
 

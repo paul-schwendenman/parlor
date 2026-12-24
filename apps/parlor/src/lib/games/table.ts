@@ -109,6 +109,9 @@ function spreadColours<G extends TableGame>(picks: readonly G[], above?: string)
  * then picks that seat the room as it is, then any other suggested game.
  * Suggestions are never dropped, so the table can grow past TABLE_SIZE.
  */
+/** The table a host on their own is dealt for: the friends they're about to invite. */
+const LONE_HOST_TABLE = 4;
+
 export function pickTableGames<G extends TableGame>(games: readonly G[], options: TableOptions): TableRow<G>[] {
   const { seatCount, hasBots, currentGameId, played, suggested, roundId } = options;
   const byId = new Map(games.map((game) => [game.id, game]));
@@ -127,12 +130,15 @@ export function pickTableGames<G extends TableGame>(games: readonly G[], options
   }
 
   // Picks seat the room exactly as it is: no surprise "needs a bot" rows on
-  // the shared list. A host on their own is about to have company, so they
-  // are dealt games for two or more; failing that, anything the room could
-  // grow into.
+  // the shared list. A host on their own is about to have company, and the
+  // table holds still for the round, so they are dealt games that seat both
+  // two and a usual table of four (a two-player game would be a dead row
+  // once friends arrive); failing that, games for two or more; failing that,
+  // anything the room could grow into.
   const open = games.filter((game) => game.id !== currentGameId && !listed.has(game.id) && fitsRoom(game));
+  const roomy = seatCount === 1 ? open.filter((game) => seats(game, 2) && seats(game, LONE_HOST_TABLE)) : [];
   const exact = open.filter((game) => seats(game, Math.max(seatCount, 2)));
-  const pool = exact.length ? exact : open;
+  const pool = roomy.length ? roomy : exact.length ? exact : open;
   const picks = variedOrder(pool, roundId).slice(0, Math.max(0, TABLE_SIZE - rows.length));
   for (const game of spreadColours(picks, rows.at(-1)?.game.shelf)) add(game);
 
