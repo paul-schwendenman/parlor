@@ -1,3 +1,5 @@
+import { YahtzeeEngine } from '@parlor/yahtzee/server-definition';
+import { FarkleEngine } from '@parlor/farkle/server-definition';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -272,6 +274,8 @@ it.each(['boggle', 'word-split'] as const)('restores the %s deadline and scores 
 const seats = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, bot: false }));
 
 it.each([
+  ['farkle', new FarkleEngine(seats)],
+  ['yahtzee', new YahtzeeEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -320,4 +324,73 @@ it('restores a shared-screen room as one', async () => {
     await app?.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it.each(['farkle', 'yahtzee'] as const)('resumes an expired %s reveal once and schedules the next bot', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-dice-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!seat) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+
+    // Use the room's real identities and deterministic rolls to reproduce a restart mid-reveal.
+    const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+    const saved = JSON.parse(row.snapshot_json);
+    const players = saved.game.seats as typeof seats;
+    const host = players.findIndex(({ bot }) => !bot);
+    const roll = (max: number) => max === 6 ? 0 : host;
+    const engine = gameId === 'farkle' ? new FarkleEngine(players, roll) : new YahtzeeEngine(players, roll);
+    engine.act(seat.playerId, { type: 'roll' });
+    if (engine instanceof FarkleEngine) {
+      engine.act(seat.playerId, { type: 'keep', indices: [0, 1, 2] });
+      engine.act(seat.playerId, { type: 'bank' });
+    } else {
+      engine.act(seat.playerId, { type: 'score', category: 'ones' });
+    }
+    engine.pendingAt = Date.now() - 1000;
+    saved.game = engine.snapshot();
+    audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+    app = await start(path);
+    const restored = app.rooms.getRoom(seat.roomCode)?.gameData as typeof engine;
+    engine.setConnected(seat.playerId, false);
+    expect(restored.snapshot()).toEqual(engine.snapshot());
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    const events = audit.prepare('SELECT count(*) AS n FROM room_snapshot_history WHERE event_kind = ?');
+    await expect.poll(() => events.get('reveal'), { timeout: 1000 }).toEqual({ n: 1 });
+    await expect.poll(() => events.get('bot-move'), { timeout: 2000 }).toEqual({ n: 1 });
+    expect(events.get('reveal')).toEqual({ n: 1 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it.each([['farkle', FarkleEngine], ['yahtzee', YahtzeeEngine]] as const)('rejects corrupt dice and deadlines in %s', (_, Engine) => {
+  const saved = new Engine(seats).snapshot();
+  expect(() => Engine.restore({ ...saved, dice: [7] })).toThrow(/snapshot/);
+  expect(() => Engine.restore({ ...saved, pendingAt: 'later' })).toThrow(/snapshot/);
+});
+
+it.each([['farkle', FarkleEngine], ['yahtzee', YahtzeeEngine]] as const)('round-trips every step through the final score in %s', (_, Engine) => {
+  const engine = new Engine(seats.map((seat) => ({ ...seat, bot: true })), () => 0);
+  for (let step = 0; step < 500; step++) {
+    const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+    const restored = Engine.restore(saved);
+    expect(restored.snapshot()).toEqual(saved);
+    expect(restored.view()).toEqual(engine.view());
+    if (engine.currentPhase === 'game-over') return;
+    if (engine.revealing) engine.advanceReveal();
+    else engine.automaticMove()!();
+  }
+  throw new Error('Game did not finish');
 });

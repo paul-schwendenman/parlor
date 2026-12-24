@@ -1,16 +1,18 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { FarkleEngine } from './engine.js';
 import { farkleMeta } from './meta.js';
 import type { FarkleAction } from './types.js';
 
-const drive = createTurnDriver<FarkleEngine>('farkle-step', 700, (state) => state.revealing ? 1800 : undefined);
+export { FarkleEngine };
+
+const commit = createPersistentTurnDriver<FarkleEngine>('farkle-step', 700, (state) => state.revealing ? 1800 : undefined);
 
 function act(game: PlayerContext<FarkleEngine>, action: FarkleAction) {
   game.state.act(game.playerId, action);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'farkle', FarkleEngine> = {
@@ -35,10 +37,19 @@ const game: TypedGameDefinition<'farkle', FarkleEngine> = {
   getPlayerView: (engine) => engine.view(),
   getSpectatorView: (engine) => engine.view(),
   isGameOver: (engine) => engine.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => { game.state.setConnected(game.playerId, false); drive(game); },
-  onPlayerReconnect: (game) => { game.state.setConnected(game.playerId, true); drive(game); },
-  onPlayerRemoved: (game) => { game.state.remove(game.playerId); drive(game); },
+  beforeFirstBroadcast: (game) => commit(game, 'initial-deal'),
+  onPlayerDisconnect: (game) => {
+    game.state.setConnected(game.playerId, false);
+    commit(game, 'seat-disconnected', game.playerId);
+  },
+  onPlayerReconnect: (game) => {
+    game.state.setConnected(game.playerId, true);
+    commit(game, 'player-connected', game.playerId);
+  },
+  onPlayerRemoved: (game) => {
+    game.state.remove(game.playerId);
+    commit(game, 'player-removed', game.playerId);
+  },
   onRoomDestroyed: () => undefined,
 };
 

@@ -8,7 +8,7 @@ Working notes for branch `game-restart-recovery` and draft PR
 ## Where it stands (2026-12-23)
 
 - `main` (`478114c`) is merged in as `776145a`.
-- Six games recover: Hearts, Spades, Euchre, Oh Hell, Boggle, Word Split.
+- Eight games recover including Hearts, Spades, Euchre, Oh Hell, Boggle, Word Split, Yahtzee and Farkle.
 - Passing on the merge: type checks, lint (warnings only), all unit tests, all 70 Playwright
   tests, and a Docker image that boots with a read-only root filesystem.
 - Nothing from this branch has been deployed as part of this work.
@@ -40,18 +40,18 @@ Working notes for branch `game-restart-recovery` and draft PR
    restored shared-screen room sends `room:closed`.
 5. Update the PR description, delete this file, and mark the PR ready.
 
-Suggested scope: merge with the six supported games, then add the others in smaller PRs.
+Suggested scope: add the remaining games in smaller PRs.
 
 ## Deploying
 
 The rollout uses `Recreate` with one replica, so expect a short outage. Apply `k8s/pvc.yaml` as
 well as the deployment. Then start a Hearts game, restart the pod, and check that the game resumes.
 
-## Remaining games (23)
+## Remaining games (21)
 
 - **Cards:** Crazy Eights, Kings Corner, Gin Rummy, Golf, President, Love Letter, Sushi Go,
   The Mind, Coup, Skull
-- **Dice:** Quixx, Yahtzee, Farkle, Can't Stop, Booty Dice, Liar's Dice, Harbor Dice
+- **Dice:** Quixx, Can't Stop, Booty Dice, Liar's Dice, Harbor Dice
 - **Other:** Cipher Post, Council Ledger, Fault Line, Night Market, Ridge Run, Signal Relay
 
 For each game, using `games/spades/src/{engine,definition}.ts` as the model:

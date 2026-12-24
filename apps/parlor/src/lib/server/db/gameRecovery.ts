@@ -1,3 +1,5 @@
+import { YahtzeeEngine, yahtzeeDefinition } from '@parlor/yahtzee/server-definition';
+import { FarkleEngine, farkleDefinition } from '@parlor/farkle/server-definition';
 import { HeartsEngine, heartsDefinition } from '@parlor/hearts/server-definition';
 import { SpadesEngine, spadesDefinition } from '@parlor/spades/server-definition';
 import { EuchreEngine, euchreDefinition } from '@parlor/euchre/server-definition';
@@ -34,6 +36,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  yahtzee: recovery(YahtzeeEngine, yahtzeeDefinition),
+  farkle: recovery(FarkleEngine, farkleDefinition),
   hearts: recovery(HeartsEngine, heartsDefinition),
   spades: recovery(SpadesEngine, spadesDefinition),
   euchre: recovery(EuchreEngine, euchreDefinition),
