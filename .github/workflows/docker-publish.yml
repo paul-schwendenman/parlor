@@ -6,10 +6,11 @@ on:
       - main
     tags:
       - 'v*'
-    # Docs-only pushes to main don't need CI or a new image. Tag pushes ignore this filter.
+    # Pushes to main with only docs or Claude skills don't need CI or a new image. Tag pushes ignore this filter.
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+      - '.claude/**'
 
 # Least privilege by default; only build-and-push is elevated (packages: write).
 permissions:

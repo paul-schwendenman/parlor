@@ -2,10 +2,11 @@ name: CI
 
 on:
   pull_request:
-    # GitHub checks the whole PR diff, so this only skips PRs that touch nothing but docs.
+    # GitHub checks the whole PR diff, so this only skips PRs that touch nothing but docs or Claude skills.
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+      - '.claude/**'
   # Pushes to main/tags run CI via docker-publish.yml (workflow_call), gating the image build.
   workflow_call:
 
