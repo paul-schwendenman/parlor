@@ -98,14 +98,6 @@ describe('QuixxEngine', () => {
       const activePlayer = players[engine.getActivePlayerIndex()];
       expect(activePlayer.penalties).toBe(1);
     });
-
-    it('rejects phase2 from non-active player', () => {
-      // player2 is not active (player1 is at index 0)
-      expect(() => {
-        // We can't directly test this from engine since submitPhase2 doesn't take playerId,
-        // but the socket handler should check this
-      }).not.toThrow();
-    });
   });
 
   describe('turn advancement', () => {

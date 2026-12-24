@@ -72,23 +72,31 @@ describe('CrazyEightsEngine', () => {
   });
 
   describe('drawing', () => {
-    it('drawing adds a card to hand', () => {
-      const engine = createTestEngine(2);
+    const held: Card = { suit: 'clubs', rank: '2' };
+    const drawn: Card = { suit: 'hearts', rank: '3' };
+
+    function engineWithPlayableDraw() {
+      const engine = createTestEngine();
+      engine['players'][0].hand = [held];
+      engine['discardPile'] = [{ suit: 'hearts', rank: '9' }];
+      engine['drawPile'] = [drawn];
+      return engine;
+    }
+
+    it('drawing adds the top card to the hand', () => {
+      const engine = engineWithPlayableDraw();
       engine.drawCard('player-0');
-      // After drawing, if card is not playable, turn auto-advances
-      // If card is playable, player still has 8 cards
-      const view = engine.getPlayerView('player-0');
-      // Either player-0 has 8 cards (playable draw) or 8 cards (auto-advanced)
-      expect(view.myHand.length).toBeGreaterThanOrEqual(7);
+
+      expect(engine.getPlayerView('player-0').myHand).toEqual([held, drawn]);
     });
 
     it('cannot draw twice in same turn', () => {
-      const engine = createTestEngine(2);
+      const engine = engineWithPlayableDraw();
       engine.drawCard('player-0');
-      // If turn auto-advanced, player-0 is no longer active
-      if (engine.getActivePlayerIndex() === 0) {
-        expect(() => engine.drawCard('player-0')).toThrow('Already drew this turn');
-      }
+
+      expect(engine.getActivePlayerId()).toBe('player-0');
+      expect(() => engine.drawCard('player-0')).toThrow('Already drew this turn');
+      expect(engine.getPlayerView('player-0').myHand).toEqual([held, drawn]);
     });
 
     it('non-active player cannot draw', () => {
@@ -106,31 +114,32 @@ describe('CrazyEightsEngine', () => {
       }
     });
 
-    it('playing a valid card removes it from hand', () => {
-      const engine = createTestEngine(2);
+    it('playing a valid card removes it from hand and adds it to the discard pile', () => {
+      const engine = createTestEngine();
+      const played: Card = { suit: 'hearts', rank: '3' };
+      const held: Card = { suit: 'clubs', rank: '2' };
+      engine['players'][0].hand = [played, held];
+      engine['discardPile'] = [{ suit: 'hearts', rank: '9' }];
+
+      engine.playCard('player-0', played);
+
       const view = engine.getPlayerView('player-0');
-      if (view.playableCards.length > 0) {
-        const card = view.playableCards[0];
-        engine.playCard('player-0', card);
-        const newView = engine.getPlayerView('player-0');
-        expect(newView.myHand.length).toBe(6);
-      }
+      expect(view.myHand).toEqual([held]);
+      expect(view.topDiscard).toEqual(played);
     });
   });
 
   describe('8-wild flow', () => {
     it('playing an 8 transitions to choosing-suit phase', () => {
-      // We'll construct a scenario manually
-      const engine = createTestEngine(2);
-      const view = engine.getPlayerView('player-0');
-      const eightCard = view.myHand.find((c) => c.rank === '8');
-      if (eightCard) {
-        engine.playCard('player-0', eightCard);
-        // If hand empty after playing 8, goes to game-over. Otherwise choosing-suit
-        if (engine.getPhase() !== 'game-over') {
-          expect(engine.getPhase()).toBe('choosing-suit');
-        }
-      }
+      const engine = createTestEngine();
+      const eight: Card = { suit: 'clubs', rank: '8' };
+      engine['players'][0].hand = [eight, { suit: 'diamonds', rank: '2' }];
+      engine['discardPile'] = [{ suit: 'hearts', rank: '9' }];
+
+      engine.playCard('player-0', eight);
+
+      expect(engine.getPhase()).toBe('choosing-suit');
+      expect(engine.getActivePlayerId()).toBe('player-0');
     });
   });
 

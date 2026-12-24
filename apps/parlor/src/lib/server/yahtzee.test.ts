@@ -28,6 +28,15 @@ it('scores every box', () => {
     .toMatchObject({ upper: 64, upperBonus: 35, total: 199 });
 });
 
+it('awards the upper bonus at exactly 63 points', () => {
+  const upper = { ones: 3, twos: 6, threes: 9, fours: 12, fives: 15, sixes: 18 };
+
+  expect(totals(card(upper), 0)).toMatchObject({ upper: 63, upperBonus: 35, upperNeeded: 0, total: 98 });
+  expect(totals(card({ ...upper, ones: 2 }), 0)).toMatchObject({
+    upper: 62, upperBonus: 0, upperNeeded: 1, total: 62,
+  });
+});
+
 it('applies the forced Joker rule and Yahtzee bonus', () => {
   const five = [4, 4, 4, 4, 4];
   let result = scoreOptions(card({ yahtzee: 50 }), five);
