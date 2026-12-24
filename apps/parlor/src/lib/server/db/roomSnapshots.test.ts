@@ -1,3 +1,6 @@
+import { HarborDiceEngine } from '@parlor/harbor-dice/server-definition';
+import { RidgeRunEngine } from '@parlor/ridge-run/server-definition';
+import { CantStopEngine } from '@parlor/cant-stop/server-definition';
 import { YahtzeeEngine } from '@parlor/yahtzee/server-definition';
 import { FarkleEngine } from '@parlor/farkle/server-definition';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -276,6 +279,9 @@ const seats = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, bot: false }));
 it.each([
   ['farkle', new FarkleEngine(seats)],
   ['yahtzee', new YahtzeeEngine(seats)],
+  ['cant-stop', new CantStopEngine(seats)],
+  ['ridge-run', new RidgeRunEngine(seats)],
+  ['harbor-dice', new HarborDiceEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -375,15 +381,27 @@ it.each(['farkle', 'yahtzee'] as const)('resumes an expired %s reveal once and s
   }
 });
 
-it.each([['farkle', FarkleEngine], ['yahtzee', YahtzeeEngine]] as const)('rejects corrupt dice and deadlines in %s', (_, Engine) => {
+const turnGames = [
+  ['cant-stop', CantStopEngine],
+  ['ridge-run', RidgeRunEngine],
+  ['harbor-dice', HarborDiceEngine],
+  ['farkle', FarkleEngine],
+  ['yahtzee', YahtzeeEngine],
+] as const;
+
+it.each(turnGames)('rejects corrupt dice and deadlines in %s', (_, Engine) => {
   const saved = new Engine(seats).snapshot();
   expect(() => Engine.restore({ ...saved, dice: [7] })).toThrow(/snapshot/);
   expect(() => Engine.restore({ ...saved, pendingAt: 'later' })).toThrow(/snapshot/);
 });
 
-it.each([['farkle', FarkleEngine], ['yahtzee', YahtzeeEngine]] as const)('round-trips every step through the final score in %s', (_, Engine) => {
-  const engine = new Engine(seats.map((seat) => ({ ...seat, bot: true })), () => 0);
-  for (let step = 0; step < 500; step++) {
+it.each(turnGames)('round-trips every step through the final score in %s', (_, Engine) => {
+  let seed = 1;
+  const engine = new Engine(seats.map((seat) => ({ ...seat, bot: true })), (max) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * max);
+  });
+  for (let step = 0; step < 4000; step++) {
     const saved = JSON.parse(JSON.stringify(engine.snapshot()));
     const restored = Engine.restore(saved);
     expect(restored.snapshot()).toEqual(saved);
@@ -393,4 +411,46 @@ it.each([['farkle', FarkleEngine], ['yahtzee', YahtzeeEngine]] as const)('round-
     else engine.automaticMove()!();
   }
   throw new Error('Game did not finish');
+});
+
+it.each(['cant-stop', 'ridge-run', 'harbor-dice'] as const)('resumes the pending %s bot roll after restart', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-turn-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!seat) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+
+    // Force the random opening seat to the bot and let its deadline expire offline.
+    const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+    const saved = JSON.parse(row.snapshot_json);
+    const players = saved.game.seats as typeof seats;
+    const bot = players.findIndex(({ bot }) => bot);
+    saved.game.active = bot;
+    saved.game.pendingAt = Date.now() - 1000;
+    audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+
+    app = await start(path);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
+      .toBe(true);
+    const firstMove = audit.prepare(
+      "SELECT actor_id, details_json, state_json FROM room_snapshot_history WHERE event_kind = 'bot-move' ORDER BY revision LIMIT 1",
+    );
+    await expect.poll(() => firstMove.get(), { timeout: 500 }).toMatchObject({
+      actor_id: players[bot].id,
+      details_json: expect.stringContaining('"type":"roll"'),
+      state_json: expect.stringContaining('"rollId":1'),
+    });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

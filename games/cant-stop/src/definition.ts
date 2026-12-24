@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { CantStopEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { cantStopMeta } from './meta.js';
 import { isColumn, type Move } from './rules.js';
 import type { CantStopAction } from './types.js';
 
-const drive = createTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2000 : undefined);
+export { CantStopEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2000 : undefined);
 
 function act(game: PlayerContext<CantStopEngine>, action: CantStopAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<CantStopEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'cant-stop', CantStopEngine> = {
@@ -40,10 +37,7 @@ const game: TypedGameDefinition<'cant-stop', CantStopEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

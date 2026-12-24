@@ -1,3 +1,6 @@
+import { HarborDiceEngine, harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
+import { RidgeRunEngine, ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
+import { CantStopEngine, cantStopDefinition } from '@parlor/cant-stop/server-definition';
 import { YahtzeeEngine, yahtzeeDefinition } from '@parlor/yahtzee/server-definition';
 import { FarkleEngine, farkleDefinition } from '@parlor/farkle/server-definition';
 import { HeartsEngine, heartsDefinition } from '@parlor/hearts/server-definition';
@@ -36,6 +39,9 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'harbor-dice': recovery(HarborDiceEngine, harborDiceDefinition),
+  'ridge-run': recovery(RidgeRunEngine, ridgeRunDefinition),
+  'cant-stop': recovery(CantStopEngine, cantStopDefinition),
   yahtzee: recovery(YahtzeeEngine, yahtzeeDefinition),
   farkle: recovery(FarkleEngine, farkleDefinition),
   hearts: recovery(HeartsEngine, heartsDefinition),

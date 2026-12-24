@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { categories, DICE_COUNT, ROLL_LIMIT, scores, type Scorecard } from './rules.js';
 import type { HarborAction, HarborView } from './types.js';
@@ -18,6 +18,51 @@ export class HarborDiceEngine {
   constructor(players: Pick<Seat, 'id' | 'name' | 'bot'>[], private readonly random: RandomInt = secureRandomInt) {
     this.players = players.map((player) => ({ ...player, connected: true, total: 0, scorecard: {} }));
     this.active = random(players.length);
+  }
+
+
+  pendingAt: number | null = null;
+
+  get activePlayerId() { return this.players[this.active].id; }
+  get currentPhase() { return this.phase; }
+
+  hasConnectedHuman() {
+    return this.players.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players, active: this.active, turns: this.turns,
+      dice: this.dice, rollsLeft: this.rollsLeft, rollId: this.rollId,
+      phase: this.phase, lastScore: this.lastScore, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): HarborDiceEngine {
+    const state = data as ReturnType<HarborDiceEngine['snapshot']>;
+    const die = (value: number) => isIntInRange(value, 1, 6);
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    const validCard = (seat: Seat) => seat.scorecard && typeof seat.scorecard === 'object' &&
+      !Array.isArray(seat.scorecard) && Object.entries(seat.scorecard).every(([key, points]) =>
+        categories.some(({ id }) => id === key) && count(points)) &&
+      seat.total === Object.values(seat.scorecard).reduce((sum, points) => sum + points, 0);
+    if (!validTurnSnapshot(state, 6) || !count(state.rollId) || !count(state.turns) ||
+        !['rolling', 'scored', 'game-over'].includes(state.phase) ||
+        !state.seats.every(validCard) ||
+        state.turns !== state.seats.reduce((sum, seat) => sum + Object.keys(seat.scorecard).length, 0) ||
+        !isIntInRange(state.rollsLeft, 0, ROLL_LIMIT) || !Array.isArray(state.dice) ||
+        state.dice.length !== (state.rollsLeft === ROLL_LIMIT ? 0 : DICE_COUNT) || !state.dice.every(die) ||
+        (state.phase === 'rolling' ? state.lastScore !== null ||
+          Object.keys(state.seats[state.active].scorecard).length === categories.length :
+          !state.lastScore || !state.dice.length || !count(state.lastScore.points) ||
+          state.seats[state.active].scorecard[state.lastScore.category] !== state.lastScore.points ||
+          scores(state.dice)[state.lastScore.category] !== state.lastScore.points)) {
+      throw new Error('Invalid HarborDice snapshot');
+    }
+    const engine = new HarborDiceEngine(state.seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid HarborDice snapshot fields');
+    const { seats, ...rest } = structuredClone(state);
+    return Object.assign(engine, rest, { players: seats });
   }
 
   get revealing() { return this.phase === 'scored'; }
@@ -77,20 +122,24 @@ export class HarborDiceEngine {
     return available;
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
+    const play = (action: HarborAction) => () => {
+      this.act(this.activePlayerId, action);
+      return action;
+    };
     const player = this.players[this.active];
     if (this.phase !== 'rolling' || (!player.bot && player.connected) ||
       (!this.players.every((seat) => seat.bot) && !this.players.some((seat) => seat.connected && !seat.bot))) return;
-    if (!this.dice.length) return () => this.act(player.id, { type: 'roll', held: [] });
+    if (!this.dice.length) return play({ type: 'roll', held: [] });
     const preview = this.preview();
     const best = categories.filter(({ id }) => preview[id] !== undefined)
       .sort((a, b) => (preview[b.id] ?? 0) - (preview[a.id] ?? 0))[0].id;
-    if (!this.rollsLeft || (preview[best] ?? 0) >= 18) return () => this.act(player.id, { type: 'score', category: best });
+    if (!this.rollsLeft || (preview[best] ?? 0) >= 18) return play({ type: 'score', category: best });
     const focus = [...new Set(this.dice)].sort((a, b) =>
       this.dice.filter((die) => die === b).length - this.dice.filter((die) => die === a).length || b - a)[0];
     const held = this.dice.flatMap((die, index) => die === focus ? [index] : []);
-    if (held.length === DICE_COUNT) return () => this.act(player.id, { type: 'score', category: best });
-    return () => this.act(player.id, { type: 'roll', held });
+    if (held.length === DICE_COUNT) return play({ type: 'score', category: best });
+    return play({ type: 'roll', held });
   }
 
   view(): HarborView {

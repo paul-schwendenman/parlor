@@ -1,8 +1,8 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { chooseMove, shouldStop } from './bot.js';
 import {
-  COLUMNS, HEIGHT, legalMoves, moveKey, pairingOptions, tryPlace,
+  COLUMNS, HEIGHT, isColumn, MAX_RUNNERS, legalMoves, moveKey, pairingOptions, tryPlace,
   type Board, type Column, type ColumnMap, type Move,
 } from './rules.js';
 import type { CantStopAction, CantStopPhase, CantStopView } from './types.js';
@@ -32,6 +32,55 @@ export class CantStopEngine {
     this.seats = players.map((player) => ({ ...player, connected: true, markers: {} }));
     this.active = random(players.length);
     this.goal = options.goal;
+  }
+
+
+  pendingAt: number | null = null;
+
+  get activePlayerId() { return this.seats[this.active].id; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, phase: this.phase, active: this.active,
+      claimedBy: this.claimedBy, runners: this.runners, dice: this.dice,
+      rollId: this.rollId, turn: this.turn, lastMove: this.lastMove,
+      winnerId: this.winnerId, goal: this.goal, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): CantStopEngine {
+    const state = data as ReturnType<CantStopEngine['snapshot']>;
+    const die = (value: number) => isIntInRange(value, 1, 6);
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    const positions = (map: ColumnMap<number>) => map && typeof map === 'object' && !Array.isArray(map) &&
+      Object.entries(map).every(([key, value]) => COLUMNS.some((col) =>
+        String(col) === key && isIntInRange(value, 1, HEIGHT[col])));
+    if (!validTurnSnapshot(state, 4) || !count(state.rollId) || !count(state.turn) || !state.turn ||
+        !isIntInRange(state.goal, 1, COLUMNS.length) ||
+        !['first-roll', 'choosing', 'deciding', 'busted', 'game-over'].includes(state.phase) ||
+        !state.seats.every((seat) => positions(seat.markers)) || !positions(state.runners) ||
+        Object.keys(state.runners).length > MAX_RUNNERS ||
+        !state.claimedBy || typeof state.claimedBy !== 'object' || Array.isArray(state.claimedBy) ||
+        !Object.entries(state.claimedBy).every(([key, owner]) => COLUMNS.some((col) => String(col) === key) &&
+          state.seats.some(({ id }) => id === owner)) ||
+        (state.phase === 'first-roll' ? state.dice !== null :
+          !Array.isArray(state.dice) || state.dice.length !== 4 || !state.dice.every(die)) ||
+        (state.phase === 'deciding' || state.phase === 'game-over' ?
+          !Array.isArray(state.lastMove) || !isIntInRange(state.lastMove.length, 1, 2) || !state.lastMove.every(isColumn)
+          : state.lastMove !== null) ||
+        (state.phase === 'game-over' ? state.winnerId !== state.seats[state.active].id : state.winnerId !== null) ||
+        (state.phase === 'choosing' && !legalMoves(state.dice!, {
+          claimed: state.claimedBy, runners: state.runners, markers: state.seats[state.active].markers,
+        }).length)) {
+      throw new Error('Invalid CantStop snapshot');
+    }
+    const engine = new CantStopEngine(state.seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid CantStop snapshot fields');
+    return Object.assign(engine, structuredClone(state));
   }
 
   get currentPhase() { return this.phase; }
@@ -116,19 +165,22 @@ export class CantStopEngine {
     if (this.revealing) this.endTurn();
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
+    const play = (action: CantStopAction) => () => {
+      this.act(this.activePlayerId, action);
+      return action;
+    };
     const seat = this.seat;
     if (this.phase === 'game-over' || this.revealing || (!seat.bot && seat.connected)) return;
     if (!this.seats.every((player) => player.bot) && !this.seats.some((player) => player.connected && !player.bot)) return;
-    const id = seat.id;
-    if (this.phase === 'first-roll') return () => this.act(id, { type: 'roll' });
+    if (this.phase === 'first-roll') return play({ type: 'roll' });
     if (this.phase === 'choosing') {
       const move = chooseMove(legalMoves(this.dice!, this.board), this.board);
-      return () => this.act(id, { type: 'place', columns: move });
+      return play({ type: 'place', columns: move });
     }
     // A stand-in for a dropped player banks at once so they keep their progress.
     const stop = !seat.bot || shouldStop(this.board, this.claimsAfterStop() >= this.goal);
-    return () => this.act(id, { type: stop ? 'stop' : 'roll' });
+    return play({ type: stop ? 'stop' : 'roll' });
   }
 
   view(playerId?: string): CantStopView {

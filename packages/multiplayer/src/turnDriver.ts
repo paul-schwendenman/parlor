@@ -1,5 +1,5 @@
 import { RoomManager } from './RoomManager.js';
-import type { GameContext } from './defineGame.js';
+import type { GameContext, PlayerContext } from './defineGame.js';
 
 interface AutomatedTurns {
   advanceReveal(): void;
@@ -34,6 +34,8 @@ interface PersistentTurns extends AutomatedTurns {
   readonly currentPhase: string;
   readonly activePlayerId: string;
   hasConnectedHuman(): boolean;
+  setConnected(id: string, connected: boolean): void;
+  remove?(id: string): void;
 }
 
 /** Compute the next deadline before saving each transition, including automated steps. */
@@ -71,5 +73,35 @@ export function createPersistentTurnDriver<State extends PersistentTurns>(
     }
     roomManager.commitRoom(roomCode, { kind, actorId, details });
   }
-  return commit;
+  const hooks = {
+    beforeFirstBroadcast: (game: GameContext<State>) => commit(game, 'initial-deal'),
+    onPlayerDisconnect(game: PlayerContext<State>) {
+      game.state.setConnected(game.playerId, false);
+      commit(game, 'seat-disconnected', game.playerId);
+    },
+    onPlayerReconnect(game: PlayerContext<State>) {
+      game.state.setConnected(game.playerId, true);
+      commit(game, 'player-connected', game.playerId);
+    },
+    onPlayerRemoved(game: PlayerContext<State>) {
+      if (game.state.remove) game.state.remove(game.playerId);
+      else game.state.setConnected(game.playerId, false);
+      commit(game, 'player-removed', game.playerId);
+    },
+  };
+  return { commit, hooks };
+}
+
+/** Common seat and timer checks before reading game-specific turn data. */
+export function validTurnSnapshot(state: {
+  seats: { id: string; name: string; bot: boolean; connected: boolean }[];
+  active: number;
+  pendingAt: number | null;
+}, maxPlayers: number): boolean {
+  return !!state && Array.isArray(state.seats) && state.seats.length >= 2 && state.seats.length <= maxPlayers &&
+    state.seats.every((seat) => seat && typeof seat.id === 'string' && seat.id && typeof seat.name === 'string' &&
+      typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean') &&
+    new Set(state.seats.map(({ id }) => id)).size === state.seats.length &&
+    Number.isInteger(state.active) && state.active >= 0 && state.active < state.seats.length &&
+    (state.pendingAt === null || (Number.isSafeInteger(state.pendingAt) && state.pendingAt >= 0));
 }

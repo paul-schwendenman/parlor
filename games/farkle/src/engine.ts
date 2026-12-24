@@ -1,4 +1,4 @@
-import { GameRuleError, hasExactKeys } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { DEFAULT_RULES, DICE_PER_ROLL, scoreDice, scoringSelections } from './rules.js';
 import type { FarkleAction, FarkleEvent, FarkleRules, FarkleTurn, FarkleView } from './types.js';
@@ -54,12 +54,7 @@ export class FarkleEngine {
     const state = data as ReturnType<FarkleEngine['snapshot']>;
     const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
     const die = (n: number) => count(n) && n >= 1 && n <= 6;
-    if (!state || !Array.isArray(state.seats) || state.seats.length < 2 || state.seats.length > 6 ||
-        !state.seats.every((seat) => seat && typeof seat.id === 'string' && seat.id && typeof seat.name === 'string' &&
-          typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean') ||
-        new Set(state.seats.map((seat) => seat.id)).size !== state.seats.length ||
-        !count(state.active) || state.active >= state.seats.length || !count(state.round) || !state.round ||
-        (state.pendingAt !== null && !count(state.pendingAt)) ||
+    if (!validTurnSnapshot(state, 6) || !count(state.round) || !state.round ||
         !['ready', 'selecting', 'banked', 'bust', 'game-over'].includes(state.phase) ||
         !state.seats.every((seat) => typeof seat.out === 'boolean' && typeof seat.onBoard === 'boolean' &&
           count(seat.score) && count(seat.farkles)) ||

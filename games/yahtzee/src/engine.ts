@@ -1,4 +1,4 @@
-import { GameRuleError, hasExactKeys } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { botStep } from './bot.js';
 import {
@@ -55,12 +55,7 @@ export class YahtzeeEngine {
     const state = data as ReturnType<YahtzeeEngine['snapshot']>;
     const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
     const die = (n: number) => count(n) && n >= 1 && n <= 6;
-    if (!state || !Array.isArray(state.seats) || state.seats.length < 2 || state.seats.length > 6 ||
-        !state.seats.every((seat) => seat && typeof seat.id === 'string' && seat.id && typeof seat.name === 'string' &&
-          typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean') ||
-        new Set(state.seats.map((seat) => seat.id)).size !== state.seats.length ||
-        !count(state.active) || state.active >= state.seats.length || !count(state.round) || !state.round ||
-        (state.pendingAt !== null && !count(state.pendingAt)) ||
+    if (!validTurnSnapshot(state, 6) || !count(state.round) || !state.round ||
         !['turn', 'scored', 'game-over'].includes(state.phase) || state.round > ROUNDS ||
         !count(state.first) || state.first >= state.seats.length ||
         !state.options || !['forced', 'free', 'off'].includes(state.options.joker) || typeof state.options.yahtzeeBonus !== 'boolean' ||

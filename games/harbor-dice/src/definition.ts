@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { HarborDiceEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { harborDiceMeta } from './meta.js';
 import { categories, DICE_COUNT } from './rules.js';
 import type { HarborAction } from './types.js';
 
-const drive = createTurnDriver<HarborDiceEngine>('harbor-dice-step', 650, (state) => state.revealing ? 1200 : undefined);
+export { HarborDiceEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<HarborDiceEngine>('harbor-dice-step', 650, (state) => state.revealing ? 1200 : undefined);
 
 function act(game: PlayerContext<HarborDiceEngine>, action: HarborAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<HarborDiceEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'harbor-dice', HarborDiceEngine> = {
@@ -42,10 +39,7 @@ const game: TypedGameDefinition<'harbor-dice', HarborDiceEngine> = {
   getPlayerView: (state) => state.view(),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

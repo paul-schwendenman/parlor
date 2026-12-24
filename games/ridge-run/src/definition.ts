@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { RidgeRunEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { ridgeRunMeta } from './meta.js';
 import { routes } from './rules.js';
 import type { RidgeAction } from './types.js';
 
-const drive = createTurnDriver<RidgeRunEngine>('ridge-run-step', 650, (state) => state.revealing ? 1450 : undefined);
+export { RidgeRunEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<RidgeRunEngine>('ridge-run-step', 650, (state) => state.revealing ? 1450 : undefined);
 
 function act(game: PlayerContext<RidgeRunEngine>, action: RidgeAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<RidgeRunEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'ridge-run', RidgeRunEngine> = {
@@ -36,10 +33,7 @@ const game: TypedGameDefinition<'ridge-run', RidgeRunEngine> = {
   getPlayerView: (state) => state.view(),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

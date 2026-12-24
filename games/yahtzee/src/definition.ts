@@ -9,7 +9,7 @@ import type { YahtzeeAction } from './types.js';
 
 export { YahtzeeEngine };
 
-const commit = createPersistentTurnDriver<YahtzeeEngine>('yahtzee-step', 700, (state) => state.revealing ? state.revealDelay : undefined);
+const { commit, hooks } = createPersistentTurnDriver<YahtzeeEngine>('yahtzee-step', 700, (state) => state.revealing ? state.revealDelay : undefined);
 
 function act(game: PlayerContext<YahtzeeEngine>, action: YahtzeeAction) {
   game.state.act(game.playerId, action);
@@ -36,19 +36,7 @@ const game: TypedGameDefinition<'yahtzee', YahtzeeEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  beforeFirstBroadcast: (game) => commit(game, 'initial-deal'),
-  onPlayerDisconnect: (game) => {
-    game.state.setConnected(game.playerId, false);
-    commit(game, 'seat-disconnected', game.playerId);
-  },
-  onPlayerReconnect: (game) => {
-    game.state.setConnected(game.playerId, true);
-    commit(game, 'player-connected', game.playerId);
-  },
-  onPlayerRemoved: (game) => {
-    game.state.setConnected(game.playerId, false);
-    commit(game, 'player-removed', game.playerId);
-  },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 
