@@ -140,6 +140,11 @@
     }, () => { error = 'No answer from the table. Check your connection and try again.'; localHeld = null; });
   }
 
+  /** On a phone held sideways the error can land just past the bottom edge. */
+  function reveal(node: HTMLElement) {
+    node.scrollIntoView({ block: 'nearest' });
+  }
+
   function pick(category: Category) {
     if (!pending) selected = selected === category ? null : category;
   }
@@ -172,7 +177,7 @@
   <li>
     {#if option}
       <button type="button" class="box" class:pays={option.points > 0} class:picked={selected === category} disabled={!option.legal}
-        aria-label={`${LABELS[category]}, ${option.points ? `${option.points} ${option.points === 1 ? 'point' : 'points'}` : 'scratch for 0'}`}
+        aria-label={`${LABELS[category]}, ${!option.legal ? 'not available for this roll' : option.points ? `${option.points} ${option.points === 1 ? 'point' : 'points'}` : 'scratch for 0'}`}
         aria-pressed={selected === category} onclick={() => pick(category)}>
         <span class="what">{LABELS[category]}{#if PAYS[category]}<small>{PAYS[category]}</small>{/if}</span>
         <em class="mark">{option.legal ? option.points : ''}</em>
@@ -191,7 +196,7 @@
     <header><h3 id="scorecards">Scorecards</h3></header>
     <!-- Focusable so the arrow keys can scroll a wide table. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="compare" role="region" aria-labelledby="scorecards" tabindex="0">
+    <div class="compare" role="region" aria-label="Box by box comparison" tabindex="0">
     <table>
       <thead><tr><th scope="col" class="corner">Box</th>{#each standings as player (player.id)}<th scope="col">{player.name}</th>{/each}</tr></thead>
       <tbody>
@@ -240,7 +245,7 @@
       </Felt>
       <section class="sheet" bind:this={sheet} tabindex="-1" aria-label={ownCard ? 'Your scorecard' : `${shown.name}’s scorecard`}>
         <header>
-          <h3>{ownCard ? 'Your scorecard' : `${shown.name}’s scorecard`}</h3>
+          <h2>{ownCard ? 'Your scorecard' : `${shown.name}’s scorecard`}</h2>
           {#if ownCard || !view.myId}
             <p>Round {view.round} of {view.totalRounds}</p>
           {:else}
@@ -270,7 +275,7 @@
       </section>
       {#if mine}
         <div class="bar" bind:this={bar}>
-          {#if error}<p role="alert">{error}</p>{/if}
+          {#if error}<p role="alert" use:reveal>{error}</p>{/if}
           {#if choice}
             {#if view.canRoll}<Button variant="secondary" onclick={() => send({ type: 'roll' })}>{slow === 'roll' ? 'Rolling…' : 'Roll again'}</Button>{/if}
             <Button shout onclick={() => send({ type: 'score', category: choice.category })}>
@@ -305,7 +310,7 @@
 
   .play { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .board { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .dice { display: grid; width: 100%; justify-items: center; gap: 10px; --die-size: clamp(40px, 12vw, 60px); }
+  .dice { display: grid; width: 100%; justify-items: center; gap: 10px; --die-size: clamp(44px, 12vw, 60px); }
 
   /* Five alike: the dice turn the game's mustard, held ones included. */
   .alike { --die-face: var(--color-mustard); --color-mustard-tint: var(--color-mustard); }
@@ -321,23 +326,24 @@
   .sheet { --rule: color-mix(in srgb, var(--color-espresso) 26%, transparent); box-sizing: border-box; min-width: 0; overflow: hidden;
     background: var(--color-paper); border: 2.5px solid var(--color-espresso); border-radius: 18px; }
   .sheet:focus-visible { outline: 3px solid var(--color-espresso); outline-offset: 3px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 14px;
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; padding: 0 14px;
     background: var(--color-mustard); border-bottom: 2.5px solid var(--color-espresso); }
-  h3 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 1.125rem var(--font-heading); }
+  h2, h3 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 1.125rem var(--font-heading); }
   header p { flex: none; font-size: .9375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .back { flex: none; min-height: 44px; margin-right: -14px; padding: 0 14px; border: 0; background: none; color: inherit; cursor: pointer;
     font: 700 .9375rem var(--font-body); text-decoration: underline; text-underline-offset: 3px; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .columns > div + div { border-left: 2px solid var(--color-espresso); }
+  /* Side by side until larger text needs the full width; the gap prints the rule between them either way. */
+  .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 2px; background: var(--color-espresso); }
+  .columns > div { min-width: 0; background: var(--color-paper); }
   .band { padding: 3px 10px; background: var(--color-linen); border-bottom: 1px solid var(--rule); font-weight: 800; font-size: .875rem; }
   .columns li + li { border-top: 1px solid var(--rule); }
 
   /* Tabbing to a box scrolls it clear of the action bar. */
-  .box { scroll-margin-block: 12px 96px; box-sizing: border-box; width: 100%; height: 44px; display: flex; align-items: center; padding: 0 0 0 10px; border: 0;
+  .box { scroll-margin-block: 12px 96px; box-sizing: border-box; width: 100%; min-height: 44px; display: flex; align-items: center; padding: 0 0 0 10px; border: 0;
     border-radius: 0; background: none; color: var(--color-espresso); font: 600 .9375rem/1.15 var(--font-body); text-align: left; }
-  .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what { flex: 1; min-width: 0; padding-block: 3px; overflow-wrap: anywhere; }
   small { display: block; font-size: .75rem; font-weight: 500; color: var(--color-ink-muted); }
-  .mark { flex: none; box-sizing: border-box; width: 42px; align-self: stretch; display: grid; place-items: center; border-left: 1px solid var(--rule);
+  .mark { flex: none; box-sizing: border-box; width: 2.2em; align-self: stretch; display: grid; place-items: center; border-left: 1px solid var(--rule);
     font: 900 1.1875rem/1 var(--font-heading); font-variant-numeric: tabular-nums; }
   .filled { background: var(--color-linen); }
 
@@ -350,6 +356,13 @@
   button.box:focus-visible { outline: 3px solid var(--color-espresso); outline-offset: -3px; }
   @media (hover: hover) { button.box:not(:disabled, .picked):hover { background: var(--color-linen); } }
 
+  /* High-contrast modes drop the butter fill, so the pick takes the system's own selection colours. */
+  @media (forced-colors: active) {
+    button.picked { forced-color-adjust: none; background: Highlight; }
+    button.picked, button.picked :is(small, .mark) { color: HighlightText; }
+    .columns > div + div { border-left: 2px solid; }
+  }
+
   .fresh { background: var(--color-mustard-tint); }
   .fresh .mark { animation: ink .4s cubic-bezier(0.16, 1, 0.3, 1); }
   @keyframes ink { from { scale: 1.8; opacity: .3; } }
@@ -361,13 +374,13 @@
   [role='alert'] { text-align: center; font-weight: 700; color: var(--color-danger); }
 
   .bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--color-cream); }
-  .bar [role='alert'] { flex: 0 0 100%; }
+  .bar [role='alert'] { flex: 0 0 100%; scroll-margin: 8px; }
   .bar :global(.btn) { white-space: nowrap; }
   .bar :global(.btn.shout) { flex: 1; }
   @media (max-width: 379px) {
     .box { padding-left: 7px; font-size: .875rem; }
     small { font-size: .6875rem; }
-    .mark { width: 34px; }
+    .mark { width: 1.8em; }
     .bar :global(.btn) { padding: 0 14px; font-size: 1rem; }
   }
 
@@ -381,7 +394,7 @@
   .compare .band th, .compare .band td { background: var(--color-linen); }
   .compare .total { font-weight: 900; }
 
-  @media (min-width: 600px) {
+  @media (min-width: 600px) and (min-height: 501px) {
     .seats { flex-wrap: wrap; justify-content: center; overflow: visible; }
     .seats li:first-child { margin-left: 0; }
     .seats li:last-child { margin-right: 0; }
@@ -396,7 +409,6 @@
     .dice { gap: 6px; }
     .columns .band { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
     header { min-height: 36px; }
-    .back { min-height: 36px; }
     .bar { padding-block: 6px max(6px, env(safe-area-inset-bottom)); }
     .bar :global(.btn.shout) { min-height: 48px; }
   }
@@ -406,6 +418,7 @@
     .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto 1fr; gap: 12px 20px; align-items: start; }
     .sheet:not(.results) { grid-area: 1 / 2 / span 2; }
     .bar { top: 8px; bottom: auto; grid-area: 2 / 1; padding: 0; }
+    .bar [role='alert'] { order: 1; }
     .box { scroll-margin-bottom: 12px; }
   }
 

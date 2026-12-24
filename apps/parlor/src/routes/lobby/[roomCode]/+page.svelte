@@ -20,6 +20,7 @@
   import PlayerActions from '$lib/components/lobby/PlayerActions.svelte';
   import FindGameSheet from '$lib/components/lobby/FindGameSheet.svelte';
   import { tableFromDeal } from '$lib/games/table.js';
+  import { loadGameView } from '$lib/games/views.js';
 
   // While voting there is no game to size the room by, so Add bot stops at the
   // largest table any game in the catalogue can seat.
@@ -118,6 +119,10 @@
   let spectator = $derived(playerState.roomCode === roomCode && !playerState.id);
   let me = $derived(lobbyState.players.find(p => p.id === playerState.id));
   let selectedGame = $derived(findGame(lobbyState.selectedGameId));
+  // Fetch the chosen board while everyone is still getting ready, so Start opens straight onto it.
+  $effect(() => {
+    if (lobbyState.selectedGameId) void loadGameView(lobbyState.selectedGameId)?.catch(() => {});
+  });
   let houseRules = $derived(lobbyState.houseRules?.gameId === selectedGame?.id ? lobbyState.houseRules?.values : undefined);
   let showSharedScreen = $derived(isHost && selectedGame?.displayModes.includes('jackbox'));
   let gameSupportsAI = $derived(selectedGame?.supportsBots ?? false);
