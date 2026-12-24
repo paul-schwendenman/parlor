@@ -72,7 +72,7 @@
         const claim = CLAIM[action] ?? null;
         const cost = COST[action] ?? 0;
         const note = !legal ? `needs ${cost} coins`
-          : [claim && charName(claim), legal.bluff && 'bluff', legal.cost && `pay ${legal.cost}`].filter(Boolean).join(' · ');
+          : [claim && charName(claim), legal.cost && `pay ${legal.cost}`].filter(Boolean).join(' · ');
         return [{ action, legal, claim, bluff: !!legal?.bluff, note }];
       }),
     })).filter((group) => group.items.length);
@@ -97,6 +97,28 @@
     return `${cap(whose(view.actorId))} ${ACTION_INFO[p.action].name} goes through`;
   });
   let deadline = $derived(view.window?.endsInMs == null ? null : Date.now() + view.window.endsInMs);
+  /*
+   * The clock as a band that drains under the timer and turns clay in its last five seconds.
+   * Its full length is the window as first seen, or as extended by "I need a moment".
+   */
+  let clock = $state(Date.now());
+  let windowTotal = $state(0);
+  let seenWindow = -1;
+  let seenDeadline = 0;
+  $effect.pre(() => {
+    if (!view.window || deadline === null) return;
+    if (view.window.id !== seenWindow || deadline > seenDeadline + 2000) windowTotal = deadline - Date.now();
+    seenWindow = view.window.id;
+    seenDeadline = deadline;
+  });
+  $effect(() => {
+    if (deadline === null) return;
+    const tick = setInterval(() => (clock = Date.now()), 200);
+    return () => clearInterval(tick);
+  });
+  let left = $derived(deadline === null ? 0 : Math.max(0, deadline - clock));
+  let fraction = $derived(windowTotal > 0 ? Math.min(1, left / windowTotal) : 0);
+  let urgent = $derived(deadline !== null && left <= 5000);
   let mine = $derived(!!me && ((me.actions.length > 0) || !!me.respond || me.canExpose || !!me.exchangeOptions));
   let standings = $derived(view.players.map((player) => ({
     ...player, you: player.id === playerId, winner: player.id === view.winnerId,
@@ -261,9 +283,13 @@
                   <span class="who">{player.id === playerId ? 'You' : player.name}</span>
                   <span class="final-cards">
                     {#each player.final.hand as card, i (i)}
-                      <CharacterCard compact spent={card.exposed} label={`${charName(card.character)}${card.exposed ? ', lost' : ', kept hidden'}`}>
-                        {#snippet mark()}<CourtMark character={card.character} />{/snippet}
-                      </CharacterCard>
+                      <span class="final-card" class:kept={!card.exposed}>
+                        <CharacterCard compact spent={card.exposed} marked={!card.exposed} label={`${charName(card.character)}${card.exposed ? ', lost' : ', kept hidden'}`}>
+                          {#snippet mark()}<CourtMark character={card.character} />{/snippet}
+                        </CharacterCard>
+                        <span class="final-name" aria-hidden="true">{charName(card.character)}</span>
+                        <span class="final-state" aria-hidden="true">{card.exposed ? 'lost' : 'kept'}</span>
+                      </span>
                     {/each}
                   </span>
                   <span class="tally">{bluffLine(player.final.bluffs, player.final.caught)}</span>
@@ -295,7 +321,10 @@
         {/if}
         {#if view.window}
           <p class="timer">
-            {#if deadline !== null}<span class="goes">{goesThrough} in <Countdown {deadline} /></span>{/if}
+            {#if deadline !== null}
+              <span class="goes">{goesThrough} in <Countdown {deadline} /></span>
+              <span class="drain" class:urgent aria-hidden="true"><span style:transform={`scaleX(${fraction})`}></span></span>
+            {/if}
             {#each view.window.passedIds as id (id)}<span class="tick">{name(id)} let it go</span>{/each}
           </p>
         {/if}
@@ -307,7 +336,7 @@
             {/if}
             {#each me.respond.blocks as block (block.character)}
               <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'block', windowId, character: block.character })}>
-                Block as {charName(block.character)}{block.bluff ? ' (bluff)' : ''}
+                Block as {charName(block.character)}{#if block.bluff}<span class="bluff-tag">bluff</span>{/if}
               </Button>
             {/each}
             <Button variant="secondary" disabled={pending} onclick={() => send({ type: 'pass', windowId })}>{blockNext ? 'Let it go, block next' : 'Let it go'}</Button>
@@ -325,11 +354,11 @@
                 <p class="menu-label" aria-hidden="true">{group.label}</p>
                 <div class="picker">
                   {#each group.items as item (item.action)}
-                    <span class="pick" class:bluff={item.bluff} class:honest={!!item.claim && !!item.legal && !item.bluff}>
+                    <span class="pick">
                       <Button variant="secondary" block pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
                         onclick={() => pickAction(item.action)}>
                         <span class="act">{#if item.claim}<CourtMark character={item.claim} />{/if}{ACTION_INFO[item.action].name}</span>
-                        {#if item.note}<span class="act-note">{item.note}</span>{/if}
+                        {#if item.note || item.bluff}<span class="act-note">{item.note}{#if item.bluff}<span class="bluff-tag">bluff</span>{/if}</span>{/if}
                       </Button>
                     </span>
                   {/each}
@@ -448,7 +477,7 @@
 <style>
   .stage { width: 100%; container-type: inline-size; display: grid; gap: 12px; justify-items: center; text-align: center; }
   .stage p { margin: 0; }
-  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: min(6rem, 46vw); position: relative; }
+  .claim { margin: 0; display: grid; justify-items: center; gap: 6px; --card-w: min(7.5rem, 46vw); position: relative; }
   .claim figcaption { margin-top: 6px; font-weight: 800; font-size: .9rem; }
   /* The verdict is stamped across the foot of the card, a little askew, like ink on a court document. */
   .stamp { position: absolute; top: calc(var(--card-w) * 1.42 - 2.25rem); left: 50%; translate: -50% 0; rotate: -5deg; white-space: nowrap;
@@ -458,6 +487,12 @@
   .claim.proved .stamp { background: var(--color-cream); color: var(--color-forest-deep); }
   .claim.bluff .stamp { background: var(--color-terracotta); color: var(--color-cream); }
   .goes { font-weight: 700; }
+  .drain { display: block; width: min(100%, 240px); height: 6px; border-radius: 999px; overflow: hidden;
+    background: color-mix(in srgb, var(--color-cream) 18%, transparent); }
+  .drain > span { display: block; height: 100%; border-radius: inherit; background: var(--color-mustard); transform-origin: left;
+    transition: transform .2s linear, background-color .3s ease; }
+  .drain.urgent > span { background: var(--color-terracotta); }
+  @media (prefers-reduced-motion: reduce) { .drain > span { transition: none; } }
   .confirm { display: contents; }
   /* The court deck: three backs stacked a little askew, cream-edged on the espresso table. */
   .court { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; --card-w: 3.625rem; --card-back: var(--color-espresso); }
@@ -478,20 +513,21 @@
   .pick { display: grid; }
   .act { display: inline-flex; align-items: center; gap: 6px; }
   .act :global(.mark) { font-size: 1.1em; flex-shrink: 0; }
-  /* A claim you hold is filled in butter; a bluff keeps the plain outline and says so. */
-  .pick.honest { --btn-rest: color-mix(in srgb, var(--color-mustard-tint) 14%, transparent); }
+  /* Butter only ever means picked. A bluff is named with a mustard tag; a claim you can back up stays plain. */
+  .bluff-tag { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--color-mustard); color: var(--color-espresso);
+    font-size: .75rem; font-weight: 800; line-height: 1.5; vertical-align: .08em; white-space: nowrap; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
-  .keep { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: min(6.5rem, 42vw); --card-lift: 0px; }
-  /* Four options sit as two pairs, sized against the table so a pair always fits side by side. */
-  .keep.pairs { --card-w: min(6.5rem, calc((100cqi - 10px) / 2)); max-width: calc(var(--card-w) * 2 + 10px); }
+  .keep { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: min(7.5rem, calc((100cqi - 10px) / 2)); --card-lift: 0px; }
+  /* Options are big enough to read: two to a row on a phone (three fit in a row on a wide table), four always as two pairs. */
+  .keep.pairs { max-width: calc(var(--card-w) * 2 + 10px); }
   .option { display: grid; justify-items: center; gap: 4px; }
   .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
   .origin.drawn { color: var(--color-mustard); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
   /* Sized against the hand's own width, so both cards stay side by side at any text size. */
   .hand .row { --card-w: min(clamp(6.5rem, 30vw, 7.75rem), calc((100cqi - 12px) / 2)); gap: 12px; }
-  .act-note { font-size: .75rem; font-weight: 700; opacity: .8; }
+  .act-note { font-size: .75rem; font-weight: 700; }
   .moment { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; font: inherit; font-size: .9rem;
     font-weight: 700; color: var(--surface-ink); background: color-mix(in srgb, var(--color-cream) 8%, transparent); border: 2px dashed var(--surface-muted);
     border-radius: 999px; cursor: pointer; }
@@ -524,7 +560,12 @@
   .reveal-all li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 12px;
     border: 2px solid var(--color-espresso); border-radius: 14px; background: var(--color-paper); }
   .who { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .final-cards { display: flex; gap: 4px; grid-row: span 2; --card-w: 34px; --card-mark: .62; --card-strike: none; }
+  /* Each card says what it was; the kept card wears the forest ring, lost cards fade to linen. */
+  .final-cards { display: flex; gap: 8px; grid-row: span 2; --card-w: 40px; --card-mark: .6; --card-strike: none; }
+  .final-card { display: grid; justify-items: center; gap: 2px; min-width: 52px; }
+  .final-name { font-size: .75rem; font-weight: 800; line-height: 1.1; }
+  .final-state { font-size: .7rem; font-weight: 700; color: var(--color-ink-muted); }
+  .final-card.kept .final-state { color: var(--color-forest-deep); }
   .tally { font-size: .85rem; color: var(--color-ink-muted); }
   .coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .coin { width: 16px; height: 16px; fill: var(--color-mustard); stroke: var(--color-espresso); stroke-width: 1.5; }
