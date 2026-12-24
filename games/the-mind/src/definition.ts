@@ -8,27 +8,36 @@ import type { MindAction } from './types.js';
 
 const TICK = 'the-mind-tick';
 
-/** Real-time play: one timer for whatever the engine says is due next. */
-function drive(game: GameContext<TheMindEngine>) {
-  const { state, instance } = game;
+export { TheMindEngine };
+
+function commit(game: GameContext<TheMindEngine>, kind: string, actorId?: string, details?: unknown) {
+  const { state, instance, roomManager, roomCode } = game;
   instance.cancel(TICK);
+  if (state.gameOver) roomManager.finishGame(roomCode, state);
   const at = state.nextDeadline();
-  if (at === null) return;
-  instance.schedule(() => {
-    state.tick();
-    game.broadcast();
-    drive(game);
-  }, Math.max(0, at - Date.now()), TICK);
+  if (at !== null) {
+    instance.schedule(() => {
+      const phase = state.currentPhase;
+      const move = state.tick();
+      if (move) {
+        commit(game, RoomManager.isBotPlayer(move.id) ? 'bot-move' : 'stand-in-move', move.id, move.action);
+      } else {
+        commit(game, 'deadline', undefined, { phase, at });
+      }
+      game.broadcast();
+    }, Math.max(0, Math.ceil(at - Date.now())), TICK);
+  }
+  roomManager.commitRoom(roomCode, { kind, actorId, details });
 }
 
 function act(game: PlayerContext<TheMindEngine>, action: MindAction) {
   game.state.act(game.playerId, action);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function connected(game: PlayerContext<TheMindEngine>, value: boolean) {
   game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, value ? 'player-connected' : 'seat-disconnected', game.playerId);
 }
 
 const bare = (type: 'stop' | 'propose-star') => (input: Record<string, unknown>) =>
@@ -53,12 +62,12 @@ const game: TypedGameDefinition<'the-mind', TheMindEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
+  beforeFirstBroadcast: (game) => commit(game, 'initial-deal'),
   onPlayerDisconnect: (game) => connected(game, false),
   onPlayerReconnect: (game) => connected(game, true),
   onPlayerRemoved: (game) => {
     game.state.remove(game.playerId);
-    drive(game);
+    commit(game, 'player-removed', game.playerId);
   },
   onRoomDestroyed: () => undefined,
 };

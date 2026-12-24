@@ -57,7 +57,7 @@ function decode(row: typeof roomSnapshots.$inferSelect) {
       !Array.isArray(snapshot.playHistory) || snapshot.playHistory.some((id) => typeof id !== 'string')) {
     throw new Error('Invalid room snapshot');
   }
-  for (const seat of engine.snapshot().seats) engine.setConnected(seat.id, seat.bot);
+  for (const seat of engine.snapshot().seats) engine.setConnected(seat.id, seat.bot, 'restore');
   const room: GameRoom = {
     code: row.roomCode,
     hostId: snapshot.hostId,

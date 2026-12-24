@@ -1,3 +1,5 @@
+import { TheMindEngine, theMindDefinition } from '@parlor/the-mind/server-definition';
+import { PresidentEngine, presidentDefinition } from '@parlor/president/server-definition';
 import { FaultLineEngine, faultLineDefinition } from '@parlor/fault-line/server-definition';
 import { CipherPostEngine, cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { NightMarketEngine, nightMarketDefinition } from '@parlor/night-market/server-definition';
@@ -22,7 +24,7 @@ import type { RoomManager, TypedServerGameDefinition } from '@parlor/multiplayer
 interface RecoverableState {
   readonly currentPhase: string;
   snapshot(): { seats: { id: string; bot: boolean }[] };
-  setConnected(id: string, connected: boolean): void;
+  setConnected(id: string, connected: boolean, reason?: 'restore'): void;
 }
 
 function recovery<State extends RecoverableState, Action, View>(
@@ -47,6 +49,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'the-mind': recovery(TheMindEngine, theMindDefinition),
+  'president': recovery(PresidentEngine, presidentDefinition),
   'fault-line': recovery(FaultLineEngine, faultLineDefinition),
   'cipher-post': recovery(CipherPostEngine, cipherPostDefinition),
   'night-market': recovery(NightMarketEngine, nightMarketDefinition),

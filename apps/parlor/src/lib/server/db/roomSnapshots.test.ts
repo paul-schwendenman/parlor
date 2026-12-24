@@ -1,3 +1,5 @@
+import { TheMindEngine } from '@parlor/the-mind/server-definition';
+import { PresidentEngine } from '@parlor/president/server-definition';
 import { FaultLineEngine } from '@parlor/fault-line/server-definition';
 import { CipherPostEngine } from '@parlor/cipher-post/server-definition';
 import { NightMarketEngine } from '@parlor/night-market/server-definition';
@@ -298,6 +300,8 @@ it.each([
   ['night-market', new NightMarketEngine(seats)],
   ['cipher-post', new CipherPostEngine(seats)],
   ['fault-line', new FaultLineEngine(seats)],
+  ['president', new PresidentEngine(seats)],
+  ['the-mind', new TheMindEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -438,6 +442,7 @@ it.each([
   ['love-letter', /"play"/],
   ['cipher-post', /"pass"/],
   ['fault-line', /"plant"/],
+  ['president', /"play"/],
   ['skull', /"ante"/],
   ['sushi-go', /"pick"/],
   ['night-market', /"pick"/],
@@ -451,8 +456,10 @@ it.each([
     const seat = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
     if (!seat) throw new Error('Expected a host seat');
     expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
-    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
-    if (gameId === 'skull' || gameId === 'fault-line') expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    const bots = gameId === 'president' ? 3 : gameId === 'skull' || gameId === 'fault-line' ? 2 : 1;
+    for (let i = 0; i < bots; i++) {
+      expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    }
     expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
     await app.close();
     app = undefined;
@@ -497,6 +504,7 @@ it.each([
 });
 
 it.each([
+  ['president', PresidentEngine, 4],
   ['gin-rummy', GinEngine, 2],
   ['golf', GolfEngine, 5],
   ['love-letter', LoveLetterEngine, 4],
@@ -652,4 +660,118 @@ it('restores private Cipher Post correspondence and a locked guess before scorin
   expect(restored.view()).toEqual(engine.view());
   saved.seats[0].hand = saved.seats[1].hand;
   expect(() => CipherPostEngine.restore(saved)).toThrow(/snapshot/);
+});
+
+it('relinks President seats when restarting between two card returns', () => {
+  const engine = new PresidentEngine(seats.map((seat) => ({ ...seat, bot: true })), () => 0, { exchange: 'two' });
+  for (let step = 0; engine.currentPhase !== 'hand-scoring' && step < 500; step++) {
+    if (engine.revealing) engine.advanceReveal();
+    else engine.automaticMove()!();
+  }
+  const next = PresidentEngine.restore(JSON.parse(JSON.stringify(engine.snapshot())));
+  next.advanceReveal();
+  expect(next.snapshot().returns).toHaveLength(2);
+  next.automaticMove()!();
+  const saved = next.snapshot();
+  const [owed] = saved.returns;
+  const restored = PresidentEngine.restore(JSON.parse(JSON.stringify(saved)));
+  expect(restored.view(owed.from).mustReturn).toBe(owed.count);
+  const cards = restored.view(owed.from).myHand.slice(0, owed.count);
+  restored.act(owed.from, { type: 'return-cards', cards });
+  expect(restored.currentPhase).toBe('playing');
+  expect(restored.view(owed.to).myHand).toEqual(expect.arrayContaining(cards));
+  expect(restored.view().received).toEqual([]);
+  owed.from = 'missing';
+  expect(() => PresidentEngine.restore(saved)).toThrow(/snapshot/);
+});
+
+it.each(['vote', 'play'] as const)('settles an expired The Mind %s once after reconnecting', async (kind) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-mind-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host seat');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', 'the-mind')).toBe(true);
+    const guest = await app.connect();
+    const joined = await guest.timeout(1000).emitWithAck('lobby:join', host.roomCode, 'Guest');
+    if (!joined.success || !joined.playerId) throw new Error('Expected a guest seat');
+    expect(await guest.timeout(1000).emitWithAck('lobby:ready', true)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    if (kind === 'vote') {
+      expect(await app.socket.timeout(1000).emitWithAck('game:action', { type: 'propose-star' })).toEqual({ ok: true });
+    }
+    await app.close();
+    app = undefined;
+    if (kind === 'vote') {
+      audit.prepare("UPDATE room_snapshots SET snapshot_json = json_set(snapshot_json, '$.game.starVote.endsAt', ?)").run(Date.now() - 1);
+    } else {
+      // Reproduce a restart inside the 150ms window without racing a real timer.
+      const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+      const saved = JSON.parse(row.snapshot_json);
+      let now = Date.now() - 5000;
+      const engine = new TheMindEngine(saved.game.seats, (max) => max - 1, () => now);
+      for (const id of [host.playerId, joined.playerId]) engine.act(id, { type: 'ready', ready: true });
+      now = engine.nextDeadline()!;
+      engine.tick();
+      const higher = engine.snapshot().seats.find(({ hand }) => hand[0] === 2)!;
+      engine.act(higher.id, { type: 'play', card: 2 });
+      engine.act(higher.id, { type: 'stop' });
+      saved.game = engine.snapshot();
+      audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+    }
+    app = await start(path);
+    const restored = app.rooms.getRoom(host.roomCode)?.gameData as TheMindEngine;
+    expect(restored.currentPhase).toBe(kind === 'vote' ? 'star-vote' : 'playing');
+    if (kind === 'play') {
+      expect(restored.snapshot().stopQueued?.kind).toBe('stop');
+      expect(restored.snapshot().pending).toHaveLength(1);
+    }
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', host.roomCode, host.playerId, host.reconnectToken))
+      .toBe(true);
+    await expect.poll(() => restored.view().lastEvent?.kind).toBe(kind === 'vote' ? 'star-declined' : 'mistake');
+    expect(restored.view().lives).toBe(kind === 'vote' ? 2 : 1);
+    expect(audit.prepare("SELECT count(*) AS n FROM room_snapshot_history WHERE event_kind = 'deadline'").get())
+      .toEqual({ n: 1 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('restores the settling deadline of the lowest pending card in The Mind', () => {
+  let now = 1000;
+  const players = seats.slice(0, 3);
+  const engine = new TheMindEngine(players, (max) => max - 1, () => now);
+  for (const { id } of players) engine.act(id, { type: 'ready', ready: true });
+  now = engine.nextDeadline()!;
+  engine.tick();
+  engine.act('c', { type: 'play', card: 3 });
+  now += 100;
+  engine.act('b', { type: 'play', card: 2 });
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = TheMindEngine.restore(saved);
+  expect(restored.nextDeadline()).toBe(now + 150);
+  expect(restored.view('b').myInFlight).toEqual([2]);
+  expect(restored.view().myInFlight).toEqual([]);
+  restored.tick();
+  expect(restored.view('c').myReturned).toEqual([3]);
+  expect(restored.view().lives).toBe(2);
+  saved.pending[0].at = 'invalid';
+  expect(() => TheMindEngine.restore(saved)).toThrow(/snapshot/);
+});
+
+it('preserves The Mind bot timing and reports the automated card for the audit history', () => {
+  let now = 1000;
+  const engine = new TheMindEngine([seats[0], { ...seats[1], bot: true }], (max) => max - 1, () => now);
+  engine.act('a', { type: 'ready', ready: true });
+  now = engine.nextDeadline()!;
+  engine.tick();
+  const restored = TheMindEngine.restore(JSON.parse(JSON.stringify(engine.snapshot())));
+  expect(restored.nextDeadline()).toBe(engine.nextDeadline());
+  expect(restored.tick()).toEqual({ id: 'b', action: { type: 'play', card: 2 } });
+  expect(restored.view('b').myInFlight).toEqual([2]);
 });

@@ -1,18 +1,20 @@
 import { cardEquals, parseCard } from '@parlor/cards';
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { PresidentEngine } from './engine.js';
 import { presidentMeta } from './meta.js';
 import type { PresidentAction } from './types.js';
 
-const drive = createTurnDriver<PresidentEngine>('president-step', 600, (state) =>
+export { PresidentEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<PresidentEngine>('president-step', 600, (state) =>
   state.currentPhase === 'trick-cleared' ? 1000 : state.currentPhase === 'hand-scoring' ? 5500 : undefined);
 
 function act(game: PlayerContext<PresidentEngine>, action: PresidentAction) {
   game.state.act(game.playerId, action);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function withCards<T extends 'play' | 'return-cards'>(type: T, max: number) {
@@ -42,16 +44,8 @@ const game: TypedGameDefinition<'president', PresidentEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: disconnect,
-  onPlayerRemoved: disconnect,
-  onPlayerReconnect: (game) => { game.state.setConnected(game.playerId, true); drive(game); },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
-
-function disconnect(game: PlayerContext<PresidentEngine>) {
-  game.state.setConnected(game.playerId, false);
-  drive(game);
-}
 
 export const presidentDefinition = defineGame(game);
