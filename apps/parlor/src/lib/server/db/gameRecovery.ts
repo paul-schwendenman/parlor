@@ -1,3 +1,4 @@
+import { CoupEngine, coupDefinition } from '@parlor/coup/server-definition';
 import { SignalRelayEngine, signalRelayDefinition } from '@parlor/signal-relay/server-definition';
 import { CouncilLedgerEngine, councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
 import { TheMindEngine, theMindDefinition } from '@parlor/the-mind/server-definition';
@@ -51,6 +52,7 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  coup: recovery(CoupEngine, coupDefinition),
   'signal-relay': recovery(SignalRelayEngine, signalRelayDefinition),
   'council-ledger': recovery(CouncilLedgerEngine, councilLedgerDefinition),
   'the-mind': recovery(TheMindEngine, theMindDefinition),

@@ -1,3 +1,4 @@
+import { CoupEngine } from '@parlor/coup/server-definition';
 import { SignalRelayEngine } from '@parlor/signal-relay/server-definition';
 import { CouncilLedgerEngine } from '@parlor/council-ledger/server-definition';
 import { TheMindEngine } from '@parlor/the-mind/server-definition';
@@ -306,6 +307,7 @@ it.each([
   ['the-mind', new TheMindEngine(seats)],
   ['council-ledger', new CouncilLedgerEngine(seats)],
   ['signal-relay', new SignalRelayEngine(seats)],
+  ['coup', new CoupEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -867,4 +869,91 @@ it('rejects duplicate Council Ledger responses and impossible Signal Relay versi
   const relay = new SignalRelayEngine(seats).snapshot();
   relay.antennaState[0].version++;
   expect(() => SignalRelayEngine.restore(relay)).toThrow(/snapshot/);
+});
+
+it('resumes Coup challenges, reveals and exchanges through a full bot game', () => {
+  let seed = 11;
+  const game = new CoupEngine(seats.map((seat) => ({ ...seat, bot: true })), (max) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * max);
+  }, { windowSeconds: null });
+  for (let i = 0; i < 1000; i++) {
+    const saved = JSON.parse(JSON.stringify(game.snapshot()));
+    const restored = CoupEngine.restore(saved);
+    expect(restored.snapshot()).toEqual(saved);
+    expect(restored.view('a')).toEqual(game.view('a'));
+    if (game.currentPhase === 'game-over') return;
+    for (const engine of [game, restored]) {
+      if (engine.revealing) engine.advanceReveal();
+      else engine.automaticMove()!();
+    }
+  }
+  throw new Error('Coup did not finish');
+});
+
+it('continues a proved Coup claim after restart and charges the challenger once', () => {
+  const game = new CoupEngine(seats, (max) => max - 1);
+  const actor = game.view().actorId!;
+  const claimant = seats.find(({ id }) => game.view(id).me!.hand.some((card) => card.character === 'duke'))!.id;
+  if (actor !== claimant) game.act(actor, { type: 'declare', action: 'income' });
+  expect(game.view().actorId).toBe(claimant);
+  game.act(claimant, { type: 'declare', action: 'tax' });
+  game.act('b', { type: 'challenge', windowId: game.view().window!.id });
+  game.act(claimant, { type: 'prove' });
+  const reveal = CoupEngine.restore(JSON.parse(JSON.stringify(game.snapshot())));
+  reveal.advanceReveal();
+  const exposed = CoupEngine.restore(JSON.parse(JSON.stringify(reveal.snapshot())));
+  exposed.act('b', { type: 'expose', index: 0 });
+  expect(exposed.view().players[0].coins).toBe(5);
+  expect(exposed.view().players[1].hiddenCount).toBe(1);
+});
+
+it('preserves Coup exchange choices and returns only the drawn cards when the actor leaves', () => {
+  const game = new CoupEngine(seats);
+  const actor = game.view().actorId!;
+  game.act(actor, { type: 'declare', action: 'exchange' });
+  const window = game.view().window!;
+  for (const id of window.eligibleIds) game.act(id, { type: 'pass', windowId: window.id });
+  const restored = CoupEngine.restore(JSON.parse(JSON.stringify(game.snapshot())));
+  expect(restored.view(actor).me!.exchangeOptions).toEqual(game.view(actor).me!.exchangeOptions);
+  expect(restored.view().me).toBeNull();
+  restored.removePlayer(actor);
+  expect(CoupEngine.restore(restored.snapshot()).view()).toEqual(restored.view());
+});
+
+it('expires a partially passed Coup window once after a server restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-coup-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected host');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', 'coup')).toBe(true);
+    for (let i = 0; i < 2; i++) expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+    const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
+    const saved = JSON.parse(row.snapshot_json);
+    const game = new CoupEngine(saved.game.seats, () => 0);
+    game.act(game.view().actorId!, { type: 'declare', action: 'tax' });
+    const window = game.view().window!;
+    game.act(window.eligibleIds[0], { type: 'pass', windowId: window.id });
+    saved.game = game.snapshot();
+    saved.game.window.deadlineAt = Date.now() - 1;
+    audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
+    app = await start(path);
+    const restored = app.rooms.getRoom(host.roomCode)?.gameData as CoupEngine;
+    expect(restored.view().window!.passedIds).toEqual([window.eligibleIds[0]]);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', host.roomCode, host.playerId, host.reconnectToken)).toBe(true);
+    await expect.poll(() => restored.view().turnNumber).toBe(2);
+    expect(restored.view().players[0].coins).toBe(5);
+    expect(audit.prepare("SELECT count(*) AS n FROM room_snapshot_history WHERE event_kind = 'deadline'").get()).toEqual({ n: 1 });
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

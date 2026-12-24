@@ -1,7 +1,7 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import {
-  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTER_INFO, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
+  ACTION_INFO, ACTIONS, BLOCKERS, CARD_VALUE, CHARACTERS, CHARACTER_INFO, CLAIM, COST, deck as fullDeck, FORCED_COUP, TARGETED,
   type Character, type CourtAction,
 } from './rules.js';
 import type { CoupActionMsg, CoupView, CourtPhase, LogEntry, WindowKind } from './types.js';
@@ -17,6 +17,18 @@ interface Turn {
   challenge: { challenger: number; claimant: number; about: 'action' | 'block' } | null;
 }
 interface Window { id: number; kind: WindowKind; eligible: Set<number>; passed: Set<number>; deadlineAt: number | null }
+
+function exchangeDraw(options: Character[], seat: Seat) {
+  const drawn = [...options];
+  for (const card of seat.hand) {
+    if (card.exposed) continue;
+    const index = drawn.indexOf(card.character);
+    if (index < 0) throw new Error('Invalid Coup snapshot exchange');
+    drawn.splice(index, 1);
+  }
+  if (drawn.length !== 2) throw new Error('Invalid Coup snapshot exchange');
+  return drawn;
+}
 
 export interface CoupOptions { windowSeconds: number | null; twoPlayerStartCoin: boolean }
 export const DEFAULT_OPTIONS: CoupOptions = { windowSeconds: 15, twoPlayerStartCoin: true };
@@ -35,8 +47,7 @@ export class CoupEngine {
   private windowSeq = 0;
   private awaiting: number | null = null;
   private reveal: CoupView['reveal'] = null;
-  private afterReveal: (() => void) | null = null;
-  private afterExpose: (() => void) | null = null;
+  private afterExpose: 'end' | 'claim' | 'blocked' | null = null;
   private exchangeOptions: Character[] | null = null;
   private log: LogEntry[] = [];
   private logSeq = 0;
@@ -60,6 +71,90 @@ export class CoupEngine {
     this.active = random(players.length);
     if (players.length === 2 && this.options.twoPlayerStartCoin) this.seats[this.active].coins = 1;
     this.startTurn();
+  }
+
+  pendingAt: number | null = null;
+
+  hasConnectedHuman() { return this.humansPresent; }
+  remove(id: string) { this.removePlayer(id); }
+
+  snapshot() {
+    const window = this.window;
+    return structuredClone({
+      seats: this.seats, options: this.options, deck: this.deck, phase: this.phase, active: this.active,
+      turnStartCoins: this.turnStartCoins, turnNumber: this.turnNumber, turn: this.turn,
+      window: window && { ...window, eligible: [...window.eligible], passed: [...window.passed] },
+      windowSeq: this.windowSeq, awaiting: this.awaiting, reveal: this.reveal, afterExpose: this.afterExpose,
+      exchangeOptions: this.exchangeOptions, log: this.log, logSeq: this.logSeq, outOrder: this.outOrder,
+      winnerId: this.winnerId, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): CoupEngine {
+    const state = data as ReturnType<CoupEngine['snapshot']>;
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (!validTurnSnapshot(state, 6) || !state.options || typeof state.options.twoPlayerStartCoin !== 'boolean' ||
+        (state.options.windowSeconds !== null && (!Number.isFinite(state.options.windowSeconds) || state.options.windowSeconds < 0)) ||
+        !count(state.turnStartCoins) || !count(state.turnNumber) || !state.turnNumber ||
+        !count(state.windowSeq) || !count(state.logSeq) || !Array.isArray(state.log) ||
+        !state.log.every((entry) => entry && count(entry.id) && typeof entry.text === 'string') ||
+        !['choose-action', 'challenge-action', 'block', 'challenge-block', 'answer-challenge', 'reveal',
+          'expose', 'exchange', 'game-over'].includes(state.phase)) throw new Error('Invalid Coup snapshot');
+
+    const { seats, phase, turn, awaiting, window, exchangeOptions, reveal } = state;
+    const index = (i: number | null) => isIntInRange(i, 0, seats.length - 1);
+    const characters = (cards: Character[]) => Array.isArray(cards) && cards.every((card) => CHARACTERS.includes(card));
+    if (!characters(state.deck) || !Array.isArray(state.outOrder) ||
+        !seats.every((seat) => count(seat.coins) && Array.isArray(seat.hand) && seat.hand.length === 2 &&
+          seat.hand.every((card) => card && CHARACTERS.includes(card.character) && typeof card.exposed === 'boolean') &&
+          seat.out === seat.hand.every((card) => card.exposed) && seat.out === state.outOrder.includes(seat.id)) ||
+        (phase === 'game-over' ? !seats.some((seat) => !seat.out && seat.id === state.winnerId) : state.winnerId !== null) ||
+        (awaiting !== null && !index(awaiting)) ||
+        (phase === 'choose-action' && (turn !== null || awaiting !== state.active)) ||
+        (phase !== 'choose-action' && phase !== 'game-over' && !turn)) throw new Error('Invalid Coup snapshot seats');
+
+    if (turn !== null && (!turn || turn.actor !== state.active || !ACTIONS.includes(turn.action) ||
+        turn.paid !== (COST[turn.action] ?? 0) ||
+        (TARGETED.includes(turn.action) ? !index(turn.target) || turn.target === turn.actor : turn.target !== null) ||
+        (turn.block !== null && (!turn.block || !index(turn.block.blocker) || !BLOCKERS[turn.action]?.includes(turn.block.character))) ||
+        (turn.challenge !== null && (!turn.challenge || !index(turn.challenge.challenger) ||
+          !index(turn.challenge.claimant) || (turn.challenge.about === 'action'
+            ? turn.challenge.claimant !== turn.actor || !CLAIM[turn.action]
+            : turn.challenge.about !== 'block' || turn.challenge.claimant !== turn.block?.blocker))))) {
+      throw new Error('Invalid Coup snapshot turn');
+    }
+    const responding = ['challenge-action', 'challenge-block', 'block'].includes(phase);
+    if (responding ? !window || window.kind !== phase || window.id !== state.windowSeq || awaiting !== null ||
+        (phase === 'challenge-block' && !turn?.block) || (phase === 'challenge-action' && !CLAIM[turn!.action]) ||
+        !Array.isArray(window.eligible) || !window.eligible.every((i) => index(i) && !seats[i].out) ||
+        !Array.isArray(window.passed) || !window.passed.every((i) => window.eligible.includes(i)) ||
+        new Set(window.eligible).size !== window.eligible.length || new Set(window.passed).size !== window.passed.length ||
+        window.passed.length >= window.eligible.length ||
+        (state.options.windowSeconds === null ? window.deadlineAt !== null : window.deadlineAt === null || !count(window.deadlineAt))
+        : window !== null) throw new Error('Invalid Coup snapshot response window');
+
+    if ((phase === 'answer-challenge' && (!turn?.challenge || awaiting !== turn.challenge.claimant)) ||
+        (phase === 'reveal' && (!reveal || !turn?.challenge || reveal.claimantId !== seats[turn.challenge.claimant].id ||
+          typeof reveal.proved !== 'boolean' || !CHARACTERS.includes(reveal.claim) ||
+          reveal.claim !== (turn.challenge.about === 'action' ? CLAIM[turn.action] : turn.block?.character) ||
+          (reveal.proved && !seats[turn.challenge.claimant].out &&
+            !seats[turn.challenge.claimant].hand.some((card) => !card.exposed && card.character === reveal.claim)))) ||
+        (phase === 'expose' ? awaiting === null || !state.afterExpose ||
+          !['end', 'claim', 'blocked'].includes(state.afterExpose) : state.afterExpose !== null) ||
+        (phase === 'exchange' && (!exchangeOptions || awaiting !== state.active || turn?.action !== 'exchange')) ||
+        (exchangeOptions !== null && (!characters(exchangeOptions) || !['exchange', 'game-over'].includes(phase)))) {
+      throw new Error('Invalid Coup snapshot decision');
+    }
+    // The exchange pool includes the actor's hidden cards, which are still in hand.
+    const cards = [...state.deck, ...seats.flatMap((seat) => seat.hand.map((card) => card.character))];
+    if (exchangeOptions) cards.push(...exchangeDraw(exchangeOptions, seats[state.active]));
+    if (cards.sort().join() !== fullDeck().sort().join()) throw new Error('Invalid Coup snapshot deck');
+    const engine = new CoupEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Coup snapshot fields');
+    const copy = structuredClone(state);
+    return Object.assign(engine, copy, {
+      window: window && { ...window, eligible: new Set(window.eligible), passed: new Set(window.passed) },
+    });
   }
 
   /** Test hook: set hands, coins, the deck and who acts. */
@@ -157,19 +252,15 @@ export class CoupEngine {
       this.seats[i].coins++;
       return this.endTurn();
     }
-    if (action === 'coup') return this.loseCard(target!, () => this.endTurn());
-    if (action === 'foreign-aid') return this.openWindow('block', this.alive().filter((other) => other !== i), () => this.resolve());
-    this.openWindow('challenge-action', this.alive().filter((other) => other !== i), () => this.afterActionClaim());
+    if (action === 'coup') return this.loseCard(target!, 'end');
+    if (action === 'foreign-aid') return this.openWindow('block', this.alive().filter((other) => other !== i));
+    this.openWindow('challenge-action', this.alive().filter((other) => other !== i));
   }
 
-  /** What to do when a window closes with nobody stepping in. */
-  private onQuiet: (() => void) | null = null;
-
-  private openWindow(kind: WindowKind, eligible: number[], quiet: () => void) {
-    if (!eligible.length) return quiet();
+  private openWindow(kind: WindowKind, eligible: number[]) {
+    if (!eligible.length) return this.quiet(kind);
     this.phase = kind;
     this.awaiting = null;
-    this.onQuiet = quiet;
     const seconds = this.options.windowSeconds;
     this.window = {
       id: ++this.windowSeq, kind, eligible: new Set(eligible), passed: new Set(),
@@ -178,15 +269,20 @@ export class CoupEngine {
   }
 
   private closeQuiet() {
-    const quiet = this.onQuiet!;
+    const kind = this.window!.kind;
     this.window = null;
-    this.onQuiet = null;
-    quiet();
+    this.quiet(kind);
+  }
+
+  private quiet(kind: WindowKind): void {
+    if (kind === 'challenge-action') this.afterActionClaim();
+    else if (kind === 'block') this.resolve();
+    else this.continueTurn('blocked');
   }
 
   private respond(i: number, windowId: number, kind: 'challenge' | 'pass' | 'block', character?: Character) {
     const window = this.window;
-    if (!window || window.id !== windowId) throw new GameRuleError('Too late, that moment has passed.');
+    if (!window || window.id !== windowId || (window.deadlineAt !== null && this.now() >= window.deadlineAt)) throw new GameRuleError('Too late, that moment has passed.');
     if (!window.eligible.has(i) || window.passed.has(i)) throw new GameRuleError('You can’t respond to this.');
     const turn = this.turn!;
     if (kind === 'pass') {
@@ -199,10 +295,7 @@ export class CoupEngine {
       this.window = null;
       turn.block = { blocker: i, character: character! };
       this.note(`${this.name(i)} blocks, claiming ${CHARACTER_INFO[character!].name}.`);
-      this.openWindow('challenge-block', this.alive().filter((other) => other !== i), () => {
-        this.note('The block stands.');
-        this.endTurn();
-      });
+      this.openWindow('challenge-block', this.alive().filter((other) => other !== i));
       return;
     }
     if (window.kind === 'block') throw new GameRuleError('Block or let it go.');
@@ -236,20 +329,6 @@ export class CoupEngine {
     this.awaiting = null;
     this.reveal = { claimantId: this.seats[i].id, claim, proved: true, shown: claim };
     this.note(`${this.name(i)} shows the ${CHARACTER_INFO[claim].name} and draws a new card.`);
-    const { challenger, about } = turn.challenge;
-    this.afterReveal = () => {
-      const seat = this.seats[i];
-      seat.hand.splice(seat.hand.indexOf(card), 1);
-      this.deck = fisherYatesShuffle([...this.deck, claim], this.random);
-      seat.hand.push({ character: this.deck.pop()!, exposed: false });
-      this.loseCard(challenger, () => {
-        if (about === 'action') this.afterActionClaim();
-        else {
-          this.note('The block stands.');
-          this.endTurn();
-        }
-      });
-    };
   }
 
   private expose(i: number, index: number) {
@@ -259,18 +338,11 @@ export class CoupEngine {
     if (this.phase === 'answer-challenge' && turn?.challenge?.claimant === i) {
       if (!card || card.exposed) throw new GameRuleError('Choose one of your hidden cards.');
       const claim = this.claimOf(turn);
-      const { about } = turn.challenge;
       this.phase = 'reveal';
       this.awaiting = null;
       this.reveal = { claimantId: seat.id, claim, proved: false, shown: null };
       this.note(`${this.name(i)} can’t prove it.`);
       if (this.flip(i, index)) return;
-      this.afterReveal = () => {
-        if (about === 'action') {
-          if (turn.action === 'assassinate') this.seats[turn.actor].coins += turn.paid;
-          this.endTurn();
-        } else this.resolve();
-      };
       return;
     }
     if (this.phase !== 'expose' || this.awaiting !== i) throw new GameRuleError('You don’t have to lose a card now.');
@@ -278,7 +350,7 @@ export class CoupEngine {
     if (this.flip(i, index)) return;
     const next = this.afterExpose!;
     this.afterExpose = null;
-    next();
+    this.continueTurn(next);
   }
 
   /** Turns a card face up. True when that ended the game. */
@@ -300,20 +372,26 @@ export class CoupEngine {
     if (alive.length > 1) return false;
     this.winnerId = this.seats[alive[0]].id;
     this.phase = 'game-over';
+    this.afterExpose = null;
     this.window = null;
     this.awaiting = null;
     this.note(`${this.seats[alive[0]].name} wins.`);
     return true;
   }
 
-  /** The seat picks a card to lose (or loses its last one), then `then` runs. */
-  private loseCard(i: number, then: () => void) {
+  private continueTurn(next: NonNullable<CoupEngine['afterExpose']>): void {
+    if (next === 'claim') return this.afterActionClaim();
+    if (next === 'blocked') this.note('The block stands.');
+    this.endTurn();
+  }
+
+  private loseCard(i: number, then: NonNullable<CoupEngine['afterExpose']>) {
     const seat = this.seats[i];
-    if (seat.out) return then();
+    if (seat.out) return this.continueTurn(then);
     const hidden = this.hidden(seat);
     if (hidden.length === 1) {
       if (this.flip(i, seat.hand.indexOf(hidden[0]))) return;
-      return then();
+      return this.continueTurn(then);
     }
     this.phase = 'expose';
     this.awaiting = i;
@@ -325,7 +403,7 @@ export class CoupEngine {
     if (this.seats[turn.actor].out) return this.endTurn();
     const blockers = BLOCKERS[turn.action];
     if (blockers && turn.target !== null && !this.seats[turn.target].out) {
-      return this.openWindow('block', [turn.target], () => this.resolve());
+      return this.openWindow('block', [turn.target]);
     }
     this.resolve();
   }
@@ -346,7 +424,7 @@ export class CoupEngine {
         break;
       }
       case 'assassinate':
-        if (target && !target.out) return this.loseCard(turn.target!, () => this.endTurn());
+        if (target && !target.out) return this.loseCard(turn.target!, 'end');
         break;
       case 'exchange': {
         if (actor.out) break;
@@ -387,10 +465,23 @@ export class CoupEngine {
 
   advanceReveal() {
     if (this.phase !== 'reveal') return;
-    const next = this.afterReveal;
-    this.afterReveal = null;
+    const turn = this.turn!;
+    const { claimant, challenger, about } = turn.challenge!;
+    const { proved, claim } = this.reveal!;
     this.reveal = null;
-    next?.();
+    if (proved) {
+      const seat = this.seats[claimant];
+      if (!seat.out) {
+        const at = seat.hand.findIndex((card) => !card.exposed && card.character === claim);
+        seat.hand.splice(at, 1);
+        this.deck = fisherYatesShuffle([...this.deck, claim], this.random);
+        seat.hand.push({ character: this.deck.pop()!, exposed: false });
+      }
+      this.loseCard(challenger, about === 'action' ? 'claim' : 'blocked');
+    } else if (about === 'action') {
+      if (turn.action === 'assassinate') this.seats[turn.actor].coins += turn.paid;
+      this.endTurn();
+    } else this.resolve();
   }
 
   /** A player left for good: every card face up, and the turn is repaired. */
@@ -398,6 +489,10 @@ export class CoupEngine {
     const i = this.index(id);
     const seat = this.seats[i];
     if (!seat || seat.out || this.phase === 'game-over') return;
+    if (this.exchangeOptions && this.awaiting === i) {
+      this.deck = fisherYatesShuffle([...this.deck, ...exchangeDraw(this.exchangeOptions, seat)], this.random);
+      this.exchangeOptions = null;
+    }
     for (const card of seat.hand) card.exposed = true;
     seat.out = true;
     seat.coins = 0;
@@ -406,7 +501,6 @@ export class CoupEngine {
     if (this.checkWinner()) return;
     const turn = this.turn;
     if (this.phase === 'exchange' && this.awaiting === i) {
-      this.deck = fisherYatesShuffle([...this.deck, ...this.exchangeOptions!.slice(0, 2)], this.random);
       return this.endTurn();
     }
     if (i === this.active && (this.phase === 'choose-action' || this.window)) return this.endTurn();
@@ -423,30 +517,29 @@ export class CoupEngine {
     if (this.phase === 'expose' && this.awaiting === i) {
       const next = this.afterExpose!;
       this.afterExpose = null;
-      next();
+      this.continueTurn(next);
     }
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     if (this.phase === 'game-over' || this.phase === 'reveal' || !this.humansPresent) return;
     const automated = (i: number) => this.seats[i].bot || !this.seats[i].connected;
-    if (this.window) {
-      const window = this.window;
-      const pending = [...window.eligible].filter((i) => !window.passed.has(i) && automated(i));
-      if (!pending.length) return;
-      return () => {
-        for (const i of pending) {
-          if (this.window !== window) return;
-          const choice = this.windowChoice(i);
-          if (choice === 'challenge') this.respond(i, window.id, 'challenge');
-          else if (choice) this.respond(i, window.id, 'block', choice);
-          else this.respond(i, window.id, 'pass');
-        }
-      };
-    }
-    const i = this.awaiting;
-    if (i === null || !automated(i)) return;
-    return () => this.act(this.seats[i].id, this.privateChoice(i));
+    const window = this.window;
+    if (window && window.deadlineAt !== null && this.now() >= window.deadlineAt) return;
+    const i = window ? [...window.eligible].find((seat) => !window.passed.has(seat) && automated(seat)) : this.awaiting;
+    if (i == null || !automated(i)) return;
+    const actorId = this.seats[i].id;
+    return Object.assign(() => {
+      let action: CoupActionMsg;
+      if (window) {
+        const choice = this.windowChoice(i);
+        action = choice === 'challenge' ? { type: 'challenge', windowId: window.id }
+          : choice ? { type: 'block', windowId: window.id, character: choice }
+          : { type: 'pass', windowId: window.id };
+      } else action = this.privateChoice(i);
+      this.act(actorId, action);
+      return action;
+    }, { actorId });
   }
 
   private chance(percent: number) {
