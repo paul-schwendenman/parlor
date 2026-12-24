@@ -89,7 +89,7 @@
     if (!mine) return atRisk ? `${spaces(atRisk)} at risk` : 'Starting a climb';
     if (view.phase === 'first-roll') return newcomer ? 'Roll four dice, then pair them up to climb.' : 'Roll to start your turn.';
     if (view.phase === 'choosing') return moves.length === 1 ? 'Only one move fits.' : 'Each pair’s total climbs that column.';
-    if (view.certainBust) return 'Every runner is at the top. Rolling will bust.';
+    if (view.certainBust) return 'Every runner is at the top, so stop.';
     if (view.stopWins) return 'Stop now to win!';
     return topped.length ? `Stop now to claim ${list(topped)}.` : 'Roll again, or stop and keep your climb?';
   });
@@ -121,6 +121,7 @@
     return view.dice ? `You rolled ${list(view.dice)}. Moves: ${moves.map(moveLabel).join('; ')}.` : undefined;
   });
   let left = $derived(`${runnersLeft} ${runnersLeft === 1 ? 'runner' : 'runners'} left`);
+  let claims = $derived(list(topped).replace(' and ', ' & '));
   let banked = $derived(atRisk - topped.reduce((sum, column) => sum + HEIGHT[column] - (active?.markers[column] ?? 0), 0));
 
   /** Taps that keep coming keep being ignored until they pause. */
@@ -154,8 +155,15 @@
     next?.focus({ preventScroll: true });
   }
 
-  function lift(move: Move) {
+  function lift(move: Move, event: MouseEvent) {
     lifted = moveKey(move);
+    // Picked from a keyboard (no pointer clicks to count): go straight to the button that confirms it.
+    if (event.detail === 0) void tick().then(() => controls?.querySelector<HTMLElement>('.confirm button')?.focus({ preventScroll: true }));
+  }
+
+  /** A held Enter repeats its click: one press must not pick a move, make it and roll again. */
+  function ignoreRepeat(event: KeyboardEvent) {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
   }
 
   function pairLabel({ pairs, sums }: PairingOption, index: number) {
@@ -180,130 +188,136 @@
   {#if option.reason}<span class="reason" aria-hidden="true">{option.reason}</span>{/if}
 {/snippet}
 
-<CardBoard label="Can't Stop game" wide={view.phase !== 'game-over'}>
-  {#if view.phase === 'game-over'}
-    <GameOver headline={standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
-      detail={`Claimed ${list(standings[0].claimed)}.${isHost ? '' : ' The host can start another game.'}`}
-      {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
-      onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
-    <div class="final">
-      <Felt label="Final board"><div class="scene"><ColumnBoard {view} /></div></Felt>
-    </div>
-  {:else}
-    <div class="game">
-      <div class="head"><TurnBanner mine={mine || showing} {title} {detail} {spoken} /></div>
-      <ul class="seats" aria-label={`Players, first to ${view.goal} columns`}>
-        {#each view.players as player (player.id)}
-          <li><SeatChip wide name={player.name} seat={player.seat} bot={player.bot} you={player.id === playerId}
-            connected={player.connected} active={player.id === view.activePlayerId}
-            stat={`${player.claimed.length} of ${view.goal} columns`}>
-            <!-- Every bot's avatar is ink; the dot is the colour of its pieces. -->
-            {#if player.bot}<i class="dot {seatTone(player.seat)}" aria-hidden="true"></i>{/if}
-            {player.claimed.length}/{view.goal}</SeatChip></li>
-        {/each}
-      </ul>
-
-      <div class="peak">
-        <Felt label="Board">
-          <div class="scene">
-            <p class="spare">
-              <span class="pieces" aria-hidden="true">
-                {#each { length: MAX_RUNNERS }, index}<i class="piece" class:used={index >= runnersLeft}></i>{/each}
-              </span>
-              {left}
-            </p>
-            <div class="dice">
-              <DiceTray dice={view.dice ?? []} count={4} rollId={view.rollId} rolledAt={Array(4).fill(view.rollId)} />
-            </div>
-            <ColumnBoard {view} {preview} />
-          </div>
-        </Felt>
+<div class="room">
+  <CardBoard label="Can't Stop game" wide>
+    {#if view.phase === 'game-over'}
+      <div class="finish">
+        <GameOver headline={standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
+          detail={`Claimed ${list(standings[0].claimed)}.${isHost ? '' : ' The host can start another game.'}`}
+          {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
+          onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
+        <div class="final">
+          <Felt label="Final board"><div class="scene"><ColumnBoard {view} /></div></Felt>
+        </div>
       </div>
+    {:else}
+      <div class="game">
+        <div class="head"><TurnBanner mine={mine || showing} {title} {detail} {spoken} /></div>
+        <ul class="seats" class:many={view.players.length > 2} aria-label={`Players, first to ${view.goal} columns`}>
+          {#each view.players as player (player.id)}
+            <li><SeatChip wide name={player.name} seat={player.seat} bot={player.bot} you={player.id === playerId}
+              connected={player.connected} active={player.id === view.activePlayerId}
+              stat={`${player.claimed.length} of ${view.goal} columns`}>
+              <!-- Every bot's avatar is ink; the dot is the colour of its pieces. -->
+              {#if player.bot}<i class="dot {seatTone(player.seat)}" aria-hidden="true"></i>{/if}
+              {player.claimed.length}/{view.goal}</SeatChip></li>
+          {/each}
+        </ul>
 
-      <div class="dock">
-        <Felt label={mine ? 'Your move' : 'This turn'}>
-          <div class="controls" bind:this={controls} tabindex="-1" role="group" aria-label="Turn controls">
-            {#if error}<p class="error" role="alert">{error}</p>{/if}
-            <div class="offer">
-              {#if options.length}
-                <ul class="moves" aria-label="Pairings">
-                  {#each options as option (moveKey(option.sums))}
-                    <li class:unusable={!option.moves.length}>
-                      {#if choosing && option.moves.length === 1}
-                        {@const move = option.moves[0]}
-                        <button type="button" class="tile" aria-pressed={lifted === moveKey(move)} onclick={() => lift(move)}
-                          aria-label={`${moveLabel(move)}: ${optionLabel(option)}`}>{@render pairs(option)}</button>
-                      {:else if option.moves.length === 2}
-                        <!-- One runner left: this pairing is one total or the other. -->
-                        <div class="either">
-                          {#each option.sums as sum, index (sum)}
-                            {@const move = option.moves.find(([column]) => column === sum)!}
-                            {#if index}<span class="or">or</span>{/if}
-                            {#if choosing}
-                              <button type="button" class="tile" aria-pressed={lifted === moveKey(move)} onclick={() => lift(move)}
-                                aria-label={`Only ${sum}: ${pairLabel(option, index)}`}>{@render pairOf(option, index)}</button>
-                            {:else}
-                              <div class="tile">{@render pairOf(option, index)}<span class="sr-only">{pairLabel(option, index)}</span></div>
-                            {/if}
-                          {/each}
-                        </div>
-                      {:else}
-                        <div class="tile">{@render pairs(option)}<span class="sr-only">{optionLabel(option)}</span></div>
+        <div class="peak">
+          <Felt label="Board">
+            <div class="scene">
+              <p class="spare">
+                <span class="pieces" aria-hidden="true">
+                  {#each { length: MAX_RUNNERS }, index}<i class="piece" class:used={index >= runnersLeft}></i>{/each}
+                </span>
+                {left}
+              </p>
+              <div class="dice">
+                <DiceTray dice={view.dice ?? []} count={4} rollId={view.rollId} rolledAt={Array(4).fill(view.rollId)} />
+              </div>
+              <ColumnBoard {view} {preview} />
+            </div>
+          </Felt>
+        </div>
+
+        <div class="dock">
+          <Felt label={mine ? 'Your move' : 'This turn'}>
+            <!-- Not a control itself: it only filters key repeats from the buttons inside. -->
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <div class="controls" bind:this={controls} tabindex="-1" role="group" aria-label="Turn controls" onkeydown={ignoreRepeat}>
+              {#if error}<p class="error" role="alert">{error}</p>{/if}
+              <div class="offer">
+                {#if options.length}
+                  <ul class="moves" aria-label="Pairings">
+                    {#each options as option (moveKey(option.sums))}
+                      <li class:unusable={!option.moves.length}>
+                        {#if choosing && option.moves.length === 1}
+                          {@const move = option.moves[0]}
+                          <button type="button" class="tile" aria-pressed={lifted === moveKey(move)} onclick={(event) => lift(move, event)}
+                            aria-label={`${moveLabel(move)}: ${optionLabel(option)}`}>{@render pairs(option)}</button>
+                        {:else if option.moves.length === 2}
+                          <!-- One runner left: this pairing is one total or the other. -->
+                          <div class="either">
+                            {#each option.sums as sum, index (sum)}
+                              {@const move = option.moves.find(([column]) => column === sum)!}
+                              {#if index}<span class="or">or</span>{/if}
+                              {#if choosing}
+                                <button type="button" class="tile" aria-pressed={lifted === moveKey(move)} onclick={(event) => lift(move, event)}
+                                  aria-label={`Only ${sum}: ${pairLabel(option, index)}`}>{@render pairOf(option, index)}</button>
+                              {:else}
+                                <div class="tile">{@render pairOf(option, index)}<span class="sr-only">{pairLabel(option, index)}</span></div>
+                              {/if}
+                            {/each}
+                          </div>
+                        {:else}
+                          <div class="tile">{@render pairs(option)}<span class="sr-only">{optionLabel(option)}</span></div>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="story">{story}</p>
+                {/if}
+              </div>
+
+              {#if mine}
+                <!-- Stop always sits on the left and the next step on the right, so neither turns into the other. -->
+                {@const calm = topped.length > 0 && view.phase === 'deciding'}
+                <div class="actions">
+                  <div>
+                    <Button shout={calm} variant={calm ? 'primary' : 'secondary'}
+                      disabled={pending || !view.canStop} onclick={() => send({ type: 'stop' })}>
+                      Stop
+                      {#if view.phase === 'deciding'}
+                        <small>{topped.length ? `Claim ${claims}${banked ? `, bank ${banked}` : ''}` : `Bank ${spaces(atRisk)}`}</small>
                       {/if}
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <p class="story">{story}</p>
+                    </Button>
+                  </div>
+                  <div class="confirm">
+                    {#if view.phase === 'choosing'}
+                      <Button shout={!!liftedMove} disabled={pending || !liftedMove}
+                        onclick={() => liftedMove && send({ type: 'place', columns: liftedMove })}>
+                        {liftedMove ? `Move ${moveLabel(liftedMove).replace(' and ', ' & ')}` : 'Pick a move'}
+                      </Button>
+                    {:else}
+                      <Button shout={!calm} variant={calm ? 'secondary' : 'primary'} disabled={pending}
+                        onclick={() => send({ type: 'roll' })}>
+                        Roll
+                        {#if view.phase === 'deciding'}<small>{view.certainBust ? 'Certain bust' : `Risk ${spaces(atRisk)}`}</small>{/if}
+                      </Button>
+                    {/if}
+                  </div>
+                </div>
               {/if}
             </div>
+          </Felt>
+        </div>
 
-            {#if mine}
-              <!-- Stop always sits on the left and the next step on the right, so neither turns into the other. -->
-              {@const calm = topped.length > 0 && view.phase === 'deciding'}
-              <div class="actions">
-                <div>
-                  <Button shout={calm} variant={calm ? 'primary' : 'secondary'}
-                    disabled={pending || !view.canStop} onclick={() => send({ type: 'stop' })}>
-                    Stop
-                    {#if view.phase === 'deciding'}
-                      <small>{topped.length ? `Claim ${list(topped)}${banked ? `, bank ${banked}` : ''}` : `Bank ${spaces(atRisk)}`}</small>
-                    {/if}
-                  </Button>
-                </div>
-                <div class="confirm">
-                  {#if view.phase === 'choosing'}
-                    <Button shout={!!liftedMove} disabled={pending || !liftedMove}
-                      onclick={() => liftedMove && send({ type: 'place', columns: liftedMove })}>
-                      {liftedMove ? `Move ${moveLabel(liftedMove).replace(' and ', ' & ')}` : 'Pick a move'}
-                    </Button>
-                  {:else}
-                    <Button shout={!calm} variant={calm ? 'secondary' : 'primary'} disabled={pending}
-                      onclick={() => send({ type: 'roll' })}>
-                      Roll
-                      {#if view.phase === 'deciding'}<small>{view.certainBust ? 'Certain bust' : `Risk ${spaces(atRisk)}`}</small>{/if}
-                    </Button>
-                  {/if}
-                </div>
-              </div>
-            {/if}
-          </div>
-        </Felt>
+        {#if view.log.length}
+          <section class="turns" aria-labelledby="turns-title">
+            <h2 id="turns-title">Latest turns</h2>
+            <ol>
+              {#each view.log.slice(-5).reverse() as event (event.seq)}
+                <li><i class="dot {seatTone(view.players.find(({ id }) => id === event.playerId)?.seat ?? 0)}" aria-hidden="true"></i>{tell(event)}</li>
+              {/each}
+            </ol>
+          </section>
+        {/if}
       </div>
-
-      {#if view.log.length}
-        <section class="turns" aria-labelledby="turns-title">
-          <h2 id="turns-title">Latest turns</h2>
-          <ol>
-            {#each view.log.slice(-5).reverse() as event (event.seq)}
-              <li><i class="dot {seatTone(view.players.find(({ id }) => id === event.playerId)?.seat ?? 0)}" aria-hidden="true"></i>{tell(event)}</li>
-            {/each}
-          </ol>
-        </section>
-      {/if}
-    </div>
-  {/if}
-</CardBoard>
+    {/if}
+  </CardBoard>
+</div>
 
 <style>
   .game { --row: clamp(14px, calc((100dvh - 514px) / 14), 27px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -326,7 +340,8 @@
   .piece { box-sizing: border-box; width: 18px; height: 18px; border: 2.5px solid var(--color-espresso); border-radius: 50%; background: var(--color-cream); }
   .piece.used { background: transparent; border: 2px dashed var(--surface-muted); }
   .dice { position: absolute; top: 0; right: 0; --die-size: min(calc(var(--row) * 1.8), 15cqi); --dice-gap: 6px; width: calc(var(--die-size) * 2 + 7px); }
-  .final { --row: 20px; width: 100%; max-width: 480px; margin: 0 auto; }
+  .finish { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .final { --row: 18px; width: 100%; max-width: 480px; margin: 0 auto; }
 
   .dock { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 1; }
   .controls { display: grid; gap: 10px; width: 100%; margin: -12px -4px -6px; border-radius: 12px; outline-offset: 4px; }
@@ -375,15 +390,25 @@
   /* The shortest phones: seats wait below, the board's banners already show who claimed what. */
   @media (max-width: 699px) and (max-height: 600px) { .seats { order: 1; } }
 
+  .room { --board-max: max(880px, min(1160px, 135dvh)); }
+
   /* Room beside the board: it takes the full height and everything else stacks on the right. */
   @media (min-width: 700px) {
-    .game { --row: clamp(14px, calc((100dvh - 150px) / 13.9), 52px); grid-template-columns: minmax(0, 1fr) clamp(320px, 41%, 370px); grid-template-rows: auto auto auto 1fr; gap: 12px 14px; align-items: start; }
+    .game { --row: clamp(14px, calc((100dvh - 150px) / 13.9), 52px); grid-template-columns: minmax(0, 1fr) clamp(320px, 38%, 410px); grid-template-rows: auto auto auto 1fr; gap: 12px 14px; align-items: start; }
     .peak { grid-column: 1; grid-row: 1 / span 4; }
     .head, .seats, .dock, .turns { grid-column: 2; }
     .dock { position: static; }
     .turns { display: block; padding: 6px 4px; }
     .piece { width: 22px; height: 22px; }
     .spare { font-size: 1rem; }
+    .confirm :global(.btn.btn) { font-size: 1.0625rem; }
+    .finish { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); align-items: start; }
+    .final { --row: clamp(14px, calc((100dvh - 150px) / 13.9), 44px); max-width: none; order: -1; }
+  }
+  @media (min-width: 1100px) and (min-height: 740px) {
+    .offer { --tile: 104px; }
+    .pair { --die-size: min(25px, 6.4cqi); }
+    .pair strong { font-size: 1.625rem; }
   }
   /* Tall enough to give every player a full row. */
   @media (min-width: 700px) and (min-height: 740px) { .seats { grid-template-columns: minmax(0, 1fr); } }
@@ -396,7 +421,13 @@
     .controls { gap: 7px; margin-block: -16px -11px; }
     .actions :global(.btn.btn) { min-height: 52px; }
     .dock { grid-row: 2; }
-    .seats { grid-row: 3; }
+    .head :global(.turn) { min-height: 0; padding-block: 6px; }
+    /* One line for everyone. With three or four, the avatar stands for the name. */
+    .seats { grid-row: 3; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+    .many :global(.name), .many :global(.meta) { display: none; }
+    .many :global(.seat) { gap: 5px; padding-right: 8px; }
+    .many li { position: relative; }
+    .many .dot { position: absolute; left: 28px; bottom: 4px; width: 14px; height: 14px; }
     .turns { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { button.tile { transition: none; } }

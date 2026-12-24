@@ -254,7 +254,7 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 - **Roll or stop:** the buttons say what is at stake ("Risk 5 spaces", "Bank 5 spaces", "Claim 7"). Stop becomes the main button whenever a runner is at the top of a column. No odds are shown.
 - **Game over:** the final board stays below the standings, with the winner's columns ringed.
 - **Between turns:** the dock says how the last turn ended.
-- **Keyboard and screen reader:** after each action, focus moves to the next control. The banner reads out the roll and the possible moves.
+- **Keyboard and screen reader:** after each action, focus moves to the next control, and choosing a move moves it to the Move button. A held Enter counts once. The banner reads out the roll and the possible moves.
 
 ### Shared screen
 

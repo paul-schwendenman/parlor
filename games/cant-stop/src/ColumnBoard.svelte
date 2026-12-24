@@ -105,7 +105,8 @@
   .mustard { --tone: var(--color-mustard); --tone-ink: var(--color-espresso); }
   .ink { --tone: var(--color-espresso); --tone-ink: var(--color-cream); }
 
-  .mountain { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); align-items: end; gap: clamp(2px, .55cqi, 8px); }
+  /* Pieces fit whichever is tighter, the row or the column (whose frame takes 5px). */
+  .mountain { --fit: calc(8.5cqi - 7px); margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); align-items: end; gap: clamp(2px, .55cqi, 8px); }
   .mountain li { display: grid; gap: calc(var(--row) * .14); transition: opacity .5s ease; }
   /* The final board: the winner's three columns are ringed, the unclaimed ones step back. */
   .open { opacity: .5; }
@@ -116,9 +117,9 @@
   .cell + .cell { border-top: 1.5px solid color-mix(in srgb, var(--color-espresso) 45%, transparent); }
   .cell.risk { background: color-mix(in srgb, var(--tone) 42%, var(--color-paper)); }
   .cell.reach { background: var(--color-mustard-tint); box-shadow: inset 0 0 0 3px var(--color-mustard); }
-  .flag { grid-area: 1 / 1; width: calc(var(--row) * .66); fill: none; stroke: var(--color-ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .flag { grid-area: 1 / 1; width: min(calc(var(--row) * .66), var(--fit)); fill: none; stroke: var(--color-ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  .markers { grid-area: 1 / 1; display: grid; place-items: center; --piece: min(calc(var(--row) * .84), 7.6cqi); }
+  .markers { grid-area: 1 / 1; display: grid; place-items: center; --piece: min(calc(var(--row) * .84), var(--fit)); }
   .marker { display: grid; place-items: center; flex: none; box-sizing: border-box; width: var(--piece); height: var(--piece);
     border: 2px solid var(--color-espresso); border-radius: 50%; background: var(--tone); color: var(--tone-ink);
     font: 900 calc(var(--piece) * .54)/1 var(--font-heading); }
@@ -126,15 +127,15 @@
   .markers.shared { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; place-items: stretch; }
   .shared .marker { width: auto; height: auto; border: 0; border-radius: 0; font-size: min(calc(var(--row) * .6), calc(8.4cqi / var(--count) * .8)); }
 
-  .runner { position: absolute; left: 50%; bottom: 0; box-sizing: border-box; width: calc(var(--row) * .8); height: calc(var(--row) * .8);
-    margin-left: calc(var(--row) * -.4); margin-bottom: calc(var(--row) * .08);
+  .runner { position: absolute; left: 50%; bottom: 0; box-sizing: border-box; --disc: min(calc(var(--row) * .8), var(--fit)); width: var(--disc); height: var(--disc);
+    margin-left: calc(var(--disc) / -2); margin-bottom: calc((var(--row) * .96 - var(--disc)) / 2);
     border: 3px solid var(--color-espresso); border-radius: 50%; background: var(--color-cream);
-    box-shadow: inset 0 0 0 calc(var(--row) * .11) var(--color-cream), inset 0 0 0 calc(var(--row) * .11 + 2px) var(--color-espresso);
+    box-shadow: inset 0 0 0 calc(var(--disc) * .14) var(--color-cream), inset 0 0 0 calc(var(--disc) * .14 + 2px) var(--color-espresso);
     /* The frame eats a little of each row. */
     transform: translateY(calc((var(--at) - 1) * (var(--row) - 5px / var(--height)) * -1));
     transition: transform .45s cubic-bezier(.22, 1, .36, 1), opacity .3s ease; }
   /* Smaller, so the colours it shares the space with show either side. */
-  .runner.crowded { width: calc(var(--row) * .62); height: calc(var(--row) * .62); margin-left: calc(var(--row) * -.31); margin-bottom: calc(var(--row) * .17); box-shadow: 0 0 0 2px var(--color-paper); }
+  .runner.crowded { --disc: min(calc(var(--row) * .62), calc(var(--fit) * .72)); box-shadow: 0 0 0 2px var(--color-paper); }
   .runner.ghost { opacity: .6; border-style: dashed; box-shadow: none; }
   .runner.summit { background: var(--color-mustard); box-shadow: none; }
   /* A bust: a beat to read the dice, then everything climbed this turn comes down. */

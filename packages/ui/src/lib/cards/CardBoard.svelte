@@ -27,7 +27,8 @@
     font-family: var(--font-body);
   }
 
-  .board.wide { max-width: 880px; }
+  /* A game that can use more room sets --board-max. */
+  .board.wide { max-width: var(--board-max, 880px); }
 
   @media (min-width: 600px) {
     .board { --card-w: 80px; gap: 20px; }
