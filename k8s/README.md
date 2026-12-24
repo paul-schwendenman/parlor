@@ -58,8 +58,8 @@ restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
 With the recovery volume mounted, started and finished Hearts, Spades, Euchre,
-Oh Hell, Boggle, Word Split, Yahtzee, Farkle, Can't Stop, Harbor Dice, and Ridge Run
-games restore from the last committed snapshot. Players have 60 seconds after startup to
+Oh Hell, Boggle, Word Split, Yahtzee, Farkle, Can't Stop, Harbor Dice, Ridge Run,
+Gin Rummy, and Golf games restore from the last committed snapshot. Players have 60 seconds after startup to
 reconnect to those rooms. Lobby-only rooms and other games are held in process
 memory. Reconnects to expired or lost rooms show the room unavailable message.
 

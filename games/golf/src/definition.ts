@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { GolfEngine } from './engine.js';
@@ -7,11 +7,13 @@ import { golfMeta } from './meta.js';
 import { SLOT_COUNT } from './rules.js';
 import type { GolfAction } from './types.js';
 
-const drive = createTurnDriver<GolfEngine>('golf-step', 700, (state) => state.revealing ? 6000 : undefined);
+export { GolfEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<GolfEngine>('golf-step', 700, (state) => state.revealing ? 6000 : undefined);
 
 function act(game: PlayerContext<GolfEngine>, action: GolfAction) {
   game.state.act(game.playerId, action);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function withSlot<T extends Extract<GolfAction, { slot: number }>['type']>(type: T) {
@@ -44,16 +46,8 @@ const game: TypedGameDefinition<'golf', GolfEngine> = {
   getPlayerView: (engine, id) => engine.view(id),
   getSpectatorView: (engine) => engine.view(),
   isGameOver: (engine) => engine.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: disconnect,
-  onPlayerRemoved: disconnect,
-  onPlayerReconnect: (game) => { game.state.setConnected(game.playerId, true); drive(game); },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
-
-function disconnect(game: PlayerContext<GolfEngine>) {
-  game.state.setConnected(game.playerId, false);
-  drive(game);
-}
 
 export const golfDefinition = defineGame(game);

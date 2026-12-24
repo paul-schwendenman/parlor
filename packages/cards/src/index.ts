@@ -58,3 +58,18 @@ export function aceLowRankValue(rank: Rank): number {
 export function aceHighRankValue(rank: Rank): number {
   return rank === 'A' ? 14 : aceLowRankValue(rank);
 }
+
+/** Check the physical cards in play, excluding references in move and score history. */
+export function validDeck(cards: readonly unknown[], copies = 1, missing = 0): boolean {
+  if (cards.length !== SUITS.length * RANKS.length * copies - missing) return false;
+  const counts = new Map<string, number>();
+  for (const value of cards) {
+    const card = parseCard(value);
+    if (!card) return false;
+    const key = card.suit + card.rank;
+    const count = (counts.get(key) ?? 0) + 1;
+    if (count > copies) return false;
+    counts.set(key, count);
+  }
+  return true;
+}

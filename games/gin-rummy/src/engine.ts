@@ -1,6 +1,6 @@
-import { SUITS, aceLowRankValue, cardEquals, createDeck, type Card } from '@parlor/cards';
+import { SUITS, aceLowRankValue, cardEquals, createDeck, parseCard, validDeck, type Card } from '@parlor/cards';
 import { bestArrangement, deadwoodValue } from '@parlor/cards/melds';
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { DEFAULT_OPTIONS, scoreHand } from './rules.js';
 import type { GinAction, GinOptions, GinPhase, GinView, HandResult } from './types.js';
@@ -38,6 +38,67 @@ export class GinEngine {
     this.seats = players.map((player) => ({ ...player, connected: true, hand: [], score: 0, handsWon: 0, took: [] }));
     this.dealer = randomInt(2);
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  get activePlayerId() { return this.seats[this.active].id; }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, options: this.options, dealer: this.dealer, active: this.active,
+      phase: this.phase, stock: this.stock, discard: this.discard, stockOnly: this.stockOnly,
+      taken: this.taken, limit: this.limit, doubled: this.doubled, lastResult: this.lastResult,
+      handNumber: this.handNumber, final: this.final, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): GinEngine {
+    const state = data as ReturnType<GinEngine['snapshot']>;
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (!validTurnSnapshot(state, 2) || !isIntInRange(state.dealer, 0, 1) ||
+        !['upcard', 'draw', 'discard', 'hand-scoring', 'game-over'].includes(state.phase) ||
+        !state.options || !count(state.options.target) || !state.options.target ||
+        (state.options.knockLimit !== 'oklahoma' && !count(state.options.knockLimit)) ||
+        !count(state.options.ginBonus) || !count(state.options.undercutBonus) ||
+        typeof state.options.bigGin !== 'boolean' || typeof state.options.boxBonus !== 'boolean' ||
+        !count(state.handNumber) || !state.handNumber || !count(state.limit) ||
+        typeof state.doubled !== 'boolean' || typeof state.stockOnly !== 'boolean' ||
+        !Array.isArray(state.stock) || state.stock.length < 2 || !Array.isArray(state.discard) ||
+        !state.seats.every((seat) => count(seat.score) && count(seat.handsWon) &&
+          Array.isArray(seat.took) && seat.took.every(parseCard) && Array.isArray(seat.hand))) {
+      throw new Error('Invalid Gin Rummy snapshot');
+    }
+
+    const { seats, active, phase, lastResult, final } = state;
+    const scored = phase === 'hand-scoring' || phase === 'game-over';
+    const bigGin = lastResult?.outcome === 'big-gin';
+    // A knock removes the final discard from play. Big gin keeps all eleven cards.
+    const missing = scored && !bigGin && lastResult?.outcome !== 'void' ? 1 : 0;
+    if (!validDeck([...state.stock, ...state.discard, ...seats.flatMap((seat) => seat.hand)], 1, missing) ||
+        seats[1 - active].hand.length !== 10 || seats[active].hand.length !== (phase === 'discard' || bigGin ? 11 : 10) ||
+        (state.taken !== null && (!parseCard(state.taken) || (phase !== 'discard' && !bigGin) ||
+          !seats[active].hand.some((card) => cardEquals(card, state.taken!)))) ||
+        (scored ? !lastResult || !count(lastResult.points) ||
+          !['knock', 'gin', 'big-gin', 'undercut', 'void'].includes(lastResult.outcome) ||
+          (lastResult.outcome !== 'void' && (lastResult.knockerId !== seats[active].id ||
+            !seats.some(({ id }) => id === lastResult.winnerId) || !Array.isArray(lastResult.knocker?.melds) ||
+            !Array.isArray(lastResult.defender?.melds) || !Array.isArray(lastResult.defender?.layoffs)))
+          : lastResult !== null) ||
+        (phase === 'game-over' ? !Array.isArray(final) || final.length !== 2 ||
+          !final.every((row, i) => row && row.id === seats[i].id && row.hand === seats[i].score &&
+            count(row.box) && count(row.game) && row.total === row.hand + row.box + row.game) : final !== null)) {
+      throw new Error('Invalid Gin Rummy snapshot cards or scores');
+    }
+    const engine = new GinEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Gin Rummy snapshot fields');
+    return Object.assign(engine, structuredClone(state));
   }
 
   get revealing() { return this.phase === 'hand-scoring'; }
@@ -164,22 +225,26 @@ export class GinEngine {
     this.deal();
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
+    const play = (action: GinAction) => () => {
+      this.act(seat.id, action);
+      return action;
+    };
     const seat = this.seats[this.active];
     if ((!seat.bot && seat.connected) || this.revealing || this.gameOver ||
       (!this.seats.every((player) => player.bot) && !this.seats.some((player) => !player.bot && player.connected))) return;
     if (this.phase === 'discard') {
-      if (this.options.bigGin && bestArrangement(seat.hand).deadwoodCount === 0) return () => this.act(seat.id, { type: 'big-gin' });
+      if (this.options.bigGin && bestArrangement(seat.hand).deadwoodCount === 0) return play({ type: 'big-gin' });
       const [best] = this.discardChoices(seat.hand, this.taken).sort((a, b) => a.deadwood - b.deadwood ||
         deadwoodValue(b.card) - deadwoodValue(a.card));
-      return () => this.act(seat.id, { type: best.deadwood <= this.limit ? 'knock' : 'discard', card: best.card });
+      return play({ type: best.deadwood <= this.limit ? 'knock' : 'discard', card: best.card });
     }
     const top = this.discard.at(-1);
     if (this.canTake && top) {
       const best = Math.min(...this.discardChoices([...seat.hand, top], top).map(({ deadwood }) => deadwood));
-      if (best < bestArrangement(seat.hand).deadwoodCount) return () => this.act(seat.id, { type: 'take-discard' });
+      if (best < bestArrangement(seat.hand).deadwoodCount) return play({ type: 'take-discard' });
     }
-    return () => this.act(seat.id, { type: this.phase === 'upcard' ? 'pass-upcard' : 'draw-stock' });
+    return play({ type: this.phase === 'upcard' ? 'pass-upcard' : 'draw-stock' });
   }
 
   view(id?: string): GinView {

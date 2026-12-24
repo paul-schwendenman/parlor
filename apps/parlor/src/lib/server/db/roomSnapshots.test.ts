@@ -1,3 +1,5 @@
+import { GolfEngine } from '@parlor/golf/server-definition';
+import { GinEngine } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine } from '@parlor/harbor-dice/server-definition';
 import { RidgeRunEngine } from '@parlor/ridge-run/server-definition';
 import { CantStopEngine } from '@parlor/cant-stop/server-definition';
@@ -282,6 +284,8 @@ it.each([
   ['cant-stop', new CantStopEngine(seats)],
   ['ridge-run', new RidgeRunEngine(seats)],
   ['harbor-dice', new HarborDiceEngine(seats)],
+  ['gin-rummy', new GinEngine(seats.slice(0, 2))],
+  ['golf', new GolfEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -413,7 +417,13 @@ it.each(turnGames)('round-trips every step through the final score in %s', (_, E
   throw new Error('Game did not finish');
 });
 
-it.each(['cant-stop', 'ridge-run', 'harbor-dice'] as const)('resumes the pending %s bot roll after restart', async (gameId) => {
+it.each([
+  ['cant-stop', /"roll"/],
+  ['ridge-run', /"roll"/],
+  ['harbor-dice', /"roll"/],
+  ['gin-rummy', /pass-upcard|take-discard/],
+  ['golf', /"reveal"/],
+] as const)('resumes the pending %s bot action after restart', async (gameId, action) => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-turn-'));
   const path = join(directory, 'parlor.sqlite');
   const audit = new Database(path);
@@ -428,16 +438,24 @@ it.each(['cant-stop', 'ridge-run', 'harbor-dice'] as const)('resumes the pending
     await app.close();
     app = undefined;
 
-    // Force the random opening seat to the bot and let its deadline expire offline.
+    // Let the opening bot action expire offline. Golf setup can precede a human turn.
     const row = audit.prepare('SELECT snapshot_json FROM room_snapshots').get() as { snapshot_json: string };
     const saved = JSON.parse(row.snapshot_json);
     const players = saved.game.seats as typeof seats;
     const bot = players.findIndex(({ bot }) => bot);
-    saved.game.active = bot;
+    saved.game.active = gameId === 'golf' ? 1 - bot : bot;
+    if (gameId === 'gin-rummy' || gameId === 'golf') saved.game.dealer = 1 - saved.game.active;
     saved.game.pendingAt = Date.now() - 1000;
     audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
 
     app = await start(path);
+    const engine = app.rooms.getRoom(seat.roomCode)?.gameData;
+    if (engine instanceof GinEngine) {
+      expect(engine.view(seat.playerId).myHand).toEqual(saved.game.seats[1 - bot].hand);
+      expect(engine.view().myHand).toEqual([]);
+    } else if (engine instanceof GolfEngine) {
+      expect(engine.view().players.every(({ grid }) => grid.every((card) => card === null))).toBe(true);
+    }
     expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', seat.roomCode, seat.playerId, seat.reconnectToken))
       .toBe(true);
     const firstMove = audit.prepare(
@@ -445,12 +463,39 @@ it.each(['cant-stop', 'ridge-run', 'harbor-dice'] as const)('resumes the pending
     );
     await expect.poll(() => firstMove.get(), { timeout: 500 }).toMatchObject({
       actor_id: players[bot].id,
-      details_json: expect.stringContaining('"type":"roll"'),
-      state_json: expect.stringContaining('"rollId":1'),
+      details_json: expect.stringMatching(action),
+      state_json: expect.stringContaining(gameId === 'golf' || gameId === 'gin-rummy'
+        ? `"gameId":"${gameId}"` : '"rollId":1'),
     });
   } finally {
     await app?.close();
     audit.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it.each([
+  ['gin-rummy', GinEngine, 2],
+  ['golf', GolfEngine, 5],
+] as const)('restores %s cards, scores and seat views at every step', (_, Engine, count) => {
+  let seed = 10;
+  const players = Array.from({ length: count }, (_, i) => ({ id: String(i), name: String(i), bot: true }));
+  const engine = new Engine(players, (max) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed / 0x100000000 * max);
+  });
+  const initial = engine.snapshot();
+  expect(() => Engine.restore({ ...initial, stock: initial.stock.slice(1) })).toThrow(/snapshot/);
+  expect(() => Engine.restore({ ...initial, pendingAt: -1 })).toThrow(/snapshot/);
+  for (let step = 0; step < 4000; step++) {
+    const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+    const restored = Engine.restore(saved);
+    expect(restored.snapshot()).toEqual(saved);
+    expect(restored.view()).toEqual(engine.view());
+    expect(restored.view(engine.activePlayerId)).toEqual(engine.view(engine.activePlayerId));
+    if (engine.gameOver) return;
+    if (engine.revealing) engine.advanceReveal();
+    else engine.automaticMove()!();
+  }
+  throw new Error('Game did not finish');
 });

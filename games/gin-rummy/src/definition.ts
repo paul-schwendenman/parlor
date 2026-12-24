@@ -1,17 +1,19 @@
 import { parseCard } from '@parlor/cards';
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { GinEngine } from './engine.js';
 import { ginRummyMeta } from './meta.js';
 import type { GinAction } from './types.js';
 
-const drive = createTurnDriver<GinEngine>('gin-step', 600, (state) => state.revealing ? 7000 : undefined);
+export { GinEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<GinEngine>('gin-step', 600, (state) => state.revealing ? 7000 : undefined);
 
 function act(game: PlayerContext<GinEngine>, action: GinAction) {
   game.state.act(game.playerId, action);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function only<T extends 'take-discard' | 'pass-upcard' | 'draw-stock' | 'big-gin'>(type: T) {
@@ -40,16 +42,8 @@ const game: TypedGameDefinition<'gin-rummy', GinEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: disconnect,
-  onPlayerRemoved: disconnect,
-  onPlayerReconnect: (game) => { game.state.setConnected(game.playerId, true); drive(game); },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
-
-function disconnect(game: PlayerContext<GinEngine>) {
-  game.state.setConnected(game.playerId, false);
-  drive(game);
-}
 
 export const ginRummyDefinition = defineGame(game);

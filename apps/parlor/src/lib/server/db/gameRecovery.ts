@@ -1,3 +1,5 @@
+import { GolfEngine, golfDefinition } from '@parlor/golf/server-definition';
+import { GinEngine, ginRummyDefinition } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine, harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
 import { RidgeRunEngine, ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
 import { CantStopEngine, cantStopDefinition } from '@parlor/cant-stop/server-definition';
@@ -39,6 +41,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  golf: recovery(GolfEngine, golfDefinition),
+  'gin-rummy': recovery(GinEngine, ginRummyDefinition),
   'harbor-dice': recovery(HarborDiceEngine, harborDiceDefinition),
   'ridge-run': recovery(RidgeRunEngine, ridgeRunDefinition),
   'cant-stop': recovery(CantStopEngine, cantStopDefinition),
