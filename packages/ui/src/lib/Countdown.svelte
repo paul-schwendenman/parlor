@@ -16,9 +16,11 @@
   });
 </script>
 
-<span role="timer" aria-label={typeof seconds === 'number' ? `${seconds} ${seconds === 1 ? 'second' : 'seconds'} left` : 'Starting'}>{seconds} s</span>
+<span class="time" role="timer" aria-label={typeof seconds === 'number' ? `${seconds} ${seconds === 1 ? 'second' : 'seconds'} left` : 'Starting'}>{seconds} s</span>
 <span class="sr-only" aria-live="polite">{warn ? 'A few seconds left.' : ''}</span>
 
 <style>
+  /* The number and its unit never part across a line. */
+  .time { white-space: nowrap; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

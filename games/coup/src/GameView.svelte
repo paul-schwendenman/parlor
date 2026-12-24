@@ -326,7 +326,7 @@
                 <div class="picker">
                   {#each group.items as item (item.action)}
                     <span class="pick" class:bluff={item.bluff} class:honest={!!item.claim && !!item.legal && !item.bluff}>
-                      <Button variant="secondary" pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
+                      <Button variant="secondary" block pressed={item.legal ? chosen === item.action : undefined} disabled={pending || !item.legal}
                         onclick={() => pickAction(item.action)}>
                         <span class="act">{#if item.claim}<CourtMark character={item.claim} />{/if}{ACTION_INFO[item.action].name}</span>
                         {#if item.note}<span class="act-note">{item.note}</span>{/if}
@@ -476,11 +476,10 @@
   .picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 6px; }
   .picker > .pick:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pick { display: grid; }
-  .pick > :global(.btn) { width: 100%; }
   .act { display: inline-flex; align-items: center; gap: 6px; }
   .act :global(.mark) { font-size: 1.1em; flex-shrink: 0; }
   /* A claim you hold is filled in butter; a bluff keeps the plain outline and says so. */
-  .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: color-mix(in srgb, var(--color-mustard-tint) 14%, transparent); }
+  .pick.honest { --btn-rest: color-mix(in srgb, var(--color-mustard-tint) 14%, transparent); }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
   .keep { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: min(6.5rem, 42vw); --card-lift: 0px; }
@@ -489,8 +488,8 @@
   .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
   .origin.drawn { color: var(--color-mustard); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
-  .hand .row { --card-w: min(clamp(6.5rem, 30vw, 7.75rem), 44vw); gap: 12px; }
-  .picker :global(.btn) { display: grid; justify-items: center; align-content: center; gap: 1px; line-height: 1.15; }
+  /* Sized against the hand's own width, so both cards stay side by side at any text size. */
+  .hand .row { --card-w: min(clamp(6.5rem, 30vw, 7.75rem), calc((100cqi - 12px) / 2)); gap: 12px; }
   .act-note { font-size: .75rem; font-weight: 700; opacity: .8; }
   .moment { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; font: inherit; font-size: .9rem;
     font-weight: 700; color: var(--surface-ink); background: color-mix(in srgb, var(--color-cream) 8%, transparent); border: 2px dashed var(--surface-muted);
@@ -504,12 +503,13 @@
   .layout, .main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   /* On a wide screen the table and your hand take the left, the seats and moves a column on the right. */
   @media (min-width: 960px) {
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 24px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 20rem, 30vw); align-items: start; gap: 24px; }
     .side { position: sticky; top: 16px; }
     .side .log { border-top: 0; padding-top: 0; text-align: left; }
   }
   .error { margin: 0; padding: 8px 12px; border: 2px solid var(--color-danger); border-radius: 12px; color: var(--color-danger); font-weight: 700; text-align: center; }
-  .seats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  /* The column never grows to a long name's full width; the chip truncates the name instead. */
+  .seats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .seats li { flex-wrap: wrap; row-gap: 2px; }
   /* What each seat has claimed so far, on its own line so it never squeezes the name. */
   .claims { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding-left: 48px; font-size: .75rem; color: var(--color-ink-muted); }
@@ -534,7 +534,7 @@
   /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card;
      backs this small skip the pattern so they read as cards, not holes. */
   .cards { display: flex; gap: 3px; --card-w: 32px; --card-mark: .66; --card-strike: none; --card-back-pattern: none; }
-  .hand { display: grid; justify-items: center; gap: 10px; }
+  .hand { display: grid; justify-items: center; gap: 10px; container-type: inline-size; }
   /* The hand is where to act: the board kit's mustard ring, as on target seats. */
   .hand.choose { --card-ring: 3px solid var(--color-mustard); }
   .out-note { margin: 0; font-weight: 700; text-align: center; }
