@@ -170,7 +170,8 @@
       return view.awaitingId === playerId ? `${reason} Pick a card to give up. Everyone will see it.`.trim() : reason || undefined;
     }
     if (view.phase === 'exchange' && me?.exchangeOptions) return `Tap ${me.keepCount === 1 ? 'the card' : `the ${me.keepCount} cards`} you want. The rest go back in the deck.`;
-    return view.log.at(-1)?.text;
+    // An out player already has the note under their cards; the banner doesn't repeat it from the log.
+    return iAmOut ? undefined : view.log.at(-1)?.text;
   });
 
   const claimsLabel = (claims: CoupView['players'][number]['claims']) => claims.length
@@ -466,8 +467,10 @@
   .pick.honest > :global(.btn:not([aria-pressed='true']):not(:disabled)) { background: rgba(243, 226, 182, .14); }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --card-w: clamp(80px, 22vw, 104px); }
   /* Exchange options: three in a row, four as two pairs, so none is left on a line alone. */
-  .keep { display: grid; grid-template-columns: repeat(var(--cols), auto); justify-content: center; gap: 10px; --card-w: clamp(84px, 25vw, 104px); }
+  .keep { display: grid; grid-template-columns: repeat(var(--cols), auto); justify-content: center; gap: 10px; --card-w: clamp(90px, 25vw, 104px); }
   .option { display: grid; justify-items: center; gap: 4px; }
+  /* A picked option stays in place (fill and heavier rule mark it), so it never covers its Yours / Drawn label. */
+  .keep :global(.face.selected), .keep :global(.face.selected:hover) { transform: none; }
   .origin { font-size: .75rem; font-weight: 800; color: var(--surface-muted); }
   .origin.drawn { color: var(--color-mustard); }
   /* Your own hand is read most: big enough that the ability line is real text on a phone. */
@@ -516,6 +519,9 @@
   .seats li { display: flex; align-items: center; gap: 6px; }
   .seats li > :global(:first-child) { flex: 1; min-width: 0; }
   .cards { display: flex; gap: 3px; --card-w: 32px; }
+  /* Small backs read as heavy boxes at full stroke: thinner rules keep them cards, not holes. */
+  .cards :global(.back) { border-width: 1.5px; padding: 3px; }
+  .cards :global(.back-inset) { border-width: 1px; border-radius: 3px; background-image: none; }
   /* Face up already means lost in Coup, so the trail drops the strike and lets the mark fill the card. */
   .cards :global(.face.spent::after) { display: none; }
   .cards :global(.compact .corner) { font-size: calc(var(--card-w) * 0.66); }
