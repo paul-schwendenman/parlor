@@ -1,6 +1,6 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { range, sortDiscs, STARTING_DISCS, WIN_POINTS } from './rules.js';
+import { isDisc, range, sortDiscs, STARTING_DISCS, WIN_POINTS } from './rules.js';
 import type { Disc, RoundResult, SkullAction, SkullOptions, SkullPhase, SkullView } from './types.js';
 
 interface Seat {
@@ -48,6 +48,75 @@ export class SkullEngine {
     }));
     this.options = { ownSkullLoss: 'choose', ...options };
     this.starter = this.active = random(players.length);
+  }
+
+  pendingAt: number | null = null;
+
+  // Antes are simultaneous. The next automated seat need not be the starter.
+  get activePlayerId() { return (this.automatedSeat() ?? this.seats[this.active]).id; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, options: this.options, phase: this.phase, round: this.round,
+      starter: this.starter, active: this.active, bid: this.bid, bidder: this.bidder,
+      challenger: this.challenger, flips: this.flips, skullOwner: this.skullOwner,
+      penaltyDiscs: this.penaltyDiscs, result: this.result, winnerId: this.winnerId,
+      outCount: this.outCount, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): SkullEngine {
+    const state = data as ReturnType<SkullEngine['snapshot']>;
+    if (!validTurnSnapshot(state, 6) || state.seats.length < 3 || !state.options ||
+        !['choose', 'random'].includes(state.options.ownSkullLoss) ||
+        !['ante', 'placing', 'bidding', 'revealing', 'penalty', 'choose-starter', 'round-over', 'game-over'].includes(state.phase) ||
+        !Number.isSafeInteger(state.round) || state.round < 1) {
+      throw new Error('Invalid Skull snapshot');
+    }
+    const { seats, phase, challenger, result } = state;
+    const index = (value: number | null) => isIntInRange(value, 0, seats.length - 1);
+    const player = (id: string) => seats.some((seat) => seat.id === id);
+    const bid = (value: number | null) => isIntInRange(value, 1, seats.length * STARTING_DISCS.length);
+    const discs = (values: Disc[]) => Array.isArray(values) && values.every(isDisc);
+    if (!index(state.starter) || !isIntInRange(state.outCount, 0, seats.length - 1) ||
+        state.outCount !== seats.filter((seat) => seat.outOrder !== null).length ||
+        !seats.every((seat) => {
+          if (!discs(seat.hand) || !discs(seat.stack)) return false;
+          const owned = [...seat.hand, ...seat.stack];
+          return owned.filter((disc) => disc === 'flower').length <= 3 &&
+            owned.filter((disc) => disc === 'skull').length <= 1 &&
+            (seat.outOrder === null ? owned.length > 0 : !owned.length && isIntInRange(seat.outOrder, 1, state.outCount)) &&
+            isIntInRange(seat.flipped, 0, seat.stack.length) && isIntInRange(seat.points, 0, WIN_POINTS) &&
+            typeof seat.passed === 'boolean' && (seat.lastBid === null || bid(seat.lastBid));
+        })) {
+      throw new Error('Invalid Skull snapshot seats');
+    }
+    const beforeBid = phase === 'ante' || phase === 'placing';
+    const hasResult = ['penalty', 'choose-starter', 'round-over', 'game-over'].includes(phase);
+    if ((beforeBid ? state.bid !== null || state.bidder !== null : !bid(state.bid) || !index(state.bidder)) ||
+        (beforeBid || phase === 'bidding' ? challenger !== null : challenger !== state.bidder) ||
+        (state.skullOwner !== null && !index(state.skullOwner)) ||
+        !Array.isArray(state.flips) || !state.flips.every((flip) => flip && player(flip.ownerId) && isDisc(flip.disc)) ||
+        (phase === 'revealing' && (state.active !== challenger || state.flips.length >= state.bid! ||
+          state.bid! > seats.reduce((sum, seat) => sum + seat.stack.length, 0))) ||
+        !discs(state.penaltyDiscs) ||
+        (phase === 'penalty' ? state.active !== state.skullOwner || challenger === null ||
+          !state.penaltyDiscs.length || sortDiscs(state.penaltyDiscs).join() !== sortDiscs(seats[challenger].hand).join()
+          : state.penaltyDiscs.length !== 0) ||
+        (hasResult ? !result || challenger === null || result.challengerId !== seats[challenger].id ||
+          result.bid !== state.bid || typeof result.success !== 'boolean' ||
+          result.skullOwnerId !== (state.skullOwner === null ? null : seats[state.skullOwner].id) ||
+          (result.nextStarterId !== null && !player(result.nextStarterId)) : result !== null) ||
+        (phase === 'game-over' ? !state.winnerId || !player(state.winnerId) : state.winnerId !== null)) {
+      throw new Error('Invalid Skull snapshot challenge');
+    }
+    const engine = new SkullEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Skull snapshot fields');
+    return Object.assign(engine, structuredClone(state));
   }
 
   get currentPhase() { return this.phase; }
@@ -278,10 +347,14 @@ export class SkullEngine {
     return automated(seat) ? seat : null;
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     const seat = this.automatedSeat();
     if (!seat) return;
-    return () => this.act(seat.id, this.botAction(seat));
+    return () => {
+      const action = this.botAction(seat);
+      this.act(seat.id, action);
+      return action;
+    };
   }
 
   private chance(percent: number) {

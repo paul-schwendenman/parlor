@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { SkullEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { skullMeta } from './meta.js';
 import { isDisc } from './rules.js';
 import type { SkullAction } from './types.js';
 
-const drive = createTurnDriver<SkullEngine>('skull-step', 800, (state) => state.revealing ? state.revealDelay : undefined);
+export { SkullEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<SkullEngine>('skull-step', 800, (state) => state.revealing ? state.revealDelay : undefined);
 
 function act(game: PlayerContext<SkullEngine>, action: SkullAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<SkullEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const isAmount = (value: unknown, max: number): value is number =>
@@ -49,10 +46,7 @@ const game: TypedGameDefinition<'skull', SkullEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

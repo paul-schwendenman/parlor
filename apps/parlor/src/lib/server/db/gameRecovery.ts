@@ -1,3 +1,5 @@
+import { LoveLetterEngine, loveLetterDefinition } from '@parlor/love-letter/server-definition';
+import { SkullEngine, skullDefinition } from '@parlor/skull/server-definition';
 import { GolfEngine, golfDefinition } from '@parlor/golf/server-definition';
 import { GinEngine, ginRummyDefinition } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine, harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
@@ -41,6 +43,8 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'love-letter': recovery(LoveLetterEngine, loveLetterDefinition),
+  skull: recovery(SkullEngine, skullDefinition),
   golf: recovery(GolfEngine, golfDefinition),
   'gin-rummy': recovery(GinEngine, ginRummyDefinition),
   'harbor-dice': recovery(HarborDiceEngine, harborDiceDefinition),

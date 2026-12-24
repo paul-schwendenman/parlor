@@ -1,3 +1,5 @@
+import { LoveLetterEngine } from '@parlor/love-letter/server-definition';
+import { SkullEngine } from '@parlor/skull/server-definition';
 import { GolfEngine } from '@parlor/golf/server-definition';
 import { GinEngine } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine } from '@parlor/harbor-dice/server-definition';
@@ -286,6 +288,8 @@ it.each([
   ['harbor-dice', new HarborDiceEngine(seats)],
   ['gin-rummy', new GinEngine(seats.slice(0, 2))],
   ['golf', new GolfEngine(seats)],
+  ['skull', new SkullEngine(seats)],
+  ['love-letter', new LoveLetterEngine(seats)],
   ['hearts', new HeartsEngine(seats)],
   ['spades', new SpadesEngine(seats)],
   ['euchre', new EuchreEngine(seats)],
@@ -423,6 +427,8 @@ it.each([
   ['harbor-dice', /"roll"/],
   ['gin-rummy', /pass-upcard|take-discard/],
   ['golf', /"reveal"/],
+  ['love-letter', /"play"/],
+  ['skull', /"ante"/],
 ] as const)('resumes the pending %s bot action after restart', async (gameId, action) => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-turn-'));
   const path = join(directory, 'parlor.sqlite');
@@ -434,6 +440,7 @@ it.each([
     if (!seat) throw new Error('Expected a host seat');
     expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
     expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    if (gameId === 'skull') expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
     expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
     await app.close();
     app = undefined;
@@ -443,7 +450,11 @@ it.each([
     const saved = JSON.parse(row.snapshot_json);
     const players = saved.game.seats as typeof seats;
     const bot = players.findIndex(({ bot }) => bot);
-    saved.game.active = gameId === 'golf' ? 1 - bot : bot;
+    if (gameId === 'love-letter' && saved.game.active !== bot) {
+      const { seats, active } = saved.game;
+      [seats[active].hand, seats[bot].hand] = [seats[bot].hand, seats[active].hand];
+    }
+    if (gameId !== 'skull') saved.game.active = gameId === 'golf' ? 1 - bot : bot;
     if (gameId === 'gin-rummy' || gameId === 'golf') saved.game.dealer = 1 - saved.game.active;
     saved.game.pendingAt = Date.now() - 1000;
     audit.prepare('UPDATE room_snapshots SET snapshot_json = ?').run(JSON.stringify(saved));
@@ -464,8 +475,7 @@ it.each([
     await expect.poll(() => firstMove.get(), { timeout: 500 }).toMatchObject({
       actor_id: players[bot].id,
       details_json: expect.stringMatching(action),
-      state_json: expect.stringContaining(gameId === 'golf' || gameId === 'gin-rummy'
-        ? `"gameId":"${gameId}"` : '"rollId":1'),
+      state_json: expect.stringContaining('rollId' in saved.game ? '"rollId":1' : `"gameId":"${gameId}"`),
     });
   } finally {
     await app?.close();
@@ -477,6 +487,8 @@ it.each([
 it.each([
   ['gin-rummy', GinEngine, 2],
   ['golf', GolfEngine, 5],
+  ['love-letter', LoveLetterEngine, 4],
+  ['skull', SkullEngine, 4],
 ] as const)('restores %s cards, scores and seat views at every step', (_, Engine, count) => {
   let seed = 10;
   const players = Array.from({ length: count }, (_, i) => ({ id: String(i), name: String(i), bot: true }));
@@ -485,7 +497,9 @@ it.each([
     return Math.floor(seed / 0x100000000 * max);
   });
   const initial = engine.snapshot();
-  expect(() => Engine.restore({ ...initial, stock: initial.stock.slice(1) })).toThrow(/snapshot/);
+  if ('stock' in initial) {
+    expect(() => Engine.restore({ ...initial, stock: initial.stock.slice(1) })).toThrow(/snapshot/);
+  }
   expect(() => Engine.restore({ ...initial, pendingAt: -1 })).toThrow(/snapshot/);
   for (let step = 0; step < 4000; step++) {
     const saved = JSON.parse(JSON.stringify(engine.snapshot()));
@@ -493,9 +507,42 @@ it.each([
     expect(restored.snapshot()).toEqual(saved);
     expect(restored.view()).toEqual(engine.view());
     expect(restored.view(engine.activePlayerId)).toEqual(engine.view(engine.activePlayerId));
-    if (engine.gameOver) return;
+    if (engine.currentPhase === 'game-over') return;
     if (engine.revealing) engine.advanceReveal();
     else engine.automaticMove()!();
   }
   throw new Error('Game did not finish');
+});
+
+it('restores Priest knowledge only for the Love Letter player who looked', () => {
+  const deal = new LoveLetterEngine(seats, (max) => max - 1).snapshot();
+  const hand = deal.seats[deal.active].hand;
+  const priest = deal.deck.indexOf(2);
+  [hand[0], deal.deck[priest]] = [deal.deck[priest], hand[0]];
+  const engine = LoveLetterEngine.restore(deal);
+  const actor = engine.activePlayerId;
+  engine.act(actor, { type: 'play', card: 2, target: 'a' });
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = LoveLetterEngine.restore(saved);
+  expect(restored.view(actor).known).toEqual([{ id: 'a', card: deal.seats[0].hand[0], source: 'priest' }]);
+  expect(restored.view('b').known).toEqual([]);
+  expect(restored.view().events[0].seen).toBeUndefined();
+  saved.seats[deal.active].memory[0][0] = 'unknown';
+  expect(() => LoveLetterEngine.restore(saved)).toThrow(/snapshot/);
+});
+
+it('keeps the blind Skull penalty in the same order across a restart', () => {
+  const engine = new SkullEngine(seats, () => 0);
+  for (const { id } of seats) engine.act(id, { type: 'ante', disc: id === 'b' ? 'skull' : 'flower' });
+  engine.act('a', { type: 'open', amount: 4 });
+  engine.act('a', { type: 'flip', targetId: 'a' });
+  engine.act('a', { type: 'flip', targetId: 'b' });
+  const saved = JSON.parse(JSON.stringify(engine.snapshot()));
+  const restored = SkullEngine.restore(saved);
+  expect(restored.view('b').penalty).toEqual({ kind: 'blind', slots: 4, challengerId: 'a' });
+  expect(restored.view().penalty).toBeNull();
+  expect(restored.snapshot().penaltyDiscs).toEqual(saved.penaltyDiscs);
+  for (const game of [engine, restored]) game.act('b', { type: 'lose-disc', index: 2 });
+  expect(restored.snapshot()).toEqual(engine.snapshot());
+  expect(() => SkullEngine.restore({ ...saved, penaltyDiscs: [] })).toThrow(/snapshot/);
 });
