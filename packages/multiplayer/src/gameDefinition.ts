@@ -125,4 +125,5 @@ export interface ServerGameDefinition<State = unknown, Action = LooseGameAction,
 /** What `defineGame` returns: a `ServerGameDefinition` whose typed access is always present. */
 export type TypedServerGameDefinition<State, Action, View> = ServerGameDefinition<State, Action, View> & {
   readonly typed: TypedGameAccess<State, View>;
+  restoreState(roomManager: RoomManager, roomCode: string, state: State): void;
 };

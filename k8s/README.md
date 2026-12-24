@@ -38,6 +38,9 @@ ssh donnie.mesh-network.wg 'kubectl get pods -n parlor -l app=parlor -o custom-c
 curl -fsS https://parlor.whatsdoom.com/healthz
 ```
 
+The Deployment uses the `Recreate` strategy. Expect a brief outage while the
+old pod shuts down and the new pod opens the SQLite volume.
+
 The previous pod can still appear as ready while it terminates, even after
 `kubectl rollout status` succeeds. If both pods appear ready, compare their IPs
 with the Parlor Service's EndpointSlice. Confirm the slice lists only the new
@@ -54,11 +57,10 @@ uncaught exception or unhandled promise rejection and exits non-zero, the kubele
 restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
-**Every room and active game is lost when the process exits.** Room state and
-reconnect credentials are held in process memory. After the replacement server
-starts, it rejects reconnect requests for lost rooms. Clients clear their saved
-session and show a room or game unavailable message with a **Back to home** link.
-Players can create or join a room from there.
+With the recovery volume mounted, all 29 games support recovery, including Quixx,
+Booty Dice, and Liar's Dice. Started and finished games restore from the last
+committed snapshot. Players have 60 seconds after startup to reconnect.
+Lobby-only rooms and ballots are held in process memory. Reconnects to expired or lost rooms show the room unavailable message.
 
 To inspect the logs from the previous container after a crash, use the affected
 pod's name from `kubectl get pods -n parlor`:
@@ -104,8 +106,9 @@ headers do not affect the quota. The inbound message limit is 16 KiB.
   disallows privilege escalation, and uses the `RuntimeDefault` seccomp profile. No
   service-account token is mounted.
 - The root filesystem is **read-only**. Nothing writes under `/app` at runtime. The
-  only writable path is `/tmp`, a 64Mi in-memory `emptyDir` that holds tsx's
-  transform cache (the server still runs TypeScript through `tsx` at startup).
+  only writable paths are `/data`, the persistent volume that holds the SQLite
+  database, and `/tmp`, a 64Mi in-memory `emptyDir` that holds tsx's transform cache
+  (the server still runs TypeScript through `tsx` at startup).
 - To reproduce the same constraints locally:
 
   ```bash
@@ -130,8 +133,9 @@ kubectl delete namespace parlor  # removes everything
 
 ## Scaling beyond one replica (not yet implemented)
 
-The deployment is pinned to `replicas: 1` because game state (`RoomManager`) lives
-in each pod's memory and Socket.io connections are stateful. Two prerequisites must
+The deployment is pinned to `replicas: 1` because each pod owns its in-memory
+`RoomManager` and Socket.io connections. Room snapshots let a replacement pod
+restore started and finished games. Two prerequisites must
 land **before** raising the replica count, or players will be routed to pods that
 don't hold their room:
 
@@ -166,3 +170,64 @@ reach the cluster directly. Options when this becomes worth automating:
 - **Keel** — runs in-cluster, watches GHCR, triggers rollouts automatically (no runner needed)
 
 See `docs/SCALING.md` for broader infrastructure notes.
+
+## Game recovery and audit history
+
+Before applying the recovery manifests, check `kubectl get storageclass` for a
+default class that supports SQLite file locking and durable writes. Apply
+`k8s/pvc.yaml` along with the deployment. Check that `parlor-data` is bound
+after the pod is scheduled and that the running app can write to `/data`.
+The default `local-path` class on donnie uses `WaitForFirstConsumer`, so a
+pending claim is expected until Kubernetes schedules the pod. Check the
+claim and the database after rollout with the following commands.
+
+```bash
+kubectl -n parlor get pvc parlor-data
+kubectl -n parlor exec deployment/parlor -- test -w /data
+kubectl -n parlor exec deployment/parlor -- test -w /data/parlor.sqlite
+```
+
+Start a test game, make a move and replace the pod during the rollout
+window. Reconnect within 60 seconds and verify the move survived.
+A node-local volume covers pod replacement on that node. Recovery after disk
+or node loss depends on the provisioner and backups.
+
+The app migrates the database on startup. Use an image that supports all games
+with active snapshots on the volume when rolling back. For local server testing, set
+`PARLOR_DB_PATH` to a writable SQLite file path before starting the built app.
+
+### Rejected snapshots
+
+Startup moves invalid or unsupported snapshots into `quarantined_room_snapshots`
+and logs the room code, revision, format version and reason. If rooms claim the
+same human seat, the most recently updated valid room takes priority. A failed
+database operation rolls back the move and stops startup. Healthy rooms can
+resume after a successful quarantine.
+
+Quarantine retains the original snapshot, including private game state and
+reconnect tokens, for 14 days from rejection. Restrict access to the database
+and backups. Review metadata on a consistent backup before attempting recovery.
+A room code may have been reused, so identify the match by its ID and revision.
+
+```sql
+SELECT room_code, match_id, revision, format_version, reason, quarantined_at_ms
+FROM quarantined_room_snapshots
+ORDER BY quarantined_at_ms DESC;
+```
+
+Older seated Hearts, Spades and Euchre rooms resume with empty logs if the
+older format omitted them. Rooms with a separate legacy display host cannot
+automatically transfer that host's identity to a player.
+
+### Audit history
+
+History contains private cards and is kept for 14 days. Inspect an authorized
+consistent SQLite backup using a client with bound parameters:
+
+```sql
+SELECT match_id, revision, committed_at_ms, build_version, event_kind, actor_id,
+       details_json, state_json
+FROM room_snapshot_history
+WHERE room_code = :room_code
+ORDER BY match_id, revision;
+```

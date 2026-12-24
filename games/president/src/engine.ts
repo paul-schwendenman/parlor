@@ -1,5 +1,5 @@
-import { cardEquals, createDeck, type Card } from '@parlor/cards';
-import { GameRuleError } from '@parlor/multiplayer';
+import { cardEquals, createDeck, parseCard, validDeck, type Card } from '@parlor/cards';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { DEFAULT_OPTIONS, THREE_OF_CLUBS, legalPlays, pointsFor, rankValue, titleFor } from './rules.js';
 import type { Play, PresidentAction, PresidentOptions, PresidentPhase, PresidentView, Title } from './types.js';
@@ -39,6 +39,81 @@ export class PresidentEngine {
     }));
     this.dealer = randomInt(players.length);
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get revealing() { return this.phase === 'trick-cleared' || this.phase === 'hand-scoring'; }
+
+  private get automatedReturn() {
+    return this.returns.find(({ from }) => from.bot || !from.connected);
+  }
+
+  get activePlayerId() { return this.automatedReturn?.from.id ?? this.seats[this.active].id; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, options: this.options, active: this.active, dealer: this.dealer, hand: this.hand,
+      trick: this.trick, phase: this.phase, reversed: this.reversed, exchanges: this.exchanges,
+      requiredCard: this.requiredCard, pendingAt: this.pendingAt,
+      finishers: this.finishers.map(({ id }) => id),
+      returns: this.returns.map(({ from, to, count }) => ({ from: from.id, to: to.id, count })),
+    });
+  }
+
+  static restore(data: unknown): PresidentEngine {
+    const state = data as ReturnType<PresidentEngine['snapshot']>;
+    if (!validTurnSnapshot(state, 7) || state.seats.length < 4 ||
+        !isIntInRange(state.dealer, 0, state.seats.length - 1) || !Number.isSafeInteger(state.hand) || state.hand < 1 ||
+        !['exchange', 'playing', 'trick-cleared', 'hand-scoring', 'game-over'].includes(state.phase) ||
+        typeof state.reversed !== 'boolean' || !state.options || !Number.isSafeInteger(state.options.target) ||
+        state.options.target < 1 || !['one', 'two'].includes(state.options.exchange) ||
+        !['left-of-dealer', 'three-of-clubs'].includes(state.options.firstLead) ||
+        typeof state.options.passIsOut !== 'boolean' || typeof state.options.twoClears !== 'boolean' ||
+        typeof state.options.revolution !== 'boolean') {
+      throw new Error('Invalid President snapshot');
+    }
+    const { seats, finishers, returns, ...rest } = structuredClone(state);
+    const byId = new Map(seats.map((seat) => [seat.id, seat]));
+    const scored = rest.phase === 'hand-scoring' || rest.phase === 'game-over';
+    const transfer = (item: PresidentView['exchanges'][number]) => item && byId.has(item.from) &&
+      byId.has(item.to) && item.from !== item.to && isIntInRange(item.count, 1, 2);
+    if (!Array.isArray(finishers) || new Set(finishers).size !== finishers.length ||
+        !finishers.every((id) => byId.has(id)) || (scored ? finishers.length !== seats.length : finishers.length > seats.length - 2) ||
+        !seats.every((seat) => Array.isArray(seat.hand) && Array.isArray(seat.received) && seat.received.every(parseCard) &&
+          Number.isSafeInteger(seat.score) && seat.score >= 0 && typeof seat.passed === 'boolean' &&
+          typeof seat.passedThisTrick === 'boolean' && seat.finishedAt === (finishers.indexOf(seat.id) + 1 || null) &&
+          (seat.title === null || ['President', 'Vice President', 'Citizen', 'Vice Peasant', 'Peasant'].includes(seat.title))) ||
+        !Array.isArray(rest.exchanges) || !rest.exchanges.every(transfer) ||
+        !Array.isArray(returns) || (rest.phase === 'exchange') !== (returns.length > 0) ||
+        !returns.every((item) => transfer(item) && byId.get(item.from)!.hand.length >= item.count &&
+          rest.exchanges.some((sent) => sent.from === item.to && sent.to === item.from && sent.count === item.count))) {
+      throw new Error('Invalid President snapshot seats or exchanges');
+    }
+    if (!Array.isArray(rest.trick) || (rest.phase === 'trick-cleared' && !rest.trick.length) ||
+        !rest.trick.every((play) => play && byId.has(play.playerId) && Array.isArray(play.cards) &&
+          isIntInRange(play.cards.length, 1, 4) && play.cards.every((card) => parseCard(card) && card.rank === play.cards[0].rank)) ||
+        (rest.phase === 'playing' && !seats[rest.active].hand.length) ||
+        (rest.requiredCard !== null && (!parseCard(rest.requiredCard) || !cardEquals(rest.requiredCard, THREE_OF_CLUBS) ||
+          !seats[rest.active].hand.some((card) => parseCard(card) && cardEquals(card, THREE_OF_CLUBS))))) {
+      throw new Error('Invalid President snapshot trick');
+    }
+    const cards = [...seats.flatMap((seat) => seat.hand), ...rest.trick.flatMap((play) => play.cards)];
+    // Cards in earlier, cleared tricks are no longer held by the engine.
+    if (cards.length > 52 || !validDeck(cards, 1, rest.phase === 'exchange' ? 0 : 52 - cards.length)) {
+      throw new Error('Invalid President snapshot cards');
+    }
+    const engine = new PresidentEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid President snapshot fields');
+    // Exchange and scoring logic compare seats by identity.
+    return Object.assign(engine, rest, {
+      seats, finishers: finishers.map((id) => byId.get(id)!),
+      returns: returns.map(({ from, to, count }) => ({ from: byId.get(from)!, to: byId.get(to)!, count })),
+    });
   }
 
   get currentPhase() { return this.phase; }
@@ -200,12 +275,16 @@ export class PresidentEngine {
     }
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
+    const play = (id: string, action: PresidentAction) => () => {
+      this.act(id, action);
+      return action;
+    };
     const automated = (seat: Seat) => seat.bot || !seat.connected;
     if (!this.seats.every((seat) => seat.bot) && !this.seats.some((seat) => !automated(seat))) return;
     if (this.phase === 'exchange') {
-      const exchange = this.returns.find(({ from }) => automated(from));
-      if (exchange) return () => this.act(exchange.from.id, { type: 'return-cards', cards: exchange.from.hand.slice(0, exchange.count) });
+      const exchange = this.automatedReturn;
+      if (exchange) return play(exchange.from.id, { type: 'return-cards', cards: exchange.from.hand.slice(0, exchange.count) });
     }
     const seat = this.seats[this.active];
     if (this.phase !== 'playing' || !automated(seat)) return;
@@ -214,11 +293,11 @@ export class PresidentEngine {
       const held = seat.hand.filter((card) => card.rank === rank).length;
       return seat.hand.length <= 5 || (held === counts[0] && rank !== '2' && rank !== 'A');
     });
-    if (!selected) return () => this.act(seat.id, { type: 'pass' });
+    if (!selected) return play(seat.id, { type: 'pass' });
     const candidates = seat.hand.filter((card) => card.rank === selected.rank)
       .sort((a, b) => Number(cardEquals(b, THREE_OF_CLUBS)) - Number(cardEquals(a, THREE_OF_CLUBS)));
     const cards = candidates.slice(0, selected.counts.at(-1));
-    return () => this.act(seat.id, { type: 'play', cards });
+    return play(seat.id, { type: 'play', cards });
   }
 
   view(id?: string): PresidentView {

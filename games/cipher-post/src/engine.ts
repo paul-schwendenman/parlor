@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validSeatSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { deck, faces, guessPoints, rounds, type Seal } from './rules.js';
 import type { CipherAction, CipherView, Guess } from './types.js';
@@ -19,6 +19,72 @@ export class CipherPostEngine {
       ...player, connected: true, score: 0, hand: [], exposed: null, sent: null, choice: null, guess: null,
     }));
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+  get activePlayerId() { return this.automatedSeat()?.id; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, phase: this.phase, round: this.round, results: this.results, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): CipherPostEngine {
+    const state = data as ReturnType<CipherPostEngine['snapshot']>;
+    if (!validSeatSnapshot(state, 6) || !isIntInRange(state.round, 1, rounds) ||
+        !['pass', 'expose', 'guess', 'reveal', 'game-over'].includes(state.phase) ||
+        (state.phase === 'game-over' && state.round !== rounds)) {
+      throw new Error('Invalid Cipher Post snapshot');
+    }
+    const { seats, phase, results } = state;
+    const scored = phase === 'reveal' || phase === 'game-over';
+    const exposed = scored || phase === 'guess';
+    const cards = deck();
+    const used = new Set<number>();
+    function validSeal(seal: Seal) {
+      if (!seal || !isIntInRange(seal.id, 0, cards.length - 1) ||
+          cards[seal.id].face !== seal.face || used.has(seal.id)) return false;
+      used.add(seal.id);
+      return true;
+    }
+    for (const seat of seats) {
+      const { hand, choice, guess, sent } = seat;
+      if (!Number.isSafeInteger(seat.score) || seat.score < 0 ||
+          !Array.isArray(hand) || hand.length !== (exposed ? 1 : 2) || !hand.every(validSeal) ||
+          (exposed ? !seat.exposed || !validSeal(seat.exposed) : seat.exposed !== null) ||
+          (choice !== null && (exposed || !hand.some(({ id }) => id === choice))) ||
+          (phase === 'pass' ? sent !== null : !sent || !faces.includes(sent.face)) ||
+          (guess === null ? scored : !exposed || !guess || !faces.includes(guess.face) ||
+            !seats.some((other) => other !== seat && other.id === guess.target))) {
+        throw new Error('Invalid Cipher Post snapshot seat');
+      }
+    }
+    const engine = new CipherPostEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Cipher Post snapshot fields');
+    Object.assign(engine, structuredClone(state));
+    if ((!scored && engine.seats.every((seat) => engine.ready(seat))) ||
+        !engine.seats.every((seat) => {
+          if (!seat.sent) return true;
+          const recipient = engine.recipient(seat);
+          return seat.sent.to === recipient.id && (exposed
+            ? [recipient.hand[0].face, recipient.exposed!.face].includes(seat.sent.face)
+            : recipient.hand[1].face === seat.sent.face);
+        }) ||
+        !Array.isArray(results) || results.length !== (scored ? seats.length : 0) ||
+        !results.every((result, i) => result && result.id === seats[i].id && result.sealed === seats[i].hand[0].face &&
+          result.guess && result.guess.target === seats[i].guess?.target && result.guess.face === seats[i].guess?.face &&
+          typeof result.right === 'boolean' && typeof result.guessed === 'boolean' &&
+          result.points === (result.guessed ? 0 : result.sealed) + (result.right ? guessPoints : 0))) {
+      throw new Error('Invalid Cipher Post snapshot round');
+    }
+    return engine;
   }
 
   get revealing() { return this.phase === 'reveal'; }
@@ -114,26 +180,34 @@ export class CipherPostEngine {
     }
   }
 
-  automaticMove(): (() => void) | undefined {
+  private automatedSeat() {
     if (this.revealing || this.gameOver ||
       (!this.seats.every((seat) => seat.bot) && !this.seats.some((seat) => seat.connected && !seat.bot))) return;
-    const seat = this.seats.find((player) => (player.bot || !player.connected) && !this.ready(player));
+    return this.seats.find((player) => (player.bot || !player.connected) && !this.ready(player));
+  }
+
+  automaticMove() {
+    const seat = this.automatedSeat();
     if (!seat) return;
+    const play = (action: CipherAction) => {
+      this.act(seat.id, action);
+      return action;
+    };
     if (this.phase === 'pass') {
       const [seal] = [...seat.hand].sort((a, b) => a.face - b.face);
-      return () => this.act(seat.id, { type: 'pass', round: this.round, sealId: seal.id });
+      return () => play({ type: 'pass', round: this.round, sealId: seal.id });
     }
     if (this.phase === 'expose') {
       const received = seat.hand[1];
       const own = seat.hand[0];
       const seal = own.face >= received.face - 1 ? received : own;
-      return () => this.act(seat.id, { type: 'expose', round: this.round, sealId: seal.id });
+      return () => play({ type: 'expose', round: this.round, sealId: seal.id });
     }
     const recipient = this.recipient(seat);
     const sent = seat.sent!;
     return () => {
       const face = recipient.exposed?.face !== sent.face ? sent.face : faces[3 + this.random(3)];
-      this.act(seat.id, { type: 'guess', round: this.round, target: recipient.id, face });
+      return play({ type: 'guess', round: this.round, target: recipient.id, face });
     };
   }
 

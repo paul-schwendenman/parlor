@@ -1,5 +1,5 @@
-import { createDeck, type Card } from '@parlor/cards';
-import { GameRuleError } from '@parlor/multiplayer';
+import { createDeck, validDeck, type Card } from '@parlor/cards';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { COLUMN_COUNT, DEFAULT_OPTIONS, SLOT_COUNT, golfValue, gridScore } from './rules.js';
 import type { GolfAction, GolfOptions, GolfPhase, GolfView } from './types.js';
@@ -34,6 +34,59 @@ export class GolfEngine {
     this.seats = players.map((player) => ({ ...player, connected: true, grid: [], holeScores: [] }));
     this.dealer = randomInt(players.length);
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  // During setup the next automated reveal can belong to any unfinished seat.
+  private get setupActor() {
+    return this.seats.find((seat) => (seat.bot || !seat.connected) && hiddenSlots(seat).length > 4);
+  }
+
+  get activePlayerId() {
+    return (this.phase === 'setup' ? this.setupActor : undefined)?.id ?? this.seats[this.active].id;
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, options: this.options, dealer: this.dealer, active: this.active,
+      phase: this.phase, hole: this.hole, stock: this.stock, discard: this.discard,
+      stockRecycled: this.stockRecycled, drawn: this.drawn, wentOutId: this.wentOutId, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): GolfEngine {
+    const state = data as ReturnType<GolfEngine['snapshot']>;
+    if (!validTurnSnapshot(state, 6) || !isIntInRange(state.dealer, 0, state.seats.length - 1) ||
+        !['setup', 'turn', 'drawn', 'flip', 'hole-scoring', 'game-over'].includes(state.phase) ||
+        !state.options || !Number.isSafeInteger(state.options.holes) || !isIntInRange(state.hole, 1, state.options.holes) ||
+        typeof state.options.finalTurns !== 'boolean' || typeof state.options.flipOnDiscard !== 'boolean' ||
+        typeof state.options.fourOfAKind !== 'boolean' || typeof state.stockRecycled !== 'boolean' ||
+        !Array.isArray(state.stock) || !Array.isArray(state.discard) || !state.discard.length ||
+        (state.phase === 'drawn') !== (state.drawn !== null) ||
+        (state.wentOutId !== null && !state.seats.some(({ id }) => id === state.wentOutId))) {
+      throw new Error('Invalid Golf snapshot');
+    }
+    const scored = state.phase === 'hole-scoring' || state.phase === 'game-over';
+    if (!state.seats.every((seat) => Array.isArray(seat.grid) && seat.grid.length === SLOT_COUNT &&
+          seat.grid.every((slot) => slot && typeof slot.faceUp === 'boolean') &&
+          Array.isArray(seat.holeScores) && seat.holeScores.every(Number.isSafeInteger) &&
+          seat.holeScores.length === state.hole - (scored ? 0 : 1) &&
+          (!scored || !hiddenSlots(seat).length) && (state.phase !== 'setup' || hiddenSlots(seat).length >= 4)) ||
+        (state.phase === 'flip' && !hiddenSlots(state.seats[state.active]).length) ||
+        !validDeck([...state.stock, ...state.discard, ...(state.drawn === null ? [] : [state.drawn]),
+          ...state.seats.flatMap((seat) => seat.grid.map(({ card }) => card))], state.seats.length >= 5 ? 2 : 1)) {
+      throw new Error('Invalid Golf snapshot cards or scores');
+    }
+    const engine = new GolfEngine(state.seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Golf snapshot fields');
+    return Object.assign(engine, structuredClone(state));
   }
 
   get revealing() { return this.phase === 'hole-scoring'; }
@@ -164,19 +217,23 @@ export class GolfEngine {
     return gridScore(grid, this.options.fourOfAKind) + grid.filter((card) => !card).length * (71 / 13);
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
+    const play = (seat: Seat, action: GolfAction) => () => {
+      this.act(seat.id, action);
+      return action;
+    };
     if (this.revealing || this.gameOver) return;
     const automated = (seat: Seat) => seat.bot || !seat.connected;
     if (!this.seats.every((seat) => seat.bot) && !this.seats.some((seat) => !automated(seat))) return;
     if (this.phase === 'setup') {
-      const seat = this.seats.find((player) => automated(player) && hiddenSlots(player).length > 4);
+      const seat = this.setupActor;
       if (!seat) return;
       const slot = [0, COLUMN_COUNT, ...hiddenSlots(seat)].find((index) => !seat.grid[index].faceUp)!;
-      return () => this.act(seat.id, { type: 'reveal', slot });
+      return play(seat, { type: 'reveal', slot });
     }
     const seat = this.seats[this.active];
     if (!automated(seat)) return;
-    if (this.phase === 'flip') return () => this.act(seat.id, { type: 'flip', slot: hiddenSlots(seat)[0] });
+    if (this.phase === 'flip') return play(seat, { type: 'flip', slot: hiddenSlots(seat)[0] });
 
     const card = this.drawn ?? this.discard.at(-1)!;
     const { slot, gain } = this.bestSwap(seat, card);
@@ -184,16 +241,16 @@ export class GolfEngine {
     const matches = pairs.faceUp && pairs.card.rank === card.rank;
     if (this.phase === 'drawn') {
       if (gain >= 1 && (matches || golfValue(card.rank) <= 5)) {
-        return () => this.act(seat.id, { type: 'swap-drawn', slot });
+        return play(seat, { type: 'swap-drawn', slot });
       }
       // Once the stock has cycled, take a chance on a hidden slot to keep the hole moving.
       if (this.stockRecycled) {
         const [hidden] = hiddenSlots(seat);
-        if (hidden !== undefined) return () => this.act(seat.id, { type: 'swap-drawn', slot: hidden });
+        if (hidden !== undefined) return play(seat, { type: 'swap-drawn', slot: hidden });
       }
-      return () => this.act(seat.id, { type: 'discard-drawn' });
+      return play(seat, { type: 'discard-drawn' });
     }
-    return () => this.act(seat.id, !this.canDraw || (gain > 0 && (matches || golfValue(card.rank) <= 2))
+    return play(seat, !this.canDraw || (gain > 0 && (matches || golfValue(card.rank) <= 2))
       ? { type: 'take-discard', slot }
       : { type: 'draw-stock' });
   }

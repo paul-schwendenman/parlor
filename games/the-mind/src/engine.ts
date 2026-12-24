@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validSeatSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import {
   BREATH_MS, botDelay, LEVELS_BY_PLAYERS, MAX_LIVES, MAX_STARS, nextReward, REVEAL_MS, rewardFor, startingLives, VOTE_MS,
@@ -57,6 +57,59 @@ export class TheMindEngine {
     this.deal(1);
   }
 
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, settings: this.settings, totalLevels: this.totalLevels, phase: this.phase,
+      phaseEndsAt: this.phaseEndsAt, level: this.level, lives: this.lives, stars: this.stars,
+      pile: this.pile, pending: this.pending, stopQueued: this.stopQueued, clockStartedAt: this.clockStartedAt,
+      starVote: this.starVote, lastEvent: this.lastEvent, outcome: this.outcome, levelsCleared: this.levelsCleared,
+    });
+  }
+
+  static restore(data: unknown): TheMindEngine {
+    const state = data as ReturnType<TheMindEngine['snapshot']>;
+    const time = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (!state || !validSeatSnapshot({ seats: state.seats, pendingAt: state.phaseEndsAt }, 4) ||
+        !state.settings || !time(state.settings.settleMs) || !time(state.clockStartedAt) ||
+        state.totalLevels !== LEVELS_BY_PLAYERS[state.seats.length] ||
+        !isIntInRange(state.level, 1, state.totalLevels) || !isIntInRange(state.levelsCleared, 0, state.level) ||
+        !isIntInRange(state.lives, 0, MAX_LIVES) || !isIntInRange(state.stars, 0, MAX_STARS) ||
+        !['focus', 'breath', 'playing', 'star-vote', 'mistake', 'star-reveal', 'level-complete', 'game-over'].includes(state.phase) ||
+        ['breath', 'mistake', 'star-reveal', 'level-complete'].includes(state.phase) !== (state.phaseEndsAt !== null) ||
+        (state.phase === 'game-over' ? state.outcome !== 'won' && state.outcome !== 'lost' : state.outcome !== null)) {
+      throw new Error('Invalid The Mind snapshot');
+    }
+    const player = (id: string) => state.seats.some((seat) => seat.id === id);
+    const card = (value: number) => isIntInRange(value, 1, 100);
+    const ordered = (cards: number[]) => Array.isArray(cards) &&
+      cards.every((value, i) => card(value) && (!i || value > cards[i - 1]));
+    const { seats, pending, phase, starVote, stopQueued, lastEvent } = state;
+    if (!ordered(state.pile) || !seats.every((seat) => ordered(seat.hand) && seat.hand.length <= state.level &&
+          typeof seat.standIn === 'boolean' && typeof seat.ready === 'boolean' &&
+          (seat.vote === null || typeof seat.vote === 'boolean') && Array.isArray(seat.returned) &&
+          seat.returned.every(card) && Number.isFinite(seat.jitter) && seat.jitter >= 0.9 && seat.jitter <= 1.1) ||
+        !Array.isArray(pending) || (pending.length && phase !== 'playing') ||
+        !pending.every((play, i) => play && player(play.playerId) && card(play.card) && time(play.at) &&
+          (i === 0 || pending[i - 1].card < play.card)) ||
+        (stopQueued !== null && (!stopQueued || !pending.length || !player(stopQueued.by) || !['stop', 'star'].includes(stopQueued.kind))) ||
+        (phase === 'star-vote' ? !starVote || !player(starVote.proposerId) || !time(starVote.endsAt) : starVote !== null)) {
+      throw new Error('Invalid The Mind snapshot plays or vote');
+    }
+    const cards = [...state.pile, ...pending.map((play) => play.card), ...seats.flatMap((seat) => seat.hand)];
+    if (new Set(cards).size !== cards.length || cards.length > seats.length * state.level ||
+        (lastEvent !== null && (!lastEvent ||
+          !['mistake', 'star', 'stop', 'paused', 'star-declined', 'level-complete'].includes(lastEvent.kind) ||
+          (lastEvent.kind === 'mistake' && (!player(lastEvent.playerId) || !card(lastEvent.card) ||
+            !Array.isArray(lastEvent.discarded) || !lastEvent.discarded.every((item) => item && player(item.playerId) && ordered(item.cards)))) ||
+          (lastEvent.kind === 'star' && (!Array.isArray(lastEvent.discarded) ||
+            !lastEvent.discarded.every((item) => item && player(item.playerId) && (item.card === null || card(item.card)))))))) {
+      throw new Error('Invalid The Mind snapshot cards or event');
+    }
+    const engine = new TheMindEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid The Mind snapshot fields');
+    return Object.assign(engine, structuredClone(state));
+  }
+
   get currentPhase() { return this.phase; }
   get gameOver() { return this.phase === 'game-over'; }
 
@@ -100,10 +153,12 @@ export class TheMindEngine {
     for (const seat of this.seats) seat.jitter = 0.9 + this.random(21) / 100;
   }
 
-  setConnected(id: string, connected: boolean) {
+  setConnected(id: string, connected: boolean, reason?: 'restore') {
     const seat = this.find(id);
     if (!seat || seat.connected === connected) return;
     seat.connected = connected;
+    // Reset socket presence without turning a server restart into a pause or cancelled vote.
+    if (reason === 'restore') return;
     if (connected || this.automated(seat)) {
       this.checkReady();
       return;
@@ -269,7 +324,9 @@ export class TheMindEngine {
     const times: number[] = [];
     if (this.phaseEndsAt !== null) times.push(this.phaseEndsAt);
     if (this.starVote) times.push(this.starVote.endsAt);
-    if (this.pending.length) times.push(Math.min(...this.pending.map(({ at }) => at)) + this.settings.settleMs);
+    // resolve() sorts by card value. A higher card may have arrived earlier,
+    // but its deadline cannot advance play while the lowest one is settling.
+    if (this.pending.length) times.push(this.pending[0].at + this.settings.settleMs);
     if (this.phase === 'playing' && !this.stopQueued && this.humansPresent) {
       for (const seat of this.seats) if (this.automated(seat) && seat.hand.length) times.push(this.botPlayAt(seat));
     }
@@ -300,7 +357,11 @@ export class TheMindEngine {
     if (this.phase !== 'playing' || this.stopQueued || !this.humansPresent) return;
     const due = this.seats.filter((seat) => this.automated(seat) && seat.hand.length && this.botPlayAt(seat) <= now)
       .sort((a, b) => a.hand[0] - b.hand[0])[0];
-    if (due) this.act(due.id, { type: 'play', card: due.hand[0] });
+    if (due) {
+      const action = { type: 'play', card: due.hand[0] } as const;
+      this.act(due.id, action);
+      return { id: due.id, action };
+    }
   }
 
   private endReveal() {

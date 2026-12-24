@@ -8,8 +8,6 @@ import type {
   LiarsDicePlayer,
   LiarsDicePlayerView,
   Bid,
-  ChallengeResult,
-  SpotOnResult,
   LogEntry,
 } from '../../types/game.js';
 
@@ -17,6 +15,62 @@ export class LiarsDiceEngine {
   private state: LiarsDiceGameState;
   private lastBroadcastLogIndex = 0;
   private logSeq = 0;
+
+  botTurn: { due: number; expires: number } | null = null;
+  revealAt: number | null = null;
+
+  get currentPhase() {
+    return this.state.gameOver ? 'game-over' : this.state.phase;
+  }
+
+  snapshot() {
+    return structuredClone({
+      state: this.state, logSeq: this.logSeq, lastBroadcastLogIndex: this.lastBroadcastLogIndex,
+      seats: this.state.players.map(p => ({ id: p.id, bot: p.isAI })),
+      botTurn: this.botTurn, revealAt: this.revealAt,
+    });
+  }
+
+  static restore(data: unknown): LiarsDiceEngine {
+    const saved = structuredClone(data) as ReturnType<LiarsDiceEngine['snapshot']>;
+    const state = saved?.state;
+    const botTurn = saved?.botTurn;
+    if (!state || typeof state.roomCode !== 'string' || !Array.isArray(state.players) || state.players.length < 2
+      || !Array.isArray(saved.seats) || saved.seats.length !== state.players.length
+      || new Set(state.players.map(p => p.id)).size !== state.players.length
+      || state.players.some((p, i) => typeof p.id !== 'string' || typeof p.name !== 'string' ||
+        typeof p.isAI !== 'boolean' || saved.seats[i]?.id !== p.id || saved.seats[i]?.bot !== p.isAI)
+      || !Number.isInteger(state.activePlayerIndex) || !state.players[state.activePlayerIndex]
+      || !Array.isArray(state.gameLog) || !Number.isSafeInteger(saved.logSeq) || !Number.isSafeInteger(saved.lastBroadcastLogIndex)
+      || (botTurn !== null && (!state.players[state.activePlayerIndex].isAI ||
+        !Number.isSafeInteger(botTurn?.due) || !Number.isSafeInteger(botTurn?.expires)))
+      || !['bidding', 'challenge', 'spot-on', 'game-over'].includes(state.phase)
+      || typeof state.gameOver !== 'boolean' || (state.phase === 'game-over' && !state.gameOver)
+      || (state.gameOver && state.phase === 'bidding') || !Number.isSafeInteger(state.round) || state.round < 1
+      || typeof state.wildOnes !== 'boolean' || typeof state.spotOnEnabled !== 'boolean'
+      || !Number.isSafeInteger(state.totalDiceInPlay) || state.totalDiceInPlay < 1
+      || (state.phase === 'bidding' && (state.revealedDice !== null || state.players[state.activePlayerIndex].eliminated))
+      || (['challenge', 'spot-on'].includes(state.phase) && (!state.revealedDice || !state.currentBid))
+      || !Array.isArray(state.rounds) || !Array.isArray(state.bidHistory)
+      || state.players.some(p => typeof p.connected !== 'boolean' || p.eliminated !== (p.diceCount === 0) ||
+        !Number.isInteger(p.diceCount) || p.diceCount < 0 || p.diceCount > 5 ||
+        !Array.isArray(p.dice) || p.dice.some(d => !Number.isInteger(d) || d < 1 || d > 6) ||
+        (state.phase === 'bidding' && p.dice.length !== p.diceCount))
+      || (state.currentBid !== null && (!Number.isInteger(state.currentBid.quantity) || state.currentBid.quantity < 1 ||
+        !Number.isInteger(state.currentBid.faceValue) || state.currentBid.faceValue < 1 || state.currentBid.faceValue > 6 ||
+        !state.players.some(p => p.id === state.currentBid?.playerId)))
+      || (state.phase === 'challenge' && !state.challengeResult) || (state.phase === 'spot-on' && !state.spotOnResult)
+      || (saved.revealAt !== null && (!Number.isSafeInteger(saved.revealAt) || !['challenge', 'spot-on'].includes(state.phase)))
+      || (botTurn && state.phase !== 'bidding')
+    ) throw new Error('Invalid liars-dice snapshot');
+    const engine = new LiarsDiceEngine(structuredClone(state.players), state.roomCode);
+    engine.state = state;
+    engine.logSeq = saved.logSeq;
+    engine.lastBroadcastLogIndex = saved.lastBroadcastLogIndex;
+    engine.botTurn = botTurn;
+    engine.revealAt = saved.revealAt;
+    return engine;
+  }
 
   constructor(
     players: LiarsDicePlayer[],

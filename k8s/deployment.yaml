@@ -6,6 +6,8 @@ metadata:
 spec:
   # Single replica — RoomManager is in-memory, no horizontal scaling yet
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: parlor
@@ -35,6 +37,8 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+            - name: PARLOR_DB_PATH
+              value: /data/parlor.sqlite
             - name: PORT
               value: "3010"
             # Required in production: the socket server only accepts handshakes whose
@@ -49,6 +53,8 @@ spec:
               drop: [ALL]
           # The root filesystem is read-only; tsx keeps its transform cache in /tmp.
           volumeMounts:
+            - name: data
+              mountPath: /data
             - name: tmp
               mountPath: /tmp
           resources:
@@ -77,6 +83,9 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 3
       volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: parlor-data
         - name: tmp
           emptyDir:
             medium: Memory

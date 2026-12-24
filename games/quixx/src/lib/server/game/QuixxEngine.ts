@@ -1,6 +1,5 @@
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import type {
-  QuixxGameState,
   QuixxPlayer,
   QuixxPlayerView,
   QuixxPhase,
@@ -15,7 +14,7 @@ import type {
 } from '../../types/game.js';
 import { DEFAULT_CONFIG, ROW_COLORS } from '../../types/game.js';
 import { rollAllDice } from './dice.js';
-import { canMark, getAvailablePhase1Moves, getAvailablePhase2Moves, numberAtCell, cellForNumber } from '../../game/validation.js';
+import { canMark, getAvailablePhase1Moves, getAvailablePhase2Moves, numberAtCell } from '../../game/validation.js';
 import { computeAllScores } from '../../game/scoring.js';
 import { GameRuleError } from '@parlor/multiplayer';
 
@@ -66,6 +65,68 @@ export class QuixxEngine {
   private removed = new Set<string>();
   private log: QuixxEvent[] = [];
   private seq = 0;
+
+  phaseAt: number | null = null;
+  botAt: number | null = null;
+
+  get currentPhase() {
+    return this.phase;
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players.map(({ isBot, ...player }) => ({ ...player, bot: isBot })),
+      activePlayerIndex: this.activePlayerIndex, dice: this.dice, lockedRows: this.lockedRows,
+      removedDice: this.removedDice, phase: this.phase, round: this.round, gameOver: this.gameOver,
+      roomCode: this.roomCode, config: this.config, activePlayerPhase1Passed: this.activePlayerPhase1Passed,
+      removed: [...this.removed], log: this.log, seq: this.seq, phaseAt: this.phaseAt, botAt: this.botAt,
+    });
+  }
+
+  static restore(data: unknown): QuixxEngine {
+    const saved = structuredClone(data) as ReturnType<QuixxEngine['snapshot']>;
+    const rows = (values: RowColor[]) => Array.isArray(values) && values.every(row => ROW_COLORS.includes(row));
+    if (!saved || typeof saved.roomCode !== 'string' || !Array.isArray(saved.seats) || saved.seats.length < 2
+      || !Number.isInteger(saved.activePlayerIndex) || !saved.seats[saved.activePlayerIndex]
+      || new Set(saved.seats.map(p => p.id)).size !== saved.seats.length
+      || saved.seats.some(p => typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.bot !== 'boolean'
+        || typeof p.connected !== 'boolean' || !Number.isInteger(p.penalties) || !rows(p.lockedRows)
+        || ROW_COLORS.some(row => !Array.isArray(p.sheet?.[row]) || p.sheet[row].length !== 11 ||
+          p.sheet[row].some(mark => typeof mark !== 'boolean'))
+        || (p.phase1Decision !== null && !['mark', 'pass'].includes(p.phase1Decision?.type)))
+      || !Array.isArray(saved.removed) || saved.removed.some(id => !saved.seats.some(p => p.id === id))
+      || !rows(saved.lockedRows) || !rows(saved.removedDice) || !Array.isArray(saved.log)
+      || !Number.isSafeInteger(saved.seq) || !Number.isSafeInteger(saved.round) || saved.round < 1
+      || !['rolling', 'phase1', 'phase2', 'turn-end', 'game-over'].includes(saved.phase)
+      || saved.gameOver !== (saved.phase === 'game-over') || typeof saved.activePlayerPhase1Passed !== 'boolean'
+      || !['auto', 'player'].includes(saved.config?.diceRolling)
+      || [saved.phaseAt, saved.botAt, saved.config.turnTimer, saved.config.phase1Timer].some(t => t !== null && !Number.isSafeInteger(t))
+      || typeof saved.dice?.rolled !== 'boolean'
+      || (['phase1', 'phase2'].includes(saved.phase) && (!saved.dice.rolled || !saved.dice.white1 || !saved.dice.white2))
+      || [saved.dice.white1, saved.dice.white2, ...ROW_COLORS.map(row => saved.dice[row])]
+        .some(die => !Number.isInteger(die) || die < 0 || die > 6)
+    ) throw new Error('Invalid Quixx snapshot');
+    const players = saved.seats.map(({ bot, ...player }) => ({ ...player, isBot: bot }));
+    for (const { phase1Decision: choice } of players) {
+      if (choice?.type === 'mark') assertMarkShape(choice.row, choice.cellIndex);
+    }
+    const engine = new QuixxEngine(players, saved.roomCode, saved.config);
+    engine.players = players;
+    engine.removed = new Set(saved.removed);
+    engine.activePlayerIndex = saved.activePlayerIndex;
+    engine.dice = saved.dice;
+    engine.lockedRows = saved.lockedRows;
+    engine.removedDice = saved.removedDice;
+    engine.phase = saved.phase;
+    engine.round = saved.round;
+    engine.gameOver = saved.gameOver;
+    engine.activePlayerPhase1Passed = saved.activePlayerPhase1Passed;
+    engine.log = saved.log;
+    engine.seq = saved.seq;
+    engine.phaseAt = saved.phaseAt;
+    engine.botAt = saved.botAt;
+    return engine;
+  }
 
   constructor(
     playerInfos: { id: string; name: string; isBot: boolean }[],
@@ -195,6 +256,7 @@ export class QuixxEngine {
     }
 
     this.dice = rollAllDice(this.removedDice, this.randomInt);
+    this.phaseAt = this.botAt = null;
     this.phase = 'phase1';
     this.activePlayerPhase1Passed = false;
 
@@ -261,6 +323,7 @@ export class QuixxEngine {
       return;
     }
 
+    this.phaseAt = this.botAt = null;
     this.phase = 'phase2';
   }
 
@@ -336,6 +399,7 @@ export class QuixxEngine {
     if (next <= previous) {
       this.round += 1;
     }
+    this.phaseAt = this.botAt = null;
     this.phase = 'rolling';
     this.dice = { white1: 0, white2: 0, red: 0, yellow: 0, green: 0, blue: 0, rolled: false };
   }

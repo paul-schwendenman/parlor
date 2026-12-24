@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validSeatSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { cacheSupply, maxBounty, openingScore, ownerScore, startingBounties, type Cache } from './rules.js';
 import type { FaultAction, FaultPlayer, FaultView } from './types.js';
@@ -20,6 +20,63 @@ export class FaultLineEngine {
       ...player, connected: true, score: 0, chips: startingBounties,
       bounty: null, history: [], hand: [...cacheSupply], cache: null, target: undefined,
     }));
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+  get activePlayerId() { return this.automatedSeat()?.id; }
+
+  hasConnectedHuman() {
+    return this.players.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      // JSON omits an undecided target (undefined), while an explicit pass stays null.
+      seats: this.players, phase: this.phase, round: this.round, last: this.last, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): FaultLineEngine {
+    const state = data as ReturnType<FaultLineEngine['snapshot']>;
+    if (!validSeatSnapshot(state, 6) || state.seats.length < 3 || !isIntInRange(state.round, 1, cacheSupply.length) ||
+        !['plant', 'open', 'reveal', 'game-over'].includes(state.phase) ||
+        (state.phase === 'game-over' && state.round !== cacheSupply.length)) {
+      throw new Error('Invalid Fault Line snapshot');
+    }
+    const { phase, round, seats, last } = state;
+    const scored = phase === 'reveal' || phase === 'game-over';
+    for (const seat of seats) {
+      const { hand, history, cache, bounty, chips, target } = seat;
+      if (!Number.isSafeInteger(seat.score) || !isIntInRange(chips, 0, startingBounties) ||
+          !Array.isArray(history) || history.length !== round - (scored ? 0 : 1) || !Array.isArray(hand) ||
+          (cache === null ? phase !== 'plant' || bounty !== null :
+            !cacheSupply.includes(cache) || !isIntInRange(bounty, 0, maxBounty) ||
+            (phase === 'plant' ? bounty > chips : bounty + chips > startingBounties)) ||
+          (scored && history.at(-1) !== cache) ||
+          (target === undefined ? scored : phase === 'plant' ||
+            (target !== null && !seats.some((other) => other !== seat && other.id === target)))) {
+        throw new Error('Invalid Fault Line snapshot seat');
+      }
+      // The current cache enters history at reveal, before the next round resets it.
+      const supply = [...hand, ...history];
+      if (!scored && cache !== null) supply.push(cache);
+      if (!supply.every((value) => cacheSupply.includes(value)) || supply.sort().join() !== cacheSupply.join()) {
+        throw new Error('Invalid Fault Line snapshot supply');
+      }
+    }
+    if ((phase === 'plant' && seats.every(({ cache }) => cache !== null)) ||
+        (phase === 'open' && seats.every(({ target }) => target !== undefined)) ||
+        !Array.isArray(last) || last.length !== (scored ? seats.length : 0) ||
+        !last.every((entry, i) => entry && entry.id === seats[i].id && entry.cache === seats[i].cache &&
+          entry.target === seats[i].target && Number.isSafeInteger(entry.points))) {
+      throw new Error('Invalid Fault Line snapshot round');
+    }
+    const engine = new FaultLineEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Fault Line snapshot fields');
+    const { seats: players, ...rest } = structuredClone(state);
+    return Object.assign(engine, rest, { players });
   }
 
   get revealing() { return this.phase === 'reveal'; }
@@ -89,16 +146,24 @@ export class FaultLineEngine {
     return this.phase === 'plant' ? seat.cache !== null : this.phase === 'open' && seat.target !== undefined;
   }
 
-  automaticMove(): (() => void) | undefined {
+  private automatedSeat() {
     if (this.revealing || this.gameOver ||
       (!this.players.every((seat) => seat.bot) && !this.players.some((seat) => seat.connected && !seat.bot))) return;
-    const seat = this.players.find((player) => (player.bot || !player.connected) && !this.isReady(player));
+    return this.players.find((player) => (player.bot || !player.connected) && !this.isReady(player));
+  }
+
+  automaticMove() {
+    const seat = this.automatedSeat();
     if (!seat) return;
+    const play = (action: FaultAction) => {
+      this.act(seat.id, action);
+      return action;
+    };
     if (this.phase === 'plant') {
       return () => {
         const cache = seat.hand[this.random(seat.hand.length)];
         const bounty = (cache === 0 || this.random(3) === 0) ? Math.min(seat.chips, 1 + this.random(maxBounty)) : 0;
-        this.act(seat.id, { type: 'plant', round: this.round, cache, bounty });
+        return play({ type: 'plant', round: this.round, cache, bounty });
       };
     }
     const candidates = this.players.filter((player) => player !== seat).map((player) => {
@@ -107,7 +172,7 @@ export class FaultLineEngine {
       const expected = remaining.reduce<number>((total, cache) => total + openingScore(cache, player.bounty!), 0) / remaining.length;
       return { id: player.id, expected };
     }).sort((a, b) => b.expected - a.expected);
-    return () => this.act(seat.id, { type: 'open', round: this.round, target: candidates[0].expected > 0 ? candidates[0].id : null });
+    return () => play({ type: 'open', round: this.round, target: candidates[0].expected > 0 ? candidates[0].id : null });
   }
 
   view(id?: string): FaultView {

@@ -67,7 +67,7 @@ function runPlayerCallback(
 }
 
 /** Emit the real-removal signals when a disconnect grace timer expires. */
-function emitExpiry(
+export function emitExpiry(
   io: GameIo,
   roomManager: RoomManager,
   outcome: ExpiryOutcome,

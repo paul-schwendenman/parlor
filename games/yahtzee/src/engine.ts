@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, validTurnSnapshot } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { botStep } from './bot.js';
 import {
@@ -35,6 +35,51 @@ export class YahtzeeEngine {
     this.active = this.first = random(players.length);
   }
 
+  pendingAt: number | null = null;
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats, options: this.options, phase: this.phase,
+      active: this.active, first: this.first, round: this.round,
+      dice: this.dice, held: this.held, rollsUsed: this.rollsUsed,
+      rollId: this.rollId, rolledAt: this.rolledAt, lastScore: this.lastScore,
+      winnerIds: this.winnerIds, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): YahtzeeEngine {
+    const state = data as ReturnType<YahtzeeEngine['snapshot']>;
+    const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
+    const die = (n: number) => count(n) && n >= 1 && n <= 6;
+    if (!validTurnSnapshot(state, 6) || !count(state.round) || !state.round ||
+        !['turn', 'scored', 'game-over'].includes(state.phase) || state.round > ROUNDS ||
+        !count(state.first) || state.first >= state.seats.length ||
+        !state.options || !['forced', 'free', 'off'].includes(state.options.joker) || typeof state.options.yahtzeeBonus !== 'boolean' ||
+        !state.seats.every((seat) => count(seat.yahtzeeBonuses) && seat.card &&
+          CATEGORIES.every((key) => seat.card[key] === null || count(seat.card[key]))) ||
+        !count(state.rollsUsed) || state.rollsUsed > ROLL_LIMIT || !count(state.rollId) ||
+        (state.rollsUsed === 0 ? state.dice !== null :
+          !Array.isArray(state.dice) || state.dice.length !== DICE_COUNT || !state.dice.every(die)) ||
+        !Array.isArray(state.held) || state.held.length !== DICE_COUNT || !state.held.every((flag) => typeof flag === 'boolean') ||
+        !Array.isArray(state.rolledAt) || state.rolledAt.length !== DICE_COUNT || !state.rolledAt.every(count) ||
+        (state.phase === 'turn' ? state.lastScore !== null : !state.lastScore || !state.dice ||
+          state.lastScore.playerId !== state.seats[state.active].id || !CATEGORIES.includes(state.lastScore.category) ||
+          !count(state.lastScore.points) || state.seats[state.active].card[state.lastScore.category] !== state.lastScore.points ||
+          typeof state.lastScore.bonus !== 'boolean' || typeof state.lastScore.joker !== 'boolean' ||
+          typeof state.lastScore.upperBonusEarned !== 'boolean') ||
+        !Array.isArray(state.winnerIds) || !state.winnerIds.every((winner) => state.seats.some(({ id }) => id === winner))) {
+      throw new Error('Invalid Yahtzee snapshot');
+    }
+    const engine = new YahtzeeEngine(state.seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Yahtzee snapshot fields');
+    return Object.assign(engine, structuredClone(state));
+  }
+
+  get activePlayerId() { return this.seat.id; }
   get currentPhase() { return this.phase; }
   get revealing() { return this.phase === 'scored'; }
   get revealDelay() {
@@ -106,7 +151,7 @@ export class YahtzeeEngine {
     this.phase = 'turn';
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     const seat = this.seat;
     if (this.phase !== 'turn' || (!seat.bot && seat.connected)) return;
     if (!this.seats.every((player) => player.bot) && !this.seats.some((player) => player.connected && !player.bot)) return;
@@ -117,6 +162,7 @@ export class YahtzeeEngine {
         if (this.dice) this.act(seat.id, { type: 'hold', held: step.held });
         this.act(seat.id, { type: 'roll' });
       }
+      return step;
     };
   }
 

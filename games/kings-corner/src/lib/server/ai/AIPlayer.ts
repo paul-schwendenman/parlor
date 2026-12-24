@@ -6,20 +6,26 @@ interface AICallbacks {
   onDrawCard: () => void;
   onPlayCard: (card: Card, target: PilePosition) => void;
   onMovePile: (from: PilePosition, to: PilePosition) => void;
+  onEnding?: () => void;
   onEndTurn: () => void;
   getView: () => KingsCornerPlayerView;
 }
 
-const THINK_DELAY = 1000;
-const ACTION_DELAY = 700;
+export const THINK_DELAY = 1000;
+export const ACTION_DELAY = 700;
 
 export class AIPlayer {
   private strategy = new AIStrategy();
 
-  async takeTurn(callbacks: AICallbacks, signal: AbortSignal, scheduler: GameScheduling): Promise<void> {
+  async takeTurn(callbacks: AICallbacks, signal: AbortSignal, scheduler: GameScheduling,
+    resume?: { step: 'play' | 'after-pile' | 'end'; at: number }): Promise<void> {
     if (signal.aborted) return;
-    const wait = async (ms: number) =>
-      await abortableDelay(ms, signal, scheduler) && !signal.aborted;
+    let firstAt = resume?.at;
+    const wait = async (ms: number) => {
+      const delay = firstAt === undefined ? ms : Math.max(0, firstAt - Date.now());
+      firstAt = undefined;
+      return await abortableDelay(delay, signal, scheduler) && !signal.aborted;
+    };
     let view = callbacks.getView();
 
     // Draw phase
@@ -32,8 +38,8 @@ export class AIPlayer {
     if (view.gameOver) return;
 
     // Play phase: keep making moves until we can't or choose to stop
-    let moveMade = true;
-    let consecutivePileMoves = 0;
+    let moveMade = resume?.step !== 'end';
+    let consecutivePileMoves = resume?.step === 'after-pile' ? 1 : 0;
     while (moveMade && !view.gameOver && view.phase === 'playing') {
       if (!await wait(ACTION_DELAY)) return;
       // Disable pile moves if we've done one without a card play following
@@ -56,6 +62,7 @@ export class AIPlayer {
           break;
 
         case 'end-turn':
+          callbacks.onEnding?.();
           moveMade = false;
           break;
       }

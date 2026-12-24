@@ -1,8 +1,8 @@
-import { aceHighRankValue, cardEquals, createDeck, SUITS, type Card } from '@parlor/cards';
+import { aceHighRankValue, cardEquals, createDeck, parseCard, SUITS, type Card } from '@parlor/cards';
 import { GameRuleError } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { legalCards, OPENING_CARD, PASS_OFFSET, penalty, winningPlay } from './rules.js';
-import type { HeartsEvent, HeartsHand, HeartsPhase, HeartsView, PassDirection, TrickPlay } from './types.js';
+import type { HeartsAction, HeartsEvent, HeartsHand, HeartsPhase, HeartsView, PassDirection, TrickPlay } from './types.js';
 
 const LOG_LENGTH = 16;
 
@@ -43,12 +43,56 @@ export class HeartsEngine {
     players: Pick<Seat, 'id' | 'name' | 'bot'>[],
     private readonly randomInt: RandomInt = secureRandomInt,
     private readonly goal = 100,
+    deal = true,
   ) {
     if (players.length !== 4) throw new GameRuleError('Hearts requires four players.');
     this.seats = players.map((player) => ({
       ...player, connected: true, hand: [], pass: [], received: [], roundScore: 0, totalScore: 0,
     }));
-    this.deal();
+    if (deal) this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  snapshot() {
+    const { seats, phase, round, trickNumber, active, trick, heartsBroken,
+      trickWinnerId, moonShooterId, winnerIds, goal, pendingAt, hands, log, seq } = this;
+    return { seats, phase, round, trickNumber, active, trick, heartsBroken,
+      trickWinnerId, moonShooterId, winnerIds, goal, pendingAt, hands, log, seq };
+  }
+
+  static restore(data: unknown): HeartsEngine {
+    const state = data as ReturnType<HeartsEngine['snapshot']>;
+    const integer = (value: unknown) => Number.isSafeInteger(value);
+    const cards = (value: unknown) => Array.isArray(value) && value.every((card) => !!parseCard(card));
+    if (!state || !Array.isArray(state.seats) || state.seats.length !== 4 ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== 4 ||
+      !state.seats.every((seat) => seat && typeof seat.id === 'string' && typeof seat.name === 'string' &&
+        typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean' &&
+        cards(seat.hand) && cards(seat.pass) && cards(seat.received) &&
+        integer(seat.roundScore) && integer(seat.totalScore)) ||
+      !['passing', 'playing', 'trick-won', 'round-scoring', 'game-over'].includes(state.phase) ||
+      !integer(state.round) || state.round < 1 || !integer(state.trickNumber) ||
+      state.trickNumber < 1 || state.trickNumber > HAND_SIZE ||
+      !integer(state.active) || state.active < 0 || state.active > 3 ||
+      !Array.isArray(state.trick) || state.trick.length > 4 ||
+      !state.trick.every((play) => play && typeof play.playerId === 'string' && !!parseCard(play.card)) ||
+      typeof state.heartsBroken !== 'boolean' || !Array.isArray(state.winnerIds) ||
+      !state.winnerIds.every((id) => typeof id === 'string') ||
+      (state.trickWinnerId !== null && typeof state.trickWinnerId !== 'string') ||
+      (state.moonShooterId !== null && typeof state.moonShooterId !== 'string') ||
+      !integer(state.goal) || state.goal <= 0 || (state.pendingAt !== null && !integer(state.pendingAt)) ||
+      !Array.isArray(state.hands) || !Array.isArray(state.log) || !integer(state.seq)) {
+      throw new Error('Invalid Hearts snapshot');
+    }
+    const engine = new HeartsEngine(state.seats, secureRandomInt, state.goal, false);
+    const { seats, phase, round, trickNumber, active, trick, heartsBroken,
+      trickWinnerId, moonShooterId, winnerIds, pendingAt, hands, log, seq } = structuredClone(state);
+    engine.seats.splice(0, engine.seats.length, ...seats);
+    engine.hands.push(...hands);
+    Object.assign(engine, { phase, round, trickNumber, active, trick, heartsBroken,
+      trickWinnerId, moonShooterId, winnerIds, pendingAt, log, seq });
+    return engine;
   }
 
   private record(event: NewEvent): void {
@@ -82,7 +126,7 @@ export class HeartsEngine {
     if (this.seats.some((player) => !player.pass.length)) return;
 
     for (const [index, player] of this.seats.entries()) {
-      player.hand = player.hand.filter((card) => !player.pass.includes(card));
+      player.hand = player.hand.filter((card) => !player.pass.some((passed) => cardEquals(passed, card)));
       this.seats[(index + PASS_OFFSET[this.direction]) % this.seats.length].received = player.pass;
     }
     for (const player of this.seats) {
@@ -139,19 +183,28 @@ export class HeartsEngine {
     this.phase = 'playing';
   }
 
+  hasConnectedHuman(): boolean {
+    return this.seats.some((seat) => seat.connected && !seat.bot);
+  }
+
   /** Return a stand-in move, if one is needed and the table still has a human. */
-  automaticMove(): (() => void) | undefined {
-    if (!this.seats.some((seat) => seat.connected && !seat.bot)) return;
+  automaticMove(): (() => { actorId: string; bot: boolean; action: HeartsAction }) | undefined {
+    if (!this.hasConnectedHuman()) return;
     const automated = (seat: Seat) => seat.bot || !seat.connected;
     if (this.phase === 'passing') {
       const seat = this.seats.find((player) => automated(player) && !player.pass.length);
       if (seat) {
         const risk = (card: Card) => penalty(card) * 14 + aceHighRankValue(card.rank);
-        return () => this.passCards(seat.id, [...seat.hand].sort((a, b) => risk(b) - risk(a)).slice(0, 3));
+        return () => {
+          const [first, second, third] = [...seat.hand].sort((a, b) => risk(b) - risk(a));
+          const cards: [Card, Card, Card] = [first, second, third];
+          this.passCards(seat.id, cards);
+          return { actorId: seat.id, bot: seat.bot, action: { type: 'pass-cards', cards } };
+        };
       }
     }
     if (this.phase === 'playing' && automated(this.seats[this.active])) {
-      const { id } = this.seats[this.active];
+      const { id, bot } = this.seats[this.active];
       return () => {
         const ledSuit = this.trick[0]?.card.suit;
         const risk = (card: Card) => ledSuit && card.suit !== ledSuit
@@ -159,6 +212,7 @@ export class HeartsEngine {
           : -aceHighRankValue(card.rank);
         const card = [...this.playable()].sort((a, b) => risk(b) - risk(a))[0];
         this.playCard(id, card);
+        return { actorId: id, bot, action: { type: 'play-card', card } };
       };
     }
   }

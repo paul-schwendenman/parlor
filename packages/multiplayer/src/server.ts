@@ -149,6 +149,7 @@ export interface GracefulShutdownOptions {
   httpServer: HttpServer;
   /** Force-exit if draining hasn't finished within this window. */
   timeoutMs?: number;
+  beforeClose?: () => void;
   signals?: NodeJS.Signals[];
   logger?: Pick<Console, 'log' | 'error'>;
 }
@@ -165,6 +166,7 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions): () => v
     io,
     httpServer,
     timeoutMs = 10_000,
+    beforeClose,
     signals = ['SIGTERM', 'SIGINT'],
     logger = console,
   } = options;
@@ -181,6 +183,8 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions): () => v
       process.exit(1);
     }, timeoutMs);
     (force as { unref?: () => void }).unref?.();
+
+    beforeClose?.();
 
     // io.close disconnects every socket and closes the underlying HTTP server.
     io.close(() => {

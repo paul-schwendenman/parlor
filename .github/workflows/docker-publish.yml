@@ -6,6 +6,10 @@ on:
       - main
     tags:
       - 'v*'
+    # Docs-only pushes to main don't need CI or a new image. Tag pushes ignore this filter.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
 
 # Least privilege by default; only build-and-push is elevated (packages: write).
 permissions:
@@ -71,5 +75,6 @@ jobs:
         with:
           context: .
           push: true
+          build-args: PARLOR_BUILD_VERSION=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

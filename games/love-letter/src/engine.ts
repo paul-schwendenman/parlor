@@ -1,6 +1,6 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validTurnSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { DECKS, guessable, mustPlayCountess, targetTokens, unseenCounts, type CardValue } from './rules.js';
+import { DECKS, guessable, isCardValue, mustPlayCountess, targetTokens, unseenCounts, type CardValue } from './rules.js';
 import type {
   LoveLetterAction, LoveLetterMove, LoveLetterOptions, LoveLetterPhase, LoveLetterView, PlayEvent, RoundResult, TrailCard,
 } from './types.js';
@@ -55,6 +55,73 @@ export class LoveLetterEngine {
     }));
     this.target = targetTokens(players.length);
     this.startRound(random(players.length));
+  }
+
+  pendingAt: number | null = null;
+
+  get activePlayerId() { return this.seat.id; }
+
+  hasConnectedHuman() {
+    return this.seats.some((seat) => !seat.bot && seat.connected && !seat.left);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.seats.map(({ memory, ...seat }) => ({ ...seat, memory: [...memory] })),
+      options: this.options, target: this.target, deck: this.deck, setAside: this.setAside,
+      faceUp: this.faceUp, active: this.active, phase: this.phase, round: this.round,
+      events: this.events, chancellorReturn: this.chancellorReturn, lastRound: this.lastRound,
+      winnerIds: this.winnerIds, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): LoveLetterEngine {
+    const state = data as ReturnType<LoveLetterEngine['snapshot']>;
+    if (!validTurnSnapshot(state, 6) || !state.options ||
+        !['standard', 'classic'].includes(state.options.edition) ||
+        (state.options.edition === 'classic' && state.seats.length > 4) ||
+        !['share', 'discards'].includes(state.options.tieBreak) || typeof state.options.hints !== 'boolean' ||
+        state.target !== targetTokens(state.seats.length) || !Number.isSafeInteger(state.round) || state.round < 1 ||
+        !['turn', 'chancellor', 'round-over', 'game-over'].includes(state.phase) ||
+        !isIntInRange(state.chancellorReturn, state.phase === 'chancellor' ? 1 : 0, 2)) {
+      throw new Error('Invalid Love Letter snapshot');
+    }
+    const player = (id: string) => state.seats.some((seat) => seat.id === id);
+    const cards = (values: CardValue[]) => Array.isArray(values) && values.every(isCardValue);
+    if (!cards(state.deck) || !cards(state.faceUp) || (state.setAside !== null && !isCardValue(state.setAside)) ||
+        !state.seats.every((seat) => typeof seat.left === 'boolean' && typeof seat.out === 'boolean' &&
+          typeof seat.protected === 'boolean' && Number.isSafeInteger(seat.tokens) && seat.tokens >= 0 &&
+          cards(seat.hand) && Array.isArray(seat.trail) && seat.trail.every((item) => item &&
+            isCardValue(item.value) && ['played', 'discarded', 'knocked-out'].includes(item.how)) &&
+          Array.isArray(seat.memory) && seat.memory.every((entry) => Array.isArray(entry) && entry.length === 2 &&
+            player(entry[0]) && entry[0] !== seat.id && entry[1] && isCardValue(entry[1].card) &&
+            ['priest', 'baron', 'king'].includes(entry[1].source)) && new Map(seat.memory).size === seat.memory.length)) {
+      throw new Error('Invalid Love Letter snapshot seats');
+    }
+
+    const all = [...state.deck, ...state.faceUp, ...(state.setAside === null ? [] : [state.setAside]),
+      ...state.seats.flatMap((seat) => [...seat.hand, ...seat.trail.map(({ value }) => value)])];
+    const active = state.seats[state.active];
+    const result = state.lastRound;
+    if (all.sort().join() !== [...DECKS[state.options.edition]].sort().join() ||
+        ((state.phase === 'turn' || state.phase === 'chancellor') && (active.left || active.out ||
+          active.hand.length !== (state.phase === 'turn' ? 2 : state.chancellorReturn + 1))) ||
+        !Array.isArray(state.events) || !state.events.every((event, index) => event && event.seq === index &&
+          player(event.byId) && isCardValue(event.card) && (event.targetId === null || player(event.targetId)) &&
+          Array.isArray(event.knockedOut) && event.knockedOut.every((out) => out && player(out.id) && isCardValue(out.card))) ||
+        !Array.isArray(state.winnerIds) || !state.winnerIds.every(player) ||
+        (state.phase === 'round-over' && !result) ||
+        (result !== null && (!result || !Array.isArray(result.winnerIds) || !result.winnerIds.every(player) ||
+          !Array.isArray(result.hands) || !result.hands.every((hand) => hand && player(hand.id) &&
+            (hand.card === null || isCardValue(hand.card)) && Number.isInteger(hand.discardTotal))))) {
+      throw new Error('Invalid Love Letter snapshot cards or round');
+    }
+    const engine = new LoveLetterEngine(state.seats, secureRandomInt, state.options);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Love Letter snapshot fields');
+    const { seats, ...rest } = structuredClone(state);
+    return Object.assign(engine, rest, {
+      seats: seats.map(({ memory, ...seat }) => ({ ...seat, memory: new Map(memory) })),
+    });
   }
 
   get currentPhase() { return this.phase; }
@@ -332,12 +399,16 @@ export class LoveLetterEngine {
     else if (this.seats.filter((other) => this.alive(other)).length <= 1) this.endRound(this.seats.filter((other) => this.alive(other)));
   }
 
-  automaticMove(): (() => void) | undefined {
+  automaticMove() {
     if (this.phase !== 'turn' && this.phase !== 'chancellor') return;
     const seat = this.seat;
     if (!seat.bot && seat.connected) return;
     if (!this.seats.every((other) => other.bot || other.left) && !this.seats.some((other) => other.connected && !other.bot && !other.left)) return;
-    return () => this.act(seat.id, this.botAction(seat));
+    return () => {
+      const action = this.botAction(seat);
+      this.act(seat.id, action);
+      return action;
+    };
   }
 
   private visibleTo(seat: Seat | undefined): CardValue[] {

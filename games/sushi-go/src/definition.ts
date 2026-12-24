@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { SushiGoEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { sushiGoMeta } from './meta.js';
 import { DECK_SIZE } from './rules.js';
 import type { SushiGoAction } from './types.js';
 
-const drive = createTurnDriver<SushiGoEngine>('sushi-go-step', 600, (state) => state.revealing ? state.revealDelay : undefined);
+export { SushiGoEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<SushiGoEngine>('sushi-go-step', 600, (state) => state.revealing ? state.revealDelay : undefined);
 
 function act(game: PlayerContext<SushiGoEngine>, action: SushiGoAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<SushiGoEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'sushi-go', SushiGoEngine> = {
@@ -37,13 +34,7 @@ const game: TypedGameDefinition<'sushi-go', SushiGoEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
-  onPlayerRemoved: (game) => {
-    game.state.remove(game.playerId);
-    drive(game);
-  },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

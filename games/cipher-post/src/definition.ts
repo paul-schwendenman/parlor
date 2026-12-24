@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { CipherPostEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { cipherPostMeta } from './meta.js';
 import { faces, rounds } from './rules.js';
 import type { CipherAction } from './types.js';
 
-const drive = createTurnDriver<CipherPostEngine>('cipher-post-step', 550, (state) => state.revealing ? 4200 : undefined);
+export { CipherPostEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<CipherPostEngine>('cipher-post-step', 550, (state) => state.revealing ? 4200 : undefined);
 
 function act(game: PlayerContext<CipherPostEngine>, action: CipherAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<CipherPostEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 function sealAction<T extends 'pass' | 'expose'>(type: T) {
@@ -45,10 +42,7 @@ const game: TypedGameDefinition<'cipher-post', CipherPostEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.gameOver,
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

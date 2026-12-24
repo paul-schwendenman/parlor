@@ -9,20 +9,34 @@ import type { HeartsAction } from './types.js';
 
 const STEP = 'hearts-step';
 
-function drive(game: GameContext<HeartsEngine>): void {
+function drive(game: GameContext<HeartsEngine>, resume = false): void {
   const { state, instance } = game;
   instance.cancel(STEP);
+  if (!state.hasConnectedHuman()) return;
   const reveal = state.currentPhase === 'trick-won' || state.currentPhase === 'round-scoring';
-  if (!reveal && !state.automaticMove()) return;
+  if (!reveal && !state.automaticMove()) {
+    state.pendingAt = null;
+    return;
+  }
 
   const delay = state.currentPhase === 'round-scoring' ? 5500 : reveal ? 1400 : 400;
+  state.pendingAt = (resume ? state.pendingAt : null) ?? Date.now() + delay;
   instance.schedule(() => {
+    const phase = state.currentPhase;
+    const move = reveal ? undefined : state.automaticMove()?.();
     if (reveal) state.advanceReveal();
-    else state.automaticMove()?.();
-    game.broadcast();
     drive(game);
-  }, delay, STEP);
+    commit(game, move ? (move.bot ? 'bot-move' : 'stand-in-move') : 'reveal', move?.actorId, move?.action ?? { phase });
+    game.broadcast();
+  }, Math.max(0, state.pendingAt - Date.now()), STEP);
 }
+
+function commit(game: GameContext<HeartsEngine>, kind: string, actorId?: string, details?: unknown): void {
+  if (game.state.currentPhase === 'game-over') game.roomManager.finishGame(game.roomCode, game.state);
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
+
+export { HeartsEngine };
 
 export const heartsGame: TypedGameDefinition<'hearts', HeartsEngine> = {
   meta: heartsMeta,
@@ -50,28 +64,36 @@ export const heartsGame: TypedGameDefinition<'hearts', HeartsEngine> = {
     'pass-cards': (game, { cards }) => {
       game.state.passCards(game.playerId, cards);
       drive(game);
+      commit(game, 'player-move', game.playerId, { type: 'pass-cards', cards });
     },
     'play-card': (game, { card }) => {
       game.state.playCard(game.playerId, card);
       drive(game);
+      commit(game, 'player-move', game.playerId, { type: 'play-card', card });
     },
   },
   getPlayerView: (engine, id) => engine.view(id),
   getSpectatorView: (engine) => engine.view(),
   isGameOver: (engine) => engine.currentPhase === 'game-over',
-  onGameStart: drive,
+  beforeFirstBroadcast: (game) => {
+    drive(game);
+    commit(game, 'initial-deal');
+  },
   onPlayerDisconnect: (game) => {
     game.state.setConnected(game.playerId, false);
     drive(game);
+    commit(game, 'seat-disconnected', game.playerId);
   },
   onPlayerReconnect: (game) => {
     game.state.setConnected(game.playerId, true);
-    drive(game);
+    drive(game, true);
+    commit(game, 'player-connected', game.playerId);
   },
   // Hearts needs all four hands in play. A departed seat stays under stand-in control.
   onPlayerRemoved: (game) => {
     game.state.setConnected(game.playerId, false);
     drive(game);
+    commit(game, 'player-removed', game.playerId);
   },
   onRoomDestroyed: () => undefined,
 };

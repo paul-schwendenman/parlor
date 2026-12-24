@@ -1,6 +1,6 @@
-import { cardEquals, createDeck } from '@parlor/cards';
+import { cardEquals, createDeck, parseCard, validDeck } from '@parlor/cards';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
-import { GameRuleError, RoomManager } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, RoomManager, validSeatSnapshot } from '@parlor/multiplayer';
 import type {
   Card,
   PilePosition,
@@ -100,6 +100,75 @@ export class KingsCornerEngine {
     if (this.drawPile.length === 0) {
       this.phase = 'playing';
     }
+  }
+
+  pendingAt: number | null = null;
+  botTurn: { until: number; step: 'play' | 'after-pile' | 'end' } | null = null;
+
+  get currentPhase() { return this.phase; }
+
+  // Restoring socket presence must not take an absent player's turn.
+  setConnected(id: string, connected: boolean) {
+    const player = this.players.find((seat) => seat.id === id);
+    if (player) player.connected = connected && !this.removed.has(id);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players.map((player) => ({ ...player, bot: RoomManager.isBotPlayer(player.id) })),
+      drawPile: this.drawPile, activePlayerIndex: this.activePlayerIndex, phase: this.phase,
+      winner: this.winner, roomCode: this.roomCode, config: this.config, removed: [...this.removed],
+      log: this.log, seq: this.seq, pendingAt: this.pendingAt,
+      piles: [...this.piles], passed: [...this.passed], turnMadeProgress: this.turnMadeProgress,
+      penalties: this.penalties ?? null, playedThisTurn: this.playedThisTurn, botTurn: this.botTurn,
+    });
+  }
+
+  static restore(data: unknown): KingsCornerEngine {
+    const state = data as ReturnType<KingsCornerEngine['snapshot']>;
+    const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    if (!validSeatSnapshot(state, 4) || !isIntInRange(state.activePlayerIndex, 0, state.seats.length - 1) ||
+        typeof state.roomCode !== 'string' || !state.roomCode || !state.config ||
+        (state.config.turnTimer !== null && !count(state.config.turnTimer)) || !Array.isArray(state.drawPile) ||
+        !state.seats.every((seat) => seat.bot === RoomManager.isBotPlayer(seat.id) && Array.isArray(seat.hand) &&
+          count(seat.played) && count(seat.kings) && count(seat.moves))) {
+      throw new Error('Invalid Kings Corner snapshot seats');
+    }
+    const { seats, activePlayerIndex, phase, winner } = state;
+    const known = (id: string) => seats.some((seat) => seat.id === id);
+    if (!Array.isArray(state.removed) || !state.removed.every(known) ||
+        new Set(state.removed).size !== state.removed.length ||
+        (phase !== 'game-over' && (winner !== null || state.removed.includes(seats[activePlayerIndex].id))) ||
+        (winner !== null && (!winner || !seats.some((seat) => seat.id === winner.id && seat.name === winner.name))) ||
+        !count(state.seq) || !Array.isArray(state.log) || state.log.length > LOG_LENGTH ||
+        !state.log.every((event, i) => event && known(event.playerId) && count(event.seq) &&
+          event.seq <= state.seq && (!i || event.seq > state.log[i - 1].seq) &&
+          ('card' in event ? !!parseCard(event.card) : true))) {
+      throw new Error('Invalid Kings Corner snapshot history');
+    }
+    const { botTurn, penalties } = state;
+    if (!['drawing', 'playing', 'game-over'].includes(phase) || (phase === 'drawing' && !state.drawPile.length) ||
+        !Array.isArray(state.piles) || state.piles.length !== ALL_POSITIONS.length ||
+        !state.piles.every((entry) => Array.isArray(entry) && entry.length === 2 &&
+          ALL_POSITIONS.includes(entry[0]) && Array.isArray(entry[1])) ||
+        new Map(state.piles).size !== ALL_POSITIONS.length ||
+        !validDeck([...state.drawPile, ...state.piles.flatMap(([, cards]) => cards), ...seats.flatMap((seat) => seat.hand)]) ||
+        !Array.isArray(state.passed) || !state.passed.every(known) || new Set(state.passed).size !== state.passed.length ||
+        typeof state.turnMadeProgress !== 'boolean' || typeof state.playedThisTurn !== 'boolean' ||
+        (penalties !== null && (phase !== 'game-over' || !penalties || typeof penalties !== 'object' ||
+          !Object.entries(penalties).every(([id, points]) => known(id) && count(points)))) ||
+        (botTurn !== null && (!botTurn || !count(botTurn.until) || !seats[activePlayerIndex].bot ||
+          state.pendingAt === null || !['play', 'after-pile', 'end'].includes(botTurn.step)))) {
+      throw new Error('Invalid Kings Corner snapshot table');
+    }
+    const engine = new KingsCornerEngine(seats, state.roomCode, state.config);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Kings Corner snapshot fields');
+    const { seats: saved, removed, piles, passed, penalties: penaltiesCopy, ...rest } = structuredClone(state);
+    const players = saved.map(({ bot: _bot, ...player }) => player);
+    return Object.assign(engine, rest, {
+      players, removed: new Set(removed),
+      piles: new Map(piles), passed: new Set(passed), penalties: penaltiesCopy ?? undefined,
+    });
   }
 
   private record(event: NewEvent): void {

@@ -40,13 +40,46 @@ export class BoggleEngine {
     private readonly random: RandomInt = secureRandomInt,
     private readonly now: () => number = Date.now,
     options: Partial<BoggleOptions> = {},
+    start = true,
   ) {
     if (players.length < 2 || players.length > 8) throw new GameRuleError('Boggle needs 2 to 8 players.');
     this.options = { rounds: ROUNDS, playMs: PLAY_MS, ...options };
     this.seats = players.map((player) => ({
       ...player, connected: true, removed: false, done: false, words: new Map(), roundScore: 0, score: 0,
     }));
-    this.startRound();
+    if (start) this.startRound();
+  }
+
+  get currentPhase() { return this.phase; }
+
+  snapshot() {
+    const { seats, options, phase, round, grid, solutions, results, startedAt, winnerIds, deadline } = this;
+    return { seats: seats.map((seat) => ({ ...seat, words: [...seat.words] })), options, phase, round, grid, solutions, results, startedAt, winnerIds, deadline };
+  }
+
+  static restore(data: unknown): BoggleEngine {
+    const state = data as ReturnType<BoggleEngine['snapshot']>;
+    const strings = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+    if (!state || !Array.isArray(state.seats) || state.seats.length < 2 || state.seats.length > 8 ||
+      new Set(state.seats.map((seat) => seat?.id)).size !== state.seats.length ||
+      !state.seats.every((seat) => seat && typeof seat.id === 'string' && typeof seat.name === 'string' &&
+        typeof seat.connected === 'boolean' && typeof seat.removed === 'boolean' && Number.isSafeInteger(seat.score)) ||
+      !['playing', 'reveal', 'game-over'].includes(state.phase) || !Number.isSafeInteger(state.deadline) ||
+      !Number.isSafeInteger(state.round) || state.round < 1 || !Array.isArray(state.results) ||
+      !Array.isArray(state.grid) || state.grid.length !== 16 || !strings(state.grid) || !strings(state.solutions) ||
+      !strings(state.winnerIds) || !Number.isSafeInteger(state.startedAt) ||
+      !state.options || !Number.isSafeInteger(state.options.rounds) || state.options.rounds < state.round ||
+      !Number.isSafeInteger(state.options.playMs) || state.options.playMs <= 5000 ||
+      !state.seats.every((seat) => typeof seat.bot === 'boolean' && typeof seat.done === 'boolean' &&
+        Number.isSafeInteger(seat.roundScore) && Array.isArray(seat.words) && seat.words.every((word) =>
+          Array.isArray(word) && word.length === 2 && typeof word[0] === 'string' && Number.isSafeInteger(word[1])))) {
+      throw new Error('Invalid Boggle snapshot');
+    }
+    const { seats, phase, round, grid, solutions, results, startedAt, winnerIds, deadline } = structuredClone(state);
+    const engine = new BoggleEngine(seats, secureRandomInt, Date.now, { ...state.options }, false);
+    engine.seats.splice(0, engine.seats.length, ...seats.map((seat) => ({ ...seat, words: new Map(seat.words) })));
+    Object.assign(engine, { phase, round, grid, solutions, results, startedAt, winnerIds, deadline });
+    return engine;
   }
 
   get gameOver() { return this.phase === 'game-over'; }

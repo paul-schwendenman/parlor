@@ -83,6 +83,7 @@ export interface TypedGameDefinition<Id extends GameId, State extends object> {
    * instance (for example scheduling a bot's first turn). It does not trigger
    * another broadcast; call `game.broadcast()` after changing state here.
    */
+  beforeFirstBroadcast?: (game: GameContext<State>) => void;
   onGameStart?: (game: GameContext<State>) => void;
   actions: GameActionHandlers<State, GameAction<Id>>;
   getPlayerView: (state: State, playerId: string) => GameView<Id>;
@@ -233,6 +234,7 @@ export function defineGame<const Id extends GameId, State extends object>(
         const entry = { instance, state: definition.createState(roomCode, players, room.houseRules) };
         states.set(room, entry);
         roomManager.setGameData(roomCode, entry.state);
+        definition.beforeFirstBroadcast?.(gameContext(startIo, roomManager, roomCode, entry));
         broadcast(startIo, roomManager, roomCode, entry);
         definition.onGameStart?.(gameContext(startIo, roomManager, roomCode, entry));
       },
@@ -294,6 +296,13 @@ export function defineGame<const Id extends GameId, State extends object>(
       if (!entry) throw new Error(`No ${meta.name} game state for room ${roomCode}`);
       const work = runAction(definition.actions, playerContext(io, roomManager, roomCode, entry, playerId), action);
       return then(work, () => broadcast(io, roomManager, roomCode, entry));
+    },
+    restoreState(roomManager, roomCode, state) {
+      const room = roomManager.getRoom(roomCode);
+      const instance = roomManager.getGameInstance(roomCode);
+      if (!room || !instance) throw new Error('Cannot restore game without a room instance');
+      states.set(room, { state, instance });
+      roomManager.setGameData(roomCode, state);
     },
     typed: {
       getState: (roomManager, roomCode) => current(roomManager, roomCode)?.state ?? null,

@@ -1,31 +1,21 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, isOneOf, RoomManager, scheduleGameDeadline, typeOnly, valid,
-  validateByType, type GameContext, type PlayerContext, type TypedGameDefinition,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, isIntInRange, isOneOf, RoomManager, scheduleGameDeadline, typeOnly, valid,
+  validateByType, type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { CoupEngine } from './engine.js';
 import { coupMeta } from './meta.js';
 import { ACTIONS, CHARACTERS, TARGETED } from './rules.js';
 import type { CoupActionMsg } from './types.js';
 
-const driveTurn = createTurnDriver<CoupEngine>('coup-step', 1100, (state) => state.revealing ? 1800 : undefined, scheduleWindow);
+export { CoupEngine };
 
-function scheduleWindow(game: GameContext<CoupEngine>) {
-  scheduleGameDeadline(game, 'coup-window', driveTurn);
-}
-
-function drive(game: GameContext<CoupEngine>) {
-  scheduleWindow(game);
-  driveTurn(game);
-}
+const { commit, hooks } = createPersistentTurnDriver<CoupEngine>('coup-step', 1100,
+  (state) => state.revealing ? 1800 : undefined,
+  (game, expired) => scheduleGameDeadline(game, 'coup-window', expired));
 
 function act(game: PlayerContext<CoupEngine>, action: CoupActionMsg) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<CoupEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const windowId = (value: unknown): value is number => isIntInRange(value, 0, 1e9);
@@ -67,13 +57,7 @@ const game: TypedGameDefinition<'coup', CoupEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
-  onPlayerRemoved: (game) => {
-    game.state.removePlayer(game.playerId);
-    drive(game);
-  },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

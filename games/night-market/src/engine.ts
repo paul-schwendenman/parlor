@@ -1,4 +1,4 @@
-import { GameRuleError } from '@parlor/multiplayer';
+import { GameRuleError, hasExactKeys, isIntInRange, validSeatSnapshot } from '@parlor/multiplayer';
 import { fisherYatesShuffle, secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { displayScore, goodKinds, goods, handSize, picksPerSeason, seasons, type Pick, type Tile } from './rules.js';
 import type { MarketAction, MarketPlayer, MarketView } from './types.js';
@@ -20,6 +20,59 @@ export class NightMarketEngine {
       ...player, connected: true, coins: 0, stall: [], seasonScores: [], total: 0, hand: [], selection: null,
     }));
     this.deal();
+  }
+
+  pendingAt: number | null = null;
+
+  get currentPhase() { return this.phase; }
+  get activePlayerId() { return this.automatedSeat()?.id; }
+
+  hasConnectedHuman() {
+    return this.players.some(({ bot, connected }) => !bot && connected);
+  }
+
+  snapshot() {
+    return structuredClone({
+      seats: this.players, season: this.season, pickNumber: this.pickNumber,
+      phase: this.phase, revealed: this.revealed, pendingAt: this.pendingAt,
+    });
+  }
+
+  static restore(data: unknown): NightMarketEngine {
+    const state = data as ReturnType<NightMarketEngine['snapshot']>;
+    if (!validSeatSnapshot(state, 5) || !isIntInRange(state.season, 1, seasons) ||
+        !isIntInRange(state.pickNumber, 1, picksPerSeason) ||
+        !['draft', 'reveal', 'season-end', 'game-over'].includes(state.phase)) {
+      throw new Error('Invalid Night Market snapshot');
+    }
+    const { phase, pickNumber, season, seats, revealed } = state;
+    const scored = phase === 'season-end' || phase === 'game-over';
+    const played = phase === 'draft' ? pickNumber - 1 : pickNumber;
+    const validTile = (tile: Tile) => tile && isIntInRange(tile.id, 0, goodKinds.length * 7 - 1) &&
+      tile.good === goodKinds[Math.floor(tile.id / 7)];
+    const validUse = (use: string) => use === 'sell' || use === 'display';
+    if ((scored && pickNumber !== picksPerSeason) || (phase === 'game-over' && season !== seasons) ||
+        !Array.isArray(revealed) || revealed.length !== (phase === 'reveal' ? seats.length : 0) ||
+        !revealed.every((entry, i) => entry && entry.playerId === seats[i].id && validTile(entry.tile) && validUse(entry.use)) ||
+        seats.every((seat) => seat.selection) ||
+        !seats.every(({ hand, stall, coins, seasonScores, total, selection }, i) =>
+          Array.isArray(hand) && hand.length === (scored ? 0 : handSize - played) && hand.every(validTile) &&
+          Array.isArray(stall) && stall.length <= played && stall.every(validTile) &&
+          isIntInRange(coins, 0, 3 * (played - stall.length)) &&
+          Array.isArray(seasonScores) && seasonScores.length === season - (scored ? 0 : 1) &&
+          seasonScores.every(Number.isSafeInteger) && total === seasonScores.reduce((sum, points) => sum + points, 0) &&
+          (selection === null || (phase === 'draft' && selection && validUse(selection.use) &&
+            hand.some((tile) => tile.id === selection.tileId))) &&
+          (revealed[i]?.use !== 'display' || stall.at(-1)?.id === revealed[i].tile.id))) {
+      throw new Error('Invalid Night Market snapshot draft');
+    }
+    const tiles = [...seats.flatMap((seat) => [...seat.hand, ...seat.stall]),
+      ...revealed.filter(({ use }) => use === 'sell').map(({ tile }) => tile)];
+    if (new Set(tiles.map(({ id }) => id)).size !== tiles.length) throw new Error('Duplicate Night Market snapshot tiles');
+    const engine = new NightMarketEngine(seats);
+    if (!hasExactKeys(state, Object.keys(engine.snapshot()))) throw new Error('Invalid Night Market snapshot fields');
+    const { seats: players, ...rest } = structuredClone(state);
+    return Object.assign(engine, rest, { players });
   }
 
   get revealing() { return this.phase === 'reveal' || this.phase === 'season-end'; }
@@ -92,10 +145,14 @@ export class NightMarketEngine {
     }
   }
 
-  automaticMove(): (() => void) | undefined {
+  private automatedSeat() {
     if (this.phase !== 'draft' ||
       (!this.players.every((seat) => seat.bot) && !this.players.some((seat) => seat.connected && !seat.bot))) return;
-    const seat = this.players.find((player) => (player.bot || !player.connected) && !player.selection);
+    return this.players.find((player) => (player.bot || !player.connected) && !player.selection);
+  }
+
+  automaticMove() {
+    const seat = this.automatedSeat();
     if (!seat) return;
     const prior = displayScore(seat.stall);
     const [best] = seat.hand.flatMap((tile) => {
@@ -106,7 +163,11 @@ export class NightMarketEngine {
         { tileId: tile.id, use: 'display' as const, value: display + future },
       ];
     }).sort((a, b) => b.value - a.value);
-    return () => this.act(seat.id, { type: 'pick', season: this.season, pickNumber: this.pickNumber, tileId: best.tileId, use: best.use });
+    return () => {
+      const action: MarketAction = { type: 'pick', season: this.season, pickNumber: this.pickNumber, tileId: best.tileId, use: best.use };
+      this.act(seat.id, action);
+      return action;
+    };
   }
 
   view(id?: string): MarketView {

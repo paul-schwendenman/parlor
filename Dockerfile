@@ -5,6 +5,7 @@ RUN corepack enable
 # ── deps: download packages; the only stage CI exports to the build cache ─────
 FROM base AS deps
 WORKDIR /app
+RUN apk add --no-cache python3 make g++
 
 # Download dependencies from the lockfile alone, so this layer stays cached until
 # dependencies change (editing source or a workspace package.json doesn't bust it).
@@ -39,6 +40,10 @@ COPY --from=builder --chown=node:node /app/apps/parlor/build ./build
 # export TS source, which tsx compiles on import)
 COPY --from=builder --chown=node:node /app/apps/parlor/src ./src
 
+COPY --from=builder --chown=node:node /app/apps/parlor/drizzle ./drizzle
+
+ARG PARLOR_BUILD_VERSION=development
+ENV PARLOR_BUILD_VERSION=${PARLOR_BUILD_VERSION}
 EXPOSE 3010
 ENV NODE_ENV=production
 ENV PORT=3010

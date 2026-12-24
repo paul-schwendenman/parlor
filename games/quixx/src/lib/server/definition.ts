@@ -5,104 +5,79 @@ import { scheduleBotActions } from './game/botController.js';
 import { validateQuixxAction } from './validateAction.js';
 import { quixxMeta } from '../../meta.js';
 
+export { QuixxEngine };
+
 type Game = GameContext<QuixxEngine>;
 
 const PHASE_TIMER = 'phase';
-const AUTO_ROLL = 'auto-roll';
 const ABSENT = 'absent-turn';
 
-/*
- * Every state change ends in one of three follow-ups, whoever made it (a
- * player, a bot, a timer or a stand-in):
- *   afterRoll     -> phase 1 timer, then drive
- *   afterResolve  -> phase 2 timer, then drive
- *   drive         -> auto-roll, stand-ins for absent seats, the next bot move
- * (CORE-AUDIT C-03 / B-04: before, only the human paths auto-rolled.)
- */
-
-function afterRoll(game: Game): void {
-  startPhase1Timer(game);
-  drive(game);
+function commit(game: Game, kind: string, actorId?: string, details?: unknown): void {
+  const { state, instance, roomManager, roomCode } = game;
+  instance.cancel(PHASE_TIMER);
+  instance.cancel(ABSENT);
+  if (state.getPhase() === 'phase1' && state.allPhase1Submitted()) state.resolvePhase1();
+  if (state.getPhase() === 'turn-end') state.advanceTurn();
+  if (state.isGameOver()) {
+    instance.cancel('bot');
+    state.phaseAt = state.botAt = null;
+    roomManager.finishGame(roomCode, state);
+  } else {
+    schedulePhase(game);
+    scheduleBotActions(instance, state, (id, action) => {
+      apply(game, id, action, 'bot-move');
+      game.broadcast();
+    });
+    scheduleStandIn(game);
+  }
+  roomManager.commitRoom(roomCode, { kind, actorId, details });
 }
 
-function afterResolve(game: Game): void {
-  startPhase2Timer(game);
-  drive(game);
-}
-
-function drive(game: Game): void {
+function apply(game: Game, id: string, action: QuixxAction, kind: string): void {
   const engine = game.state;
-  if (!game.instance.isCurrent() || engine.isGameOver()) return;
-  if (engine.getPhase() === 'rolling' && engine.shouldAutoRoll()) autoRollIfNeeded(game);
-  scheduleBotActions(game.instance, engine, {
-    broadcast: () => game.broadcast(),
-    rolled: () => afterRoll(game),
-    resolved: () => afterResolve(game),
-    advanced: () => drive(game),
-  });
-  scheduleStandIn(game);
+  switch (action.type) {
+    case 'roll-dice':
+      if (engine.getActivePlayerId() !== id) throw new GameRuleError('Not your turn', 'NOT_YOUR_TURN');
+      engine.rollDice();
+      break;
+    case 'phase1-pass':
+    case 'phase1-mark':
+      engine.submitPhase1(id, action);
+      break;
+    case 'phase2-pass':
+    case 'phase2-mark':
+      engine.submitPhase2(id, action);
+      break;
+  }
+  commit(game, kind, id, action);
 }
 
-function startPhase1Timer(game: Game): void {
-  const engine = game.state;
-  const { phase1Timer } = engine.getConfig();
-  if (!phase1Timer) return;
+function playerMove(game: Game & { playerId: string }, action: QuixxAction): void {
+  apply(game, game.playerId, action, 'player-move');
+}
 
+function schedulePhase(game: Game): void {
+  const engine = game.state;
+  const phase = engine.getPhase();
+  const { phase1Timer, turnTimer } = engine.getConfig();
+  const seconds = phase === 'phase1' ? phase1Timer : turnTimer;
+  const delay = phase === 'rolling' ? (engine.shouldAutoRoll() ? 500 : 0) : (seconds ?? 0) * 1000;
+  if (!delay) return;
+  engine.phaseAt ??= Date.now() + delay;
   game.instance.schedule(() => {
-    if (engine.getPhase() !== 'phase1' || engine.isGameOver()) return;
-
-    for (const player of engine.getPlayers()) {
-      if (player.phase1Decision === null) {
-        engine.submitPhase1(player.id, { type: 'phase1-pass' });
+    if (engine.getPhase() !== phase || engine.isGameOver()) return;
+    if (phase === 'rolling') engine.rollDice();
+    if (phase === 'phase1') {
+      for (const player of engine.getPlayers()) {
+        if (player.phase1Decision === null) engine.submitPhase1(player.id, { type: 'phase1-pass' });
       }
     }
-
-    if (engine.allPhase1Submitted()) {
-      engine.resolvePhase1();
-      game.broadcast();
-      if (!engine.isGameOver()) afterResolve(game);
-    }
-  }, phase1Timer * 1000, PHASE_TIMER);
-}
-
-function startPhase2Timer(game: Game): void {
-  const engine = game.state;
-  const { turnTimer } = engine.getConfig();
-  if (!turnTimer) return;
-
-  game.instance.schedule(() => {
-    if (engine.getPhase() !== 'phase2' || engine.isGameOver()) return;
-
-    const activePlayer = engine.getPlayers()[engine.getActivePlayerIndex()];
-    engine.submitPhase2(activePlayer.id, { type: 'phase2-pass' });
-    if (engine.isGameOver()) {
-      game.broadcast();
-      return;
-    }
-
-    engine.advanceTurn();
+    if (phase === 'phase2') engine.submitPhase2(engine.getActivePlayerId(), { type: 'phase2-pass' });
+    commit(game, phase === 'rolling' ? 'auto-roll' : 'phase-timeout', undefined, { phase });
     game.broadcast();
-    drive(game);
-  }, turnTimer * 1000, PHASE_TIMER);
+  }, Math.max(0, engine.phaseAt - Date.now()), PHASE_TIMER);
 }
 
-function autoRollIfNeeded(game: Game): void {
-  const engine = game.state;
-  game.instance.schedule(() => {
-    if (engine.getPhase() !== 'rolling' || engine.isGameOver()) return;
-
-    engine.rollDice();
-    game.broadcast();
-    afterRoll(game);
-  }, 500, AUTO_ROLL);
-}
-
-/**
- * Does an absent seat (disconnected in grace, or removed) hold up the game right
- * now? Phase 1: an absent seat has not decided. Rolling: the active seat is
- * removed, or is disconnected in player-roll mode (auto-roll rolls for it
- * otherwise). Phase 2: the active seat is absent.
- */
 function standInNeeded(engine: QuixxEngine): boolean {
   if (engine.isGameOver()) return false;
   const activeId = engine.getActivePlayerId();
@@ -136,33 +111,25 @@ function standIn(game: Game): void {
           engine.submitPhase1(player.id, { type: 'phase1-pass' });
         }
       }
-      if (!engine.allPhase1Submitted()) return drive(game);
-      game.instance.cancel(PHASE_TIMER);
-      engine.resolvePhase1();
-      if (!engine.isGameOver()) afterResolve(game);
       return;
     }
     case 'rolling':
-      if (engine.isRemoved(activeId)) {
-        engine.skipAbsentTurn();
-        return drive(game);
-      }
-      engine.rollDice();
-      return afterRoll(game);
+      if (engine.isRemoved(activeId)) engine.skipAbsentTurn();
+      else engine.rollDice();
+      return;
     case 'phase2':
-      game.instance.cancel(PHASE_TIMER);
       engine.skipAbsentTurn();
-      return drive(game);
   }
 }
 
-/** Schedule the stand-in when an absent seat holds up the game, unless nobody is present. */
 function scheduleStandIn(game: Game): void {
   const engine = game.state;
   if (!standInNeeded(engine) || !engine.hasPresentPlayer()) return;
   game.instance.schedule(() => {
     if (!standInNeeded(engine) || !engine.hasPresentPlayer()) return;
+    const active = engine.getActivePlayerId();
     standIn(game);
+    commit(game, 'stand-in-move', active);
     game.broadcast();
   }, 0, ABSENT);
 }
@@ -180,22 +147,14 @@ export const quixxGame: TypedGameDefinition<'quixx', QuixxEngine> = {
       DEFAULT_CONFIG,
     ),
 
-  onGameStart: drive,
+  beforeFirstBroadcast: (game) => commit(game, 'initial-deal'),
 
   actions: {
-    'roll-dice': (game) => {
-      const engine = game.state;
-      const activePlayer = engine.getPlayers()[engine.getActivePlayerIndex()];
-      if (activePlayer.id !== game.playerId) {
-        throw new GameRuleError('Not your turn', 'NOT_YOUR_TURN');
-      }
-      engine.rollDice();
-      afterRoll(game);
-    },
-    'phase1-mark': (game, action) => submitPhase1(game, action),
-    'phase1-pass': (game, action) => submitPhase1(game, action),
-    'phase2-mark': (game, action) => submitPhase2(game, action),
-    'phase2-pass': (game, action) => submitPhase2(game, action),
+    'roll-dice': playerMove,
+    'phase1-mark': playerMove,
+    'phase1-pass': playerMove,
+    'phase2-mark': playerMove,
+    'phase2-pass': playerMove,
   },
 
   getPlayerView: (engine, playerId) => engine.getPlayerView(playerId),
@@ -208,12 +167,12 @@ export const quixxGame: TypedGameDefinition<'quixx', QuixxEngine> = {
   onPlayerDisconnect: (game) => {
     game.state.setConnected(game.playerId, false);
     if (standInNeeded(game.state)) standIn(game);
-    else drive(game);
+    commit(game, 'seat-disconnected', game.playerId);
   },
   onPlayerReconnect: (game) => {
     game.state.setConnected(game.playerId, true);
     // Stand-ins pause while nobody is present; a return resumes them.
-    drive(game);
+    commit(game, 'player-connected', game.playerId);
   },
 
   // The seat is gone for good: it passes phase 1 from now on and its turns are
@@ -221,40 +180,11 @@ export const quixxGame: TypedGameDefinition<'quixx', QuixxEngine> = {
   onPlayerRemoved: (game) => {
     game.state.removePlayer(game.playerId);
     if (standInNeeded(game.state)) standIn(game);
-    else drive(game);
+    commit(game, 'player-removed', game.playerId);
   },
 
   // Timers and bots live on the game instance, which the core has already invalidated.
   onRoomDestroyed: () => undefined,
 };
-
-type Phase1Action = Extract<QuixxAction, { type: 'phase1-mark' | 'phase1-pass' }>;
-type Phase2Action = Extract<QuixxAction, { type: 'phase2-mark' | 'phase2-pass' }>;
-
-function submitPhase1(game: Game & { playerId: string }, action: Phase1Action): void {
-  const engine = game.state;
-  engine.submitPhase1(game.playerId, action);
-  if (!engine.allPhase1Submitted()) {
-    drive(game);
-    return;
-  }
-  // Show everyone's submission before resolving, as before.
-  game.broadcast();
-  game.instance.cancel(PHASE_TIMER);
-  engine.resolvePhase1();
-  if (!engine.isGameOver()) afterResolve(game);
-}
-
-function submitPhase2(game: Game & { playerId: string }, action: Phase2Action): void {
-  const engine = game.state;
-  // submitPhase2 validates phase + active player before mutating; only a
-  // successful submit may cancel the turn timer (CORE-AUDIT A-12).
-  engine.submitPhase2(game.playerId, action);
-  game.instance.cancel(PHASE_TIMER);
-  if (engine.isGameOver()) return;
-
-  engine.advanceTurn();
-  drive(game);
-}
 
 export const quixxDefinition = defineGame(quixxGame);

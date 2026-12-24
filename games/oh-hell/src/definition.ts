@@ -10,25 +10,39 @@ import type { OhHellAction } from './types.js';
 
 const STEP = 'oh-hell-step';
 
-function drive(game: GameContext<OhHellEngine>): void {
+function drive(game: GameContext<OhHellEngine>, resume = false): void {
   const { state, instance } = game;
   instance.cancel(STEP);
+  if (!state.hasConnectedHuman()) return;
   const phase = state.currentPhase;
   const revealDelay = phase === 'round-scoring' ? 5500 : phase === 'trick-won' ? 1200 : 0;
-  if (!revealDelay && !state.automaticAction()) return;
+  if (!revealDelay && !state.automaticAction()) {
+    state.pendingAt = null;
+    return;
+  }
+  state.pendingAt = (resume ? state.pendingAt : null) ?? Date.now() + (revealDelay || 450);
 
   instance.schedule(() => {
+    const move = revealDelay ? undefined : state.automaticAction();
     if (revealDelay) {
       state.advanceReveal();
     } else {
-      const move = state.automaticAction();
       if (!move) return;
       state.act(move.id, move.action);
     }
-    game.broadcast();
     drive(game);
-  }, revealDelay || 450, STEP);
+    commit(game, move ? (state.isBot(move.id) ? 'bot-move' : 'stand-in-move') : 'reveal',
+      move?.id, move?.action ?? { phase });
+    game.broadcast();
+  }, Math.max(0, state.pendingAt - Date.now()), STEP);
 }
+
+function commit(game: GameContext<OhHellEngine>, kind: string, actorId?: string, details?: unknown): void {
+  if (game.state.currentPhase === 'game-over') game.roomManager.finishGame(game.roomCode, game.state);
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
+
+export { OhHellEngine };
 
 export const ohHellGame: TypedGameDefinition<'oh-hell', OhHellEngine> = {
   meta: ohHellMeta,
@@ -49,18 +63,24 @@ export const ohHellGame: TypedGameDefinition<'oh-hell', OhHellEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
+  beforeFirstBroadcast: (game) => {
+    drive(game);
+    commit(game, 'initial-deal');
+  },
   onPlayerDisconnect: (game) => {
     game.state.setConnected(game.playerId, false);
     drive(game);
+    commit(game, 'seat-disconnected', game.playerId);
   },
   onPlayerReconnect: (game) => {
     game.state.setConnected(game.playerId, true);
-    drive(game);
+    drive(game, true);
+    commit(game, 'player-connected', game.playerId);
   },
   onPlayerRemoved: (game) => {
     game.state.setConnected(game.playerId, false);
     drive(game);
+    commit(game, 'player-removed', game.playerId);
   },
   onRoomDestroyed: () => undefined,
 };
@@ -68,6 +88,7 @@ export const ohHellGame: TypedGameDefinition<'oh-hell', OhHellEngine> = {
 function act(game: GameContext<OhHellEngine> & { playerId: string }, action: OhHellAction): void {
   game.state.act(game.playerId, action);
   drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 export const ohHellDefinition = defineGame(ohHellGame);

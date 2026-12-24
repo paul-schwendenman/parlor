@@ -695,6 +695,23 @@ describe('RoomManager host grace (plan 8.7)', () => {
 describe('shared-screen rooms', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('drains both watched and disconnected empty screen timers', () => {
+    vi.useFakeTimers();
+    const rooms = new RoomManager(100, undefined, undefined, 500);
+    const abandoned = vi.fn();
+    rooms.createScreenRoom('watching', 8, undefined, abandoned);
+    rooms.createScreenRoom('gone', 8, undefined, abandoned);
+    rooms.removeSpectator('gone');
+    expect(vi.getTimerCount()).toBe(2);
+    rooms.drain();
+    expect(vi.getTimerCount()).toBe(0);
+    // Socket.IO disconnects remaining screens after the server begins draining.
+    rooms.handleDisconnect('watching');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.runAllTimers();
+    expect(abandoned).not.toHaveBeenCalled();
+  });
+
   it('opens with no host and makes the first player to join the host', () => {
     const rooms = new RoomManager(60_000);
     const { roomCode } = rooms.createScreenRoom('screen');

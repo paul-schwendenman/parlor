@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { LoveLetterEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { loveLetterMeta } from './meta.js';
 import { isCardValue } from './rules.js';
 import type { LoveLetterAction } from './types.js';
 
-const drive = createTurnDriver<LoveLetterEngine>('love-letter-step', 1100, (state) => state.revealing ? 5500 : undefined);
+export { LoveLetterEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<LoveLetterEngine>('love-letter-step', 1100, (state) => state.revealing ? 5500 : undefined);
 
 function act(game: PlayerContext<LoveLetterEngine>, action: LoveLetterAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<LoveLetterEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'love-letter', LoveLetterEngine> = {
@@ -47,13 +44,7 @@ const game: TypedGameDefinition<'love-letter', LoveLetterEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
-  onPlayerRemoved: (game) => {
-    game.state.remove(game.playerId);
-    drive(game);
-  },
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 

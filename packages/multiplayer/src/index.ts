@@ -23,9 +23,10 @@ export {
 } from './client.js';
 export { type GameInstance } from './gameInstance.js';
 export { abortableDelay, type GameScheduling } from './gameTimeout.js';
-export { RoomManager, type GameRoom, type DisconnectResult, type HostHandoffOutcome, type TransferHostResult } from './RoomManager.js';
+export { RoomManager, type GameRoom, type RoomChange, type RoomPersistence, type ExpiryOutcome, type DisconnectResult, type HostHandoffOutcome, type TransferHostResult } from './RoomManager.js';
 export {
   setupLobbyHandlers,
+  emitExpiry,
   returnRoomToLobby,
   type LobbyCallbacks,
   type LobbyHandlerOptions,
@@ -84,5 +85,5 @@ export { scheduleAbsentTurn, ABSENT_TURN_SLOT, type AbsentTurnPolicy } from './a
 
 export { allowSocketRequest, RATE_LIMIT_MESSAGE } from './rateLimit.js';
 export { setupFatalProcessHandlers } from './processSafety.js';
-export { createTurnDriver } from './turnDriver.js';
+export { createTurnDriver, createPersistentTurnDriver, validSeatSnapshot, validTurnSnapshot } from './turnDriver.js';
 export { scheduleGameDeadline } from './gameDeadline.js';

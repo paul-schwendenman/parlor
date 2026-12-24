@@ -1,5 +1,5 @@
 import {
-  createTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
+  createPersistentTurnDriver, defineGame, hasExactKeys, invalid, RoomManager, valid, validateByType,
   type PlayerContext, type TypedGameDefinition,
 } from '@parlor/multiplayer';
 import { YahtzeeEngine } from './engine.js';
@@ -7,16 +7,13 @@ import { yahtzeeMeta } from './meta.js';
 import { DICE_COUNT, isCategory } from './rules.js';
 import type { YahtzeeAction } from './types.js';
 
-const drive = createTurnDriver<YahtzeeEngine>('yahtzee-step', 700, (state) => state.revealing ? state.revealDelay : undefined);
+export { YahtzeeEngine };
+
+const { commit, hooks } = createPersistentTurnDriver<YahtzeeEngine>('yahtzee-step', 700, (state) => state.revealing ? state.revealDelay : undefined);
 
 function act(game: PlayerContext<YahtzeeEngine>, action: YahtzeeAction) {
   game.state.act(game.playerId, action);
-  drive(game);
-}
-
-function connected(game: PlayerContext<YahtzeeEngine>, value: boolean) {
-  game.state.setConnected(game.playerId, value);
-  drive(game);
+  commit(game, 'player-move', game.playerId, action);
 }
 
 const game: TypedGameDefinition<'yahtzee', YahtzeeEngine> = {
@@ -39,10 +36,7 @@ const game: TypedGameDefinition<'yahtzee', YahtzeeEngine> = {
   getPlayerView: (state, id) => state.view(id),
   getSpectatorView: (state) => state.view(),
   isGameOver: (state) => state.currentPhase === 'game-over',
-  onGameStart: drive,
-  onPlayerDisconnect: (game) => connected(game, false),
-  onPlayerRemoved: (game) => connected(game, false),
-  onPlayerReconnect: (game) => connected(game, true),
+  ...hooks,
   onRoomDestroyed: () => undefined,
 };
 
