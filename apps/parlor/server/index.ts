@@ -1,8 +1,8 @@
 import express from 'express';
 import { createServer } from 'http';
 import { fileURLToPath } from 'node:url';
-import { openRoomSnapshots } from '../src/lib/server/db/roomSnapshots.js';
-import { RoomManager, emitExpiry, createSocketServer, registerHealthCheck, setupFatalProcessHandlers, setupGracefulShutdown } from '@parlor/multiplayer';
+import { openRoomSnapshots, restoreRooms } from '../src/lib/server/db/roomSnapshots.js';
+import { RoomManager, createSocketServer, registerHealthCheck, setupFatalProcessHandlers, setupGracefulShutdown } from '@parlor/multiplayer';
 import { handler } from '../build/handler.js';
 import { setupParlorSocketHandlers } from '../src/lib/server/socketServer.js';
 
@@ -31,18 +31,7 @@ if (databasePath) {
       try { store.delete(room, change); } catch (error) { fatalWrite(error, room.code); }
     },
   };
-  for (const { room, install, callbacks } of store.loadAll()) {
-    const roomCallbacks = callbacks(rooms, io);
-    const closeRoom = () => {
-      io.to(room.code).emit('room:closed', room.code);
-      io.in(room.code).socketsLeave(room.code);
-    };
-    rooms.restoreRoom(room, (outcome) => {
-      if (outcome.roomDestroyed) closeRoom();
-      emitExpiry(io, rooms, outcome, roomCallbacks);
-    }, closeRoom);
-    install(rooms, room.code);
-  }
+  restoreRooms(store, rooms, io);
   store.prune();
   setInterval(() => {
     try { store.prune(); } catch (error) { console.error('[room-persistence] history prune failed', error); }

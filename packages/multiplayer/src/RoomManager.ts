@@ -299,7 +299,7 @@ export class RoomManager {
       clearTimeout(pending);
       this.emptyRoomTimers.delete(room.code);
     }
-    if (!room.sharedScreen || this.rooms.get(room.code) !== room || this.hasHumans(room)) return;
+    if (this.draining || !room.sharedScreen || this.rooms.get(room.code) !== room || this.hasHumans(room)) return;
     const delay = room.spectators.size > 0 ? this.unclaimedScreenMs : this.graceMs;
     const timer = setTimeout(() => {
       this.emptyRoomTimers.delete(room.code);

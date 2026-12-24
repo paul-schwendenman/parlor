@@ -176,12 +176,50 @@ Before applying the recovery manifests, check `kubectl get storageclass` for a
 default class that supports SQLite file locking and durable writes. Apply
 `k8s/pvc.yaml` along with the deployment. Check that `parlor-data` is bound
 after the pod is scheduled and that the running app can write to `/data`.
+The default `local-path` class on donnie uses `WaitForFirstConsumer`, so a
+pending claim is expected until Kubernetes schedules the pod. Check the
+claim and the database after rollout with the following commands.
+
+```bash
+kubectl -n parlor get pvc parlor-data
+kubectl -n parlor exec deployment/parlor -- test -w /data
+kubectl -n parlor exec deployment/parlor -- test -w /data/parlor.sqlite
+```
+
+Start a test game, make a move and replace the pod during the rollout
+window. Reconnect within 60 seconds and verify the move survived.
 A node-local volume covers pod replacement on that node. Recovery after disk
 or node loss depends on the provisioner and backups.
 
 The app migrates the database on startup. Use an image that supports all games
 with active snapshots on the volume when rolling back. For local server testing, set
 `PARLOR_DB_PATH` to a writable SQLite file path before starting the built app.
+
+### Rejected snapshots
+
+Startup moves invalid or unsupported snapshots into `quarantined_room_snapshots`
+and logs the room code, revision, format version and reason. If rooms claim the
+same human seat, the most recently updated valid room takes priority. A failed
+database operation rolls back the move and stops startup. Healthy rooms can
+resume after a successful quarantine.
+
+Quarantine retains the original snapshot, including private game state and
+reconnect tokens, for 14 days from rejection. Restrict access to the database
+and backups. Review metadata on a consistent backup before attempting recovery.
+A room code may have been reused, so identify the match by its ID and revision.
+
+```sql
+SELECT room_code, match_id, revision, format_version, reason, quarantined_at_ms
+FROM quarantined_room_snapshots
+ORDER BY quarantined_at_ms DESC;
+```
+
+Older seated Hearts, Spades and Euchre rooms resume with empty logs if the
+older format omitted them. Rooms with a separate legacy display host cannot
+automatically transfer that host's identity to a player.
+
+### Audit history
+
 History contains private cards and is kept for 14 days. Inspect an authorized
 consistent SQLite backup using a client with bound parameters:
 

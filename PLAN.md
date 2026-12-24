@@ -28,20 +28,31 @@ Working notes for branch `game-restart-recovery` and draft PR
 - Only started or finished games are saved. Lobbies and ballots are not.
 - After a restart, players have 60 seconds to reconnect.
 
+## Pre-merge checks (2026-12-23)
+
+- Read-only checks on donnie found no Parlor PVC or associated PV. The running
+  deployment mounts only `/tmp`. The default `local-path` class uses ext4 and
+  waits for the first consumer before binding.
+- Older seated Hearts, Spades and Euchre rooms can resume with empty hand logs.
+  Unreadable snapshots move to quarantine for 14 days. See `k8s/README.md`.
+- Verified the shared-screen disconnect sequence during shutdown and the
+  `room:closed` notification after restored rooms are abandoned.
+- Passed 540 app tests, 256 multiplayer tests and 11 shared-screen browser tests.
+  The built server passed a two-start SQLite quarantine and health check.
+
 ## Before merging
 
-1. **Check production storage.** Follow "Game recovery and audit history" in `k8s/README.md`:
-   the default storage class must support SQLite locking and durable writes, `parlor-data` must
-   bind, and the app must be able to write to `/data`.
-2. **Check for an existing database.** Snapshots written before the merge do not load, and the
-   server will not start with one. If the Hearts pilot ever used the cluster volume, add a
-   fallback or clear the old data (look at it first). Locally, use a new database file.
-3. **Decide what one bad snapshot should do.** `loadAll()` throws on the first invalid row, so a
-   single bad room stops the whole server from starting. Suggested: log and set aside that room,
-   then restore the rest.
-4. **Add two missing tests:** draining clears the empty shared-screen timers, and an abandoned
-   restored shared-screen room sends `room:closed`.
-5. Update the PR description, delete this file, and mark the PR ready.
+Review and publish the local branch changes, update draft PR #12, check CI,
+delete this handoff file and mark the PR ready.
+
+## Draft PR summary
+
+- Restore started and finished games across server restarts for all 29 games.
+  Players have 60 seconds to reclaim their seats.
+- Save moves and resulting game state together in SQLite. Keep audit history
+  for 14 days and isolate invalid snapshots so healthy rooms can resume.
+- Use a single replica with a Recreate rollout and a persistent data volume.
+  Verify binding, SQLite writes and pod replacement during rollout.
 
 ## Deploying
 

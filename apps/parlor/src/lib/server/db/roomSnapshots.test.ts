@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { Server } from 'socket.io';
 import { io, type Socket } from 'socket.io-client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { heartsDefinition, HeartsEngine } from '@parlor/hearts/server-definition';
 import { OhHellEngine } from '@parlor/oh-hell/server-definition';
 import { SpadesEngine } from '@parlor/spades/server-definition';
@@ -41,20 +41,16 @@ import { RoomManager, type AppServer } from '@parlor/multiplayer';
 import { setupParlorSocketHandlers } from '../socketServer.js';
 import { catalog } from '../../games/catalog.js';
 import { gameRecovery } from './gameRecovery.js';
-import { openRoomSnapshots } from './roomSnapshots.js';
+import { openRoomSnapshots, restoreRooms } from './roomSnapshots.js';
 
 const migrations = fileURLToPath(new URL('../../../../drizzle', import.meta.url));
 
-async function start(path: string) {
+async function start(path: string, rooms = new RoomManager()) {
   const store = openRoomSnapshots(path, migrations, 'test-build');
-  const rooms = new RoomManager();
   rooms.persistence = store;
-  for (const { room, install } of store.loadAll()) {
-    rooms.restoreRoom(room, () => undefined);
-    install(rooms, room.code);
-  }
   const http = createServer();
   const server: AppServer = new Server(http);
+  restoreRooms(store, rooms, server);
   setupParlorSocketHandlers(server, rooms);
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
@@ -109,7 +105,9 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
       .toEqual({ ok: true });
     await app.close();
     app = undefined;
-    audit.exec("UPDATE room_snapshots SET snapshot_json = json_remove(snapshot_json, '$.gameId')");
+    // The pilot predated the game ID, shared screens, play history and hand log.
+    audit.exec(`UPDATE room_snapshots SET snapshot_json = json_remove(snapshot_json,
+      '$.gameId', '$.sharedScreen', '$.playHistory', '$.game.hands', '$.game.log', '$.game.seq', '$.players[0].tone')`);
 
     app = await start(path);
     const view = new Promise<Parameters<ServerToClientEvents['game:state']>[0]>((resolve) => {
@@ -182,7 +180,9 @@ it('restores a committed pass and its pending bot work through a new Socket.IO s
   }
 }, 12000);
 
-it.each(['spades', 'euchre', 'oh-hell'] as const)('restores %s private views and resumes a pending bot action', async (gameId) => {
+it.each([
+  ['spades', false], ['euchre', false], ['oh-hell', false], ['spades', true], ['euchre', true],
+] as const)('restores %s private views and resumes a pending bot action (legacy %s)', async (gameId, legacy) => {
   const directory = mkdtempSync(join(tmpdir(), `parlor-${gameId}-`));
   const path = join(directory, 'parlor.sqlite');
   const audit = new Database(path);
@@ -203,6 +203,10 @@ it.each(['spades', 'euchre', 'oh-hell'] as const)('restores %s private views and
     if (before.gameId !== gameId) throw new Error(`Expected ${gameId} view`);
     await app.close();
     app = undefined;
+    if (legacy) {
+      audit.exec(`UPDATE room_snapshots SET snapshot_json = json_remove(snapshot_json,
+        '$.sharedScreen', '$.playHistory', '$.game.hands', '$.game.log', '$.game.seq')`);
+    }
 
     app = await start(path);
     const restored = new Promise<Parameters<ServerToClientEvents['game:state']>[0]>((resolve) => {
@@ -217,7 +221,7 @@ it.each(['spades', 'euchre', 'oh-hell'] as const)('restores %s private views and
     expect(after.view.activePlayerId).toBe(before.view.activePlayerId);
     expect(after.view.players).toEqual(before.view.players);
     expect(before.view.log).not.toEqual([]);
-    expect(after.view.log).toEqual(before.view.log);
+    expect(after.view.log).toEqual(legacy ? [] : before.view.log);
     expect(app.rooms.getRoom(seat.roomCode)?.playHistory).toEqual([gameId]);
     const firstBotMove = audit.prepare(`
       SELECT actor_id, state_json, details_json FROM room_snapshot_history
@@ -351,7 +355,7 @@ it.each([
   expect(JSON.parse(JSON.stringify(Engine.restore(saved).snapshot()))).toEqual(saved);
 });
 
-it('restores a shared-screen room as one', async () => {
+it('sends room:closed when a restored shared screen is abandoned', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'parlor-screen-'));
   const path = join(directory, 'parlor.sqlite');
   let app: Awaited<ReturnType<typeof start>> | undefined;
@@ -366,8 +370,14 @@ it('restores a shared-screen room as one', async () => {
     expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
     await app.close();
     app = undefined;
-    app = await start(path);
+    app = await start(path, new RoomManager(500, undefined, undefined, 50));
     expect(app.rooms.getRoom(roomCode)).toMatchObject({ sharedScreen: true, playHistory: ['oh-hell'] });
+    const closed = vi.fn();
+    app.socket.on('room:closed', closed);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:spectate', roomCode)).toBe(true);
+    await expect.poll(() => closed.mock.calls, { timeout: 2500 }).toEqual([[roomCode]]);
+    expect(app.rooms.getRoom(roomCode)).toBeUndefined();
+    expect(app.store.position(roomCode)).toBeUndefined();
   } finally {
     await app?.close();
     rmSync(directory, { recursive: true, force: true });
@@ -1156,4 +1166,70 @@ it('rejects invalid scoresheets, dice and bot deadlines', () => {
   const booty = new BootyDiceEngine(seats.map(p => createBootyDicePlayer(p.id, p.name, true)), 'TEST').snapshot();
   booty.botTurn = { step: 'roll', due: NaN, expires: Date.now() };
   expect(() => BootyDiceEngine.restore(booty)).toThrow();
+});
+
+it('isolates rejected rows once, preserves the newest valid room and never logs private state', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-quarantine-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host');
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', 'quixx')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    await app.close();
+    app = undefined;
+    const copy = audit.prepare(`INSERT INTO room_snapshots
+      (room_code, match_id, format_version, revision, updated_at_ms, snapshot_json)
+      SELECT ?, ?, ?, revision, updated_at_ms + ?, COALESCE(?, snapshot_json)
+      FROM room_snapshots WHERE room_code = ?`);
+    const bad = JSON.stringify({ gameId: 'quixx', game: { private: host.reconnectToken } });
+    copy.run('invalid', 'bad', 1, 2, bad, host.roomCode);
+    copy.run('future', 'future', 99, 1, null, host.roomCode);
+    copy.run('duplicate', 'old', 1, -1, null, host.roomCode);
+    app = await start(path);
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect',
+      host.roomCode, host.playerId, host.reconnectToken)).toBe(true);
+    expect(app.store.position('invalid')).toBeUndefined();
+    const rejected = audit.prepare('SELECT reason, snapshot_json FROM quarantined_room_snapshots ORDER BY id');
+    expect(rejected.all()).toEqual([
+      { reason: 'invalid-snapshot', snapshot_json: bad },
+      { reason: 'unsupported-version', snapshot_json: expect.any(String) },
+      { reason: 'duplicate-seat', snapshot_json: expect.any(String) },
+    ]);
+    expect(app.store.loadAll().map(({ room }) => room.code)).toEqual([host.roomCode]);
+    expect(rejected.all()).toHaveLength(3);
+    expect(warn.mock.calls.filter(([message]) => message === '[room-persistence] quarantined snapshot')).toHaveLength(3);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(host.reconnectToken);
+    app.store.prune(Date.now() + 15 * 24 * 60 * 60 * 1000);
+    expect(rejected.all()).toEqual([]);
+  } finally {
+    warn.mockRestore();
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('rolls back quarantine and fails startup if the rejected revision cannot be moved', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-quarantine-'));
+  const path = join(directory, 'parlor.sqlite');
+  const store = openRoomSnapshots(path, migrations, 'test-build');
+  const audit = new Database(path);
+  try {
+    audit.exec(`INSERT INTO room_snapshots VALUES ('FAIL', 'bad', 1, 1, 1, '{}');
+      CREATE TRIGGER fail_move BEFORE DELETE ON room_snapshots
+      BEGIN SELECT RAISE(ABORT, 'delete failed'); END`);
+    expect(() => store.loadAll()).toThrow();
+    expect(audit.prepare('SELECT room_code FROM room_snapshots').all()).toEqual([{ room_code: 'FAIL' }]);
+    expect(audit.prepare('SELECT * FROM quarantined_room_snapshots').all()).toEqual([]);
+  } finally {
+    store.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

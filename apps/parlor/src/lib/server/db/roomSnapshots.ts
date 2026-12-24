@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { gameRecovery } from './gameRecovery.js';
-import type { GameRoom, RoomChange } from '@parlor/multiplayer';
-import { roomHistory, roomSnapshots } from './schema.js';
+import { emitExpiry, type AppServer, type GameRoom, type RoomChange, RoomManager } from '@parlor/multiplayer';
+import { quarantinedSnapshots, roomHistory, roomSnapshots } from './schema.js';
 
 const FORMAT_VERSION = 1;
 const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
@@ -35,10 +35,20 @@ function decode(row: typeof roomSnapshots.$inferSelect) {
   // Existing Hearts snapshots predate the game identifier.
   const codec = gameRecovery(Object.hasOwn(snapshot, 'gameId') ? snapshot.gameId : 'hearts');
   if (!codec) throw new Error('Unsupported snapshot game');
+  // The pre-merge card games had neither a play history nor a hand log.
+  // A separate display host cannot be converted into a seated host safely.
+  if (!Object.hasOwn(snapshot, 'sharedScreen') && !Object.hasOwn(snapshot, 'playHistory') &&
+      !Object.hasOwn(snapshot, 'displayHost') && ['hearts', 'spades', 'euchre'].includes(codec.meta.id)) {
+    snapshot.sharedScreen = false;
+    snapshot.playHistory = [codec.meta.id];
+    snapshot.players.forEach((player, index) => { player.tone ??= index; });
+    snapshot.game = { hands: [], log: [], seq: 0, ...(snapshot.game as object) };
+  }
   const { engine, install } = codec.decode(snapshot.game);
   const players = new Map(snapshot.players.map((player) => {
     if (typeof player.id !== 'string' || typeof player.name !== 'string' ||
-        typeof player.isBot !== 'boolean' || typeof player.isReady !== 'boolean') {
+        typeof player.isBot !== 'boolean' || player.isBot !== RoomManager.isBotPlayer(player.id) ||
+        typeof player.isReady !== 'boolean') {
       throw new Error('Invalid saved player');
     }
     return [player.id, player] as const;
@@ -105,11 +115,47 @@ export function openRoomSnapshots(path: string, migrationsFolder: string, buildV
 
   return {
     loadAll() {
-      return db.select().from(roomSnapshots).all().map((row) => {
-        const restored = decode(row);
-        versions.set(row.roomCode, { matchId: row.matchId, revision: row.revision });
-        return restored;
-      });
+      const rooms: ReturnType<typeof decode>[] = [];
+      const claimed = new Set<string>();
+      // Prefer the most recently committed room if two rows claim the same human.
+      const rows = db.select().from(roomSnapshots)
+        .orderBy(desc(roomSnapshots.updatedAtMs), roomSnapshots.roomCode).all();
+      for (const row of rows) {
+        let restored: ReturnType<typeof decode> | undefined;
+        let reason = 'invalid-snapshot';
+        try {
+          restored = decode(row);
+        } catch {
+          // Engine and JSON errors can contain private data. Log only metadata.
+          if (row.formatVersion !== FORMAT_VERSION) reason = 'unsupported-version';
+        }
+        if (restored) {
+          const ids = [...restored.room.reconnectTokens.keys()];
+          if (!ids.some(id => claimed.has(id))) {
+            for (const id of ids) claimed.add(id);
+            versions.set(row.roomCode, { matchId: row.matchId, revision: row.revision });
+            rooms.push(restored);
+            continue;
+          }
+          reason = 'duplicate-seat';
+        }
+
+        // Free the room code only if the rejected revision was safely preserved.
+        // Database errors still abort startup.
+        db.transaction((tx) => {
+          tx.insert(quarantinedSnapshots).values({ ...row, reason, quarantinedAtMs: Date.now() }).run();
+          const result = tx.delete(roomSnapshots).where(and(
+            eq(roomSnapshots.roomCode, row.roomCode), eq(roomSnapshots.matchId, row.matchId),
+            eq(roomSnapshots.revision, row.revision),
+          )).run();
+          if (result.changes !== 1) throw new Error('Stale room snapshot during quarantine');
+        });
+        versions.delete(row.roomCode);
+        console.warn('[room-persistence] quarantined snapshot', {
+          roomCode: row.roomCode, revision: row.revision, formatVersion: row.formatVersion, reason,
+        });
+      }
+      return rooms;
     },
     has: (room: GameRoom) => versions.has(room.code),
     position: (roomCode: string) => versions.get(roomCode),
@@ -157,8 +203,24 @@ export function openRoomSnapshots(path: string, migrationsFolder: string, buildV
       versions.delete(room.code);
     },
     prune(now = Date.now()) {
+      db.delete(quarantinedSnapshots).where(lt(quarantinedSnapshots.quarantinedAtMs, now - RETENTION_MS)).run();
       db.delete(roomHistory).where(lt(roomHistory.committedAtMs, now - RETENTION_MS)).run();
     },
     close: () => connection.close(),
   };
+}
+
+export function restoreRooms(store: ReturnType<typeof openRoomSnapshots>, rooms: RoomManager, io: AppServer) {
+  for (const { room, install, callbacks } of store.loadAll()) {
+    const roomCallbacks = callbacks(rooms, io);
+    const closeRoom = () => {
+      io.to(room.code).emit('room:closed', room.code);
+      io.in(room.code).socketsLeave(room.code);
+    };
+    rooms.restoreRoom(room, (outcome) => {
+      if (outcome.roomDestroyed) closeRoom();
+      emitExpiry(io, rooms, outcome, roomCallbacks);
+    }, closeRoom);
+    install(rooms, room.code);
+  }
 }
