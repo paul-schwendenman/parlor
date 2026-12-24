@@ -447,6 +447,29 @@ it.each(turnGames)('rejects corrupt dice and deadlines in %s', (_, Engine) => {
   expect(() => Engine.restore({ ...saved, pendingAt: 'later' })).toThrow(/snapshot/);
 });
 
+it.each([[3, 'first-roll', null], [1, 'game-over', 'a']] as const)(
+  "resumes a Can't Stop claim after restart when %i columns win", (goal, phase, winnerId) => {
+    const game = new CantStopEngine(seats, () => 0, { goal });
+    game.act('a', { type: 'roll' });
+    game.act('a', { type: 'place', columns: [2, 2] });
+    game.act('a', { type: 'roll' });
+    game.act('a', { type: 'place', columns: [2] });
+    game.act('a', { type: 'stop' });
+    expect(game.currentPhase).toBe('claimed');
+    const saved = JSON.parse(JSON.stringify(game.snapshot()));
+    const restored = CantStopEngine.restore(saved);
+    expect(restored.view('a')).toEqual(game.view('a'));
+    expect(restored.view().log).toEqual([{ seq: 1, kind: 'stop', playerId: 'a', rolls: 2, moved: [2], claimed: [2] }]);
+    for (const broken of [
+      { runners: { 7: 1 } }, { claimedBy: {} }, { turnRolls: 0 }, { seq: 5 },
+      { log: [{ ...saved.log[0], playerId: 'nobody' }] }, { log: [{ ...saved.log[0], claimed: [13] }] },
+      { seats: saved.seats.map((seat: object) => ({ ...seat, busts: -1 })) },
+    ]) expect(() => CantStopEngine.restore({ ...saved, ...broken }), JSON.stringify(broken)).toThrow(/snapshot/);
+    restored.advanceReveal();
+    expect(restored.view()).toMatchObject({ phase, winnerId, claimedBy: { 2: 'a' } });
+    expect(CantStopEngine.restore(restored.snapshot()).view()).toEqual(restored.view());
+  });
+
 it.each(turnGames)('round-trips every step through the final score in %s', (_, Engine) => {
   let seed = 1;
   const engine = new Engine(seats.map((seat) => ({ ...seat, bot: true })), (max) => {

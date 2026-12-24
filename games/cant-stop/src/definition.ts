@@ -9,7 +9,7 @@ import type { CantStopAction } from './types.js';
 
 export { CantStopEngine };
 
-const { commit, hooks } = createPersistentTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2000 : undefined);
+const { commit, hooks } = createPersistentTurnDriver<CantStopEngine>('cant-stop-step', 700, (state) => state.revealing ? 2600 : undefined);
 
 function act(game: PlayerContext<CantStopEngine>, action: CantStopAction) {
   game.state.act(game.playerId, action);

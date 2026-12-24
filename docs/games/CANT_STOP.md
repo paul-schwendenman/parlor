@@ -10,7 +10,7 @@ A push-your-luck race up eleven columns numbered 2–12. On your turn you roll f
 |---|---|
 | Players | 2–4 (bots can fill seats) |
 | Time | 15–30 min |
-| Display mode | `peer` (everyone on their own device). Parlor has no Jackbox (shared screen) mode yet: `GameMeta.displayModes` allows `'jackbox'`, but nothing renders it. The old draft's TV/phone split is deferred (§11). The board has to work on a 390px phone. |
+| Display mode | `peer` and `jackbox`. Every phone keeps the full board, which has to work at 390px; a shared screen can show the table too (§8, Shared screen). |
 | Hidden info | None. All views are the same apart from `you`/`canAct`. |
 | Why Parlor | Readable in one roll for children and grandparents alike. Every turn has table-wide tension ("stop!"). Turns are short. The board makes a strong shelf-defining visual. It also gives Farkle a "Roll / Stop" pattern to reuse later. |
 
@@ -206,7 +206,7 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 | `stop` | `hasExactKeys(['type'])` | phase `deciding`; `canStop` | Commit runners to markers; claim topped columns (remove others' markers in those columns); win check; else advance seat, reset runners/dice/lastMove, `turn++`, `first-roll`. |
 
 **Timing / reveals (`definition.ts` `drive`, copy Hearts):**
-- `busted` → `advanceReveal()` after **2000 ms** (the dice and the stranded runners stay visible).
+- `busted` → `advanceReveal()` after **2600 ms** (the dice and the stranded runners stay visible).
 - Bot / stand-in steps every **700 ms**, slower than Hearts' 400 ms so humans can follow roll → choose → roll. Recompute `automaticMove()` inside the callback.
 - No reveal phase for Stop. The client animates the commit from the view diff.
 - Stop on a fresh roll isn't possible: you can't stop in `choosing`, because a usable roll has to be used.
@@ -239,59 +239,33 @@ All turn-based. Only the active seat may act (`GameRuleError('It is not your tur
 
 ## 8. Board UI
 
-**Surface:** the board is a **linen** block (2.5px ink outline, 18px corners). The shelf colour is **linen**, shared with Kings Corner. It is the only neutral option: clay, felt, mustard, and ink are all seat colours, so markers in those colours must read against the board. The next shelf neighbour is Oh Hell (mustard), so neighbouring blocks still differ.
+**Reworked 2026-12-23** after a critique of the first version. This describes what ships.
 
-**Columns:** **bottom-aligned** columns, so the silhouette is a stepped peak at 7 and progress reads as "up". Each column is a stack of paper cells with an ink outline. Its number sits in a pill under the base (Nunito 900), and the top cell has a flag notch.
-- **Markers:** each seat has a **fixed corner** of the cell (seat 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right), drawn as a seat-tone dot with an ink ring. The fixed position is a non-colour cue.
-- **Runner:** a white disc, larger, with a 2.5px ink outline, centred over the markers. When it's at the top of its column it wears the mustard ring.
-- **Claimed column:** the cells fill solid in the claimer's seat tone and the markers are hidden. A flag in the seat tone sits at the top, and the number pill shows the claimer's initial.
+**Board:** `ColumnBoard.svelte`, shared by phones and the shared screen, so a column looks the same everywhere. Paper columns stand on felt as a stepped peak. Its row height comes from `--row`, sized so the board and controls fit the screen together.
+- **Markers:** a disc in the seat colour with the player's initial. Players sharing a space split it into bands of their colours, always in seat order, and a runner there shrinks so the bands show either side. Letters are left out where they would be too small to read.
+- **Runners:** cream discs that slide up their column, mustard at the top. Spaces climbed this turn are tinted in the player's colour. On a bust the runners fall and the tint drains.
+- **A claim is held on show** (phase `claimed`, 2.6s, like a bust) with "You claimed 7!" and the count, before the turn passes or the game ends. A bust is announced once the dice have landed.
+- **Claimed column:** a banner in the claimer's colour with their name running up it. The column number stays.
+- **Corners of the peak:** spare runners on the left, the four dice on the right.
 
-**Phone (390px, 16px gutters → 358px):** 11 columns × 28px plus 10 × 4px gaps = 348px. Cells are 28×22, so column 7 is 13×22 + gaps ≈ 320px tall. No scroll, no zoom.
+**Controls:** one dock, stuck to the bottom of a phone. From 700px wide the board takes the full height and the banner, seats, dock and latest turns stack beside it; a phone on its side uses the same layout. It keeps one height through a player's turn, so nothing jumps.
+- **Choosing:** one tile per different pair of totals. Tapping a tile only selects and previews it; a separate Move button confirms. If only one move fits, it starts selected. Each pair shows its dice with their total below, and a total that can't be used is struck through with the reason. With one runner left, a pairing splits into two buttons with "or" between them.
+- **Stop is always on the left and the next step (Roll or Move) on the right.** For 500ms after a player's own action, and while taps keep coming, taps are ignored, so a repeated tap can't roll or stop by accident.
+- **Roll or stop:** the buttons say what is at stake ("Risk 5 spaces", "Bank 5 spaces", "Claim 7"). Stop becomes the main button whenever a runner is at the top of a column. No odds are shown.
+- **Game over:** the final board stays below the standings, with the winner's columns ringed.
+- **Between turns:** the dock says how the last turn ended.
+- **Keyboard and screen reader:** after each action, focus moves to the next control, and choosing a move moves it to the Move button. A held Enter counts once. The banner reads out the roll and the possible moves.
 
-```
-[ Lid: PARLOR            ?  Leave ]
-[ TurnBanner: Your turn · "Pick a move. Both sums move up." ]
-[ (A)Alex 1⚑ ][ (B)Bot 0 ][ (C)Sam 2⚑ ]   <- SeatChips, horizontal scroll if 4
-+------------ linen board ------------+
-|                 [■]                    |
-|             [ ][ ][ ]                  |
-|          [ ][ ][o][ ][ ]               |  o = white runner
-|  ...   bottom-aligned, peak at 7  ...  |
-| (2)(3)(4)(5)(6)(7)(8)(9)(10)(11)(12)   |
-+----------------------------------------+
-[ dice: ⚂ ⚃ ⚁ ⚄ ]
-[ 3+4 · 2+5   →  7 and 7          ]   <- one row per pairing
-[ 3+2 · 4+5   →  5 and 9          ]
-[ 3+5 · 4+2   →  Move 8 | Move 6 ]   <- split choice: two buttons
-   (an unusable pairing stays as a dimmed row: "Can't use: 8 is claimed")
-          [  ROLL  ]  ( Stop )         <- in 'deciding'
-```
+### Shared screen
 
-**Desktop (≥ 900px):** two columns. On the left, the board at cells 44×34 (column 7 ≈ 480px tall). On the right, a 340px rail: TurnBanner, SeatChips (`wide` rows with "2 columns · 4 markers"), the dice tray (PipDie `--die-size: 56px`), the pairing rows, then Roll/Stop. Between 520 and 900px it is a single column like the phone, with cells 36px.
+`apps/parlor/src/lib/components/watch/CantStopScreen.svelte` (added 2026-12-23).
 
-**Interactions:**
-- **Moves:** each pairing row shows its two dice pairs as small dice and the move button(s).
-  - First tap selects the move (butter) and **previews** it on the board: ghost runners at the destinations, and the target cells wear the mustard ring. The banner reads "Tap 5 and 9 again to move."
-  - Second tap sends `place`. This matches the card games' tap-twice convention.
-  - Tapping a cell on the board is not an input (columns are too thin for reliable taps on a phone).
-  - Unusable pairings stay listed, dimmed, with a reason ("8 is claimed", "No runners left", "6 is at the top").
-- **Roll/Stop:** in `first-roll`, a single shouted **ROLL**. In `deciding`, a shouted **ROLL** plus an outline **Stop** pill.
-  - When `stopWins`, swap them: shouted **STOP AND WIN**, outline "Roll".
-  - When `certainBust`, the Roll pill's hint reads "Every runner is at the top. Rolling will bust."
-  - With `passing: 'block'`, Stop is disabled and its hint says why.
-- **Banner copy:** "Your turn" / "Sam's turn". Details: "Roll to start your turn.", "Pick a move.", "Roll again or stop to lock in your progress.", "Sam busted! No progress this turn.", "Sam claimed 7."
-- **Watching:** others see the same dice and options read-only (no buttons, rows as text), so the table can shout "stop!".
-- **Accessibility:** the board is a `region` "Board". Each column is a list item labelled e.g. "Column 7, 13 spaces: runner on 6; Alex marker 4; Sam marker 2", or "Column 7, claimed by Sam".
-
-**Animations** (moderate; all dropped under `prefers-reduced-motion`):
-
-| Event | Animation |
-|---|---|
-| Roll | Dice tumble about 500 ms, keyed on `rollId`. |
-| Advance | Runner slides up one cell per step, 180 ms each. |
-| Bust | Runners drop down their columns and fade (500 ms). The banner shakes once. |
-| Stop | Runners shrink into seat-tone marker dots (300 ms). |
-| Claim | The column fills bottom-to-top in seat tone (600 ms) and the flag pops at the top. |
+- The board leads: the columns stand on felt as one peak, sized so the whole table fits the screen without scrolling. The call sits in the empty corner on the left, the dice and pairings in the one on the right.
+- Spaces climbed this turn and not locked in are tinted in the player's colour. On a bust the runners fall and the tint drains.
+- A claimed column becomes a banner in the claimer's colour with their name running up it.
+- The slim rail shows the race to three columns and the latest moves (the view's public `log`).
+- The screen never shows the odds of busting. Judging the risk is the game.
+- Phones keep the full board when a screen is watching.
 
 ## 9. Bot AI (`bot.ts`)
 
@@ -376,7 +350,7 @@ This proves roll → place → stop end to end.
 1. **Pre-launch rename:** when Parlor goes public, pick a new name and theme then (per `docs/LEGAL.md`)? Not needed now.
 2. **Certain-bust roll:** keep it legal (faithful, with a warning) or disable Roll when every runner is at the top of its column?
 3. **Bot colours:** allow bot markers in `seatTone(seat)` while the bot's SeatChip avatar stays ink, with a swatch in the chip? Or change the kit so bot avatars use their seat tone?
-4. **Jackbox (TV + phones) mode:** this game is the obvious first one for it, but no infra exists. Ship peer-only now?
+4. **Jackbox (TV + phones) mode:** this game is the obvious first one for it, but no infra exists. Ship peer-only now? **Resolved 2026-12-23:** shipped, see §8 Shared screen.
 5. **Shelf colour:** linen (shared with Kings Corner), or add a sixth shelf colour?
 
 ## 12. Sources
