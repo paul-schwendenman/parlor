@@ -33,6 +33,8 @@ export interface YahtzeeView {
   dice: number[] | null;
   held: boolean[];
   rollId: number;
+  /** The rollId each die last landed on, so kept dice can sit still. */
+  rolledAt: number[];
   rollsUsed: number;
   rollsLeft: number;
   scoreOptions: ScoreOption[];

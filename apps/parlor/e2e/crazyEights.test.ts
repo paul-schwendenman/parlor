@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 /**
  * Plan 3.1b pilot: Crazy Eights is rendered from the `{ gameId, view }` envelope
- * (GameRenderer narrows on `gameId`, no cast). Both seats must see their own
+ * (GameRenderer loads the board for its `gameId`). Both seats must see their own
  * hand and the shared table.
  */
 

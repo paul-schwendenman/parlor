@@ -8,12 +8,15 @@
     mine: boolean;
     title: string;
     detail?: string;
+    /** Read aloud with the banner but not printed: what the table already shows (your dice). */
+    spoken?: string;
   }
 
-  let { mine, title, detail }: Props = $props();
+  let { mine, title, detail, spoken }: Props = $props();
 </script>
 
 <div class="turn" class:mine role="status" aria-live="polite">
+  {#if spoken}<p class="spoken">{spoken}</p>{/if}
   <p class="title">{title}</p>
   {#if detail}<p class="detail">{detail}</p>{/if}
 </div>
@@ -37,6 +40,16 @@
   .turn.mine {
     background: var(--color-forest-deep, #2F5A3E);
     color: var(--color-cream, #FDF6EC);
+  }
+
+  .spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .title {
