@@ -5,11 +5,24 @@ import { AIPlayer } from './ai/AIPlayer.js';
 import { validateLiarsDiceAction } from './validateAction.js';
 import { liarsDiceMeta } from '../../meta.js';
 
+export { LiarsDiceEngine, createPlayer };
+
 type Game = GameContext<LiarsDiceEngine>;
 
 const aiPlayer = new AIPlayer();
 const AI_TURN_TIMEOUT = 30_000;
 const REVEAL_DELAY_MS = 3000;
+
+const running = new WeakSet<object>();
+
+function commit(game: Game, kind: string, actorId?: string, details?: unknown) {
+  if (game.state.currentPhase === 'game-over') {
+    game.state.botTurn = null;
+    game.state.revealAt = null;
+    game.roomManager.finishGame(game.roomCode, game.state);
+  }
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
 
 /**
  * After any change of turn: a bot's turn is scheduled; a disconnected player's
@@ -20,9 +33,18 @@ function driveTurn(game: Game): void {
   const engine = game.state;
   const state = engine.getState();
   const activePlayer = state.players[state.activePlayerIndex];
+  if (engine.revealAt !== null && !state.gameOver) return scheduleNextRound(game);
   if (state.gameOver || state.phase !== 'bidding' || activePlayer.eliminated) return;
   if (activePlayer.isAI) {
-    game.instance.schedule(() => handleAITurn(game), 0, 'bot-turn');
+    const now = Date.now();
+    engine.botTurn ??= { due: now + 1500 + Math.floor(Math.random() * 1000), expires: now + AI_TURN_TIMEOUT };
+    const turn = engine.botTurn;
+    if (!running.has(turn)) {
+      running.add(turn);
+      game.instance.schedule(() => {
+        if (engine.botTurn === turn) return handleAITurn(game);
+      }, 0, 'bot-turn');
+    }
     return;
   }
 
@@ -33,8 +55,14 @@ function driveTurn(game: Game): void {
     },
     isAbsent: (playerId) => engine.isAbsent(playerId),
     anyonePresent: () => engine.hasPresentPlayer(),
-    takeTurn: (playerId) => standInTurn(game, playerId),
-    afterTurn: () => driveTurn(game),
+    takeTurn: (playerId) => {
+      const moved = standInTurn(game, playerId);
+      if (moved) {
+        driveTurn(game);
+        commit(game, 'stand-in-move', playerId);
+      }
+      return moved;
+    },
   });
 }
 
@@ -42,14 +70,17 @@ function driveTurn(game: Game): void {
 function scheduleNextRound(game: Game): void {
   const engine = game.state;
   if (engine.getState().gameOver) return;
+  engine.revealAt ??= Date.now() + REVEAL_DELAY_MS;
   const round = engine.getState().round;
   game.instance.schedule(() => {
     const state = engine.getState();
     if (state.round !== round || state.gameOver) return;
+    engine.revealAt = null;
     engine.startNextRound();
-    game.broadcast();
     driveTurn(game);
-  }, REVEAL_DELAY_MS, 'round-reveal');
+    commit(game, 'next-round');
+    game.broadcast();
+  }, Math.max(0, engine.revealAt - Date.now()), 'round-reveal');
 }
 
 async function handleAITurn(game: Game): Promise<void> {
@@ -58,8 +89,10 @@ async function handleAITurn(game: Game): Promise<void> {
   const activePlayer = state.players[state.activePlayerIndex];
   if (state.gameOver || state.phase !== 'bidding' || !activePlayer.isAI || activePlayer.eliminated) return;
 
+  const turn = engine.botTurn;
+  if (!turn) return;
   function canAct(): boolean {
-    if (!instance.isCurrent()) return false;
+    if (!instance.isCurrent() || engine.botTurn !== turn) return false;
     const current = engine.getState();
     return !current.gameOver && current.phase === 'bidding' && current.round === state.round
       && current.currentBid === state.currentBid
@@ -71,32 +104,42 @@ async function handleAITurn(game: Game): Promise<void> {
     onBid: (quantity, faceValue) => {
       if (signal.aborted || !canAct()) return;
       engine.placeBid(activePlayer.id, quantity, faceValue);
-      game.broadcast();
+      engine.botTurn = null;
       driveTurn(game);
+      commit(game, 'bot-move', activePlayer.id, { type: 'bid', quantity, faceValue });
+      game.broadcast();
     },
     onChallenge: () => {
       if (signal.aborted || !canAct()) return;
       engine.challenge(activePlayer.id);
-      game.broadcast();
+      engine.botTurn = null;
       scheduleNextRound(game);
+      commit(game, 'bot-move', activePlayer.id, { type: 'challenge' });
+      game.broadcast();
     },
     onSpotOn: () => {
       if (signal.aborted || !canAct()) return;
       engine.spotOn(activePlayer.id);
-      game.broadcast();
+      engine.botTurn = null;
       scheduleNextRound(game);
+      commit(game, 'bot-move', activePlayer.id, { type: 'spot-on' });
+      game.broadcast();
     },
-  }, signal, instance), AI_TURN_TIMEOUT);
+  }, signal, instance, Math.max(0, turn.due - Date.now())), Math.max(0, turn.expires - Date.now()));
 
   if (outcome !== 'timed-out' || !canAct()) return;
   if (engine.getState().currentBid) {
     engine.challenge(activePlayer.id);
-    game.broadcast();
+    engine.botTurn = null;
     scheduleNextRound(game);
+    commit(game, 'bot-move', activePlayer.id, { type: 'challenge' });
+    game.broadcast();
   } else {
     engine.placeBid(activePlayer.id, 1, 2);
-    game.broadcast();
+    engine.botTurn = null;
     driveTurn(game);
+    commit(game, 'bot-move', activePlayer.id, { type: 'bid', quantity: 1, faceValue: 2 });
+    game.broadcast();
   }
 }
 
@@ -131,21 +174,33 @@ export const liarsDiceGame: TypedGameDefinition<'liars-dice', LiarsDiceEngine> =
     new LiarsDiceEngine(players.map((p) => createPlayer(p.id, p.name, p.isBot)), roomCode),
 
   // If the first player is a bot, start its turn.
-  onGameStart: driveTurn,
+  beforeFirstBroadcast: (game) => {
+    driveTurn(game);
+    commit(game, 'initial-deal');
+  },
 
   actions: {
     bid: (game, action) => {
       game.state.placeBid(game.playerId, action.quantity, action.faceValue);
       driveTurn(game);
+      commit(game, 'player-move', game.playerId, action);
     },
-    challenge: (game) => game.state.challenge(game.playerId),
-    'spot-on': (game) => game.state.spotOn(game.playerId),
-    nextRound: (game) => {
+    challenge: (game, action) => {
+      game.state.challenge(game.playerId);
+      commit(game, 'player-move', game.playerId, action);
+    },
+    'spot-on': (game, action) => {
+      game.state.spotOn(game.playerId);
+      commit(game, 'player-move', game.playerId, action);
+    },
+    nextRound: (game, action) => {
       // Any player at the table (eliminated players included, they still see
       // the reveal) may advance, but only from a reveal phase; the engine checks both.
       game.state.requestNextRound(game.playerId);
+      game.state.revealAt = null;
       game.instance.cancel('round-reveal');
       driveTurn(game);
+      commit(game, 'player-move', game.playerId, action);
     },
   },
 
@@ -159,11 +214,13 @@ export const liarsDiceGame: TypedGameDefinition<'liars-dice', LiarsDiceEngine> =
     game.state.setConnected(game.playerId, false);
     standInTurn(game, game.playerId);
     driveTurn(game);
+    commit(game, 'seat-disconnected', game.playerId);
   },
   onPlayerReconnect: (game) => {
     game.state.setConnected(game.playerId, true);
     // Stand-ins pause while nobody is connected; a return resumes them.
     driveTurn(game);
+    commit(game, 'player-connected', game.playerId);
   },
 
   // The seat is gone for good: it is eliminated with its dice, and the last
@@ -171,6 +228,7 @@ export const liarsDiceGame: TypedGameDefinition<'liars-dice', LiarsDiceEngine> =
   onPlayerRemoved: (game) => {
     game.state.forfeit(game.playerId);
     driveTurn(game);
+    commit(game, 'player-removed', game.playerId);
   },
 
   // Bot turns and the reveal timer live on the game instance, which the core

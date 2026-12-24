@@ -1,3 +1,6 @@
+import { LiarsDiceEngine, liarsDiceDefinition } from '@parlor/liars-dice/server-definition';
+import { BootyDiceEngine, bootyDiceDefinition } from '@parlor/booty-dice/server-definition';
+import { QuixxEngine, quixxDefinition } from '@parlor/quixx/server-definition';
 import { KingsCornerEngine, kingsCornerDefinition } from '@parlor/kings-corner/server-definition';
 import { CrazyEightsEngine, crazyEightsDefinition } from '@parlor/crazy-eights/server-definition';
 import { CoupEngine, coupDefinition } from '@parlor/coup/server-definition';
@@ -54,6 +57,9 @@ function recovery<State extends RecoverableState, Action, View>(
 }
 
 const games = {
+  'liars-dice': recovery(LiarsDiceEngine, liarsDiceDefinition),
+  'booty-dice': recovery(BootyDiceEngine, bootyDiceDefinition),
+  'quixx': recovery(QuixxEngine, quixxDefinition),
   'kings-corner': recovery(KingsCornerEngine, kingsCornerDefinition),
   'crazy-eights': recovery(CrazyEightsEngine, crazyEightsDefinition),
   coup: recovery(CoupEngine, coupDefinition),

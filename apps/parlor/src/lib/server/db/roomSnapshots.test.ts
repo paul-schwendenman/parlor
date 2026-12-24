@@ -1,3 +1,6 @@
+import { LiarsDiceEngine, createPlayer as createLiarsDicePlayer } from '@parlor/liars-dice/server-definition';
+import { BootyDiceEngine, createPlayer as createBootyDicePlayer } from '@parlor/booty-dice/server-definition';
+import { QuixxEngine } from '@parlor/quixx/server-definition';
 import { KingsCornerEngine } from '@parlor/kings-corner/server-definition';
 import { CrazyEightsEngine } from '@parlor/crazy-eights/server-definition';
 import { CoupEngine } from '@parlor/coup/server-definition';
@@ -36,6 +39,8 @@ import { wordSplitDefinition, WordSplitEngine } from '@parlor/word-split/server-
 import type { GameAction, GameClientEvents, ServerToClientEvents } from '@parlor/game-types';
 import { RoomManager, type AppServer } from '@parlor/multiplayer';
 import { setupParlorSocketHandlers } from '../socketServer.js';
+import { catalog } from '../../games/catalog.js';
+import { gameRecovery } from './gameRecovery.js';
 import { openRoomSnapshots } from './roomSnapshots.js';
 
 const migrations = fileURLToPath(new URL('../../../../drizzle', import.meta.url));
@@ -289,6 +294,10 @@ it.each(['boggle', 'word-split'] as const)('restores the %s deadline and scores 
   }
 });
 
+it('registers restart recovery for every game in the catalog', () => {
+  for (const game of catalog) expect(gameRecovery(game.id)?.meta.id).toBe(game.id);
+});
+
 const seats = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, bot: false }));
 
 it.each([
@@ -310,6 +319,9 @@ it.each([
   ['council-ledger', new CouncilLedgerEngine(seats)],
   ['signal-relay', new SignalRelayEngine(seats)],
   ['coup', new CoupEngine(seats)],
+  ['quixx', new QuixxEngine(seats.map(p => ({ ...p, isBot: false })), 'TEST')],
+  ['booty-dice', new BootyDiceEngine(seats.map(p => createBootyDicePlayer(p.id, p.name)), 'TEST')],
+  ['liars-dice', new LiarsDiceEngine(seats.map(p => createLiarsDicePlayer(p.id, p.name)), 'TEST')],
   ['crazy-eights', new CrazyEightsEngine(seats, 'TEST')],
   ['kings-corner', new KingsCornerEngine(seats, 'TEST')],
   ['hearts', new HeartsEngine(seats)],
@@ -320,7 +332,7 @@ it.each([
   ['word-split', new WordSplitEngine(seats)],
 ] as const)('saves every %s state field, so a new one cannot be forgotten', (_, engine) => {
   // Injected dependencies are not state; the timed games save their players as seats.
-  const dependencies = ['randomInt', 'random', 'now'];
+  const dependencies = ['randomInt', 'random', 'now', 'diceRoller', 'actionResolver'];
   const fields = Object.keys(engine).filter((key) => !dependencies.includes(key))
     .map((key) => key === 'players' ? 'seats' : key);
   expect(Object.keys(engine.snapshot())).toEqual(expect.arrayContaining(fields));
@@ -1058,4 +1070,90 @@ it('keeps Crazy Eights draw restrictions after reconnect and amended log entries
   expect(() => restored.drawCard('a')).toThrow();
   restored.pass('a');
   expect(CrazyEightsEngine.restore(restored.snapshot()).getSpectatorView()).toEqual(restored.getSpectatorView());
+});
+
+it.each(['quixx', 'booty-dice', 'liars-dice'] as const)('resumes pending %s work after a server restart', async (gameId) => {
+  const directory = mkdtempSync(join(tmpdir(), 'parlor-dice-'));
+  const path = join(directory, 'parlor.sqlite');
+  const audit = new Database(path);
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    app = await start(path);
+    const host = await app.socket.timeout(1000).emitWithAck('lobby:create', 'Host');
+    if (!host) throw new Error('Expected a host');
+    const { playerId, roomCode, reconnectToken } = host;
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:selectGame', gameId)).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:addBot')).toBe(true);
+    expect(await app.socket.timeout(1000).emitWithAck('lobby:startGame')).toBe(true);
+    const game = app.rooms.getRoom(roomCode)!.gameData;
+    const history = audit.prepare('SELECT details_json FROM room_snapshot_history WHERE event_kind = ? ORDER BY revision');
+    expect(history.all('initial-deal')).toHaveLength(1);
+    if (game instanceof QuixxEngine) {
+      await expect.poll(() => game.getPhase()).toBe('phase1');
+      expect(await app.socket.timeout(1000).emitWithAck('game:action', { type: 'phase1-pass' })).toEqual({ ok: true });
+      expect(game.botAt).toEqual(expect.any(Number));
+    } else if (game instanceof BootyDiceEngine) {
+      // Seat order is shuffled. Start the fixture just after the bot's mandatory roll.
+      if (!game.getCurrentPlayer().isAI) game.endTurn();
+      game.roll();
+      game.botTurn = { step: 'decide', due: Date.now() - 1, expires: Date.now() + 30_000 };
+      app.rooms.commitRoom(roomCode, { kind: 'fixture' });
+    } else if (game instanceof LiarsDiceEngine) {
+      game.placeBid(game.getActivePlayerId(), 1, 2);
+      game.challenge(game.getActivePlayerId());
+      game.botTurn = null;
+      game.revealAt = Date.now() - 1;
+      app.rooms.commitRoom(roomCode, { kind: 'fixture' });
+    } else throw new Error('Unexpected dice engine');
+
+    await app.close();
+    app = undefined;
+    app = await start(path);
+    const restored = app.rooms.getRoom(roomCode)!.gameData;
+    expect(await app.socket.timeout(1000).emitWithAck('player:reconnect', roomCode, playerId, reconnectToken)).toBe(true);
+    if (restored instanceof QuixxEngine && game instanceof QuixxEngine) {
+      expect(restored.getDice()).toEqual(game.getDice());
+      expect(restored.getPlayers().find(p => p.id === playerId)?.phase1Decision).toEqual({ type: 'pass' });
+      await expect.poll(() => restored.getPhase(), { timeout: 2000 }).toBe('phase2');
+      expect(history.all('bot-move')).toHaveLength(1);
+    } else if (restored instanceof BootyDiceEngine && game instanceof BootyDiceEngine) {
+      await expect.poll(() => history.get('bot-move')).toMatchObject({ details_json: expect.stringContaining('lockDice') });
+      expect(restored.getState().rollsRemaining).toBe(2);
+      expect(restored.getState().dice.map(d => d.face)).toEqual(game.getState().dice.map(d => d.face));
+    } else if (restored instanceof LiarsDiceEngine && game instanceof LiarsDiceEngine) {
+      await expect.poll(() => restored.getState().round).toBe(2);
+      expect(restored.getState().rounds).toEqual(game.getState().rounds);
+      expect(restored.getSpectatorView().players.every(p => p.dice === null)).toBe(true);
+      expect(history.all('next-round')).toHaveLength(1);
+    } else throw new Error('Unexpected restored dice engine');
+  } finally {
+    await app?.close();
+    audit.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps the final Liar's Dice challenge visible in a finished room", () => {
+  const game = new LiarsDiceEngine(seats.slice(0, 2).map(p => createLiarsDicePlayer(p.id, p.name)), 'TEST');
+  for (let i = 0; i < 5; i++) {
+    game.placeBid(game.getActivePlayerId(), 20, 2);
+    game.challenge(game.getActivePlayerId());
+    if (!game.getState().gameOver) game.startNextRound();
+  }
+  const restored = LiarsDiceEngine.restore(JSON.parse(JSON.stringify(game.snapshot())));
+  expect(restored.currentPhase).toBe('game-over');
+  expect(restored.getSpectatorView().phase).toBe('challenge');
+  expect(restored.getSpectatorView()).toEqual(game.getSpectatorView());
+});
+
+it('rejects invalid scoresheets, dice and bot deadlines', () => {
+  const quixx = new QuixxEngine(seats.map(p => ({ ...p, isBot: false })), 'TEST').snapshot();
+  quixx.seats[0].sheet.blue.pop();
+  expect(() => QuixxEngine.restore(quixx)).toThrow();
+  const liar = new LiarsDiceEngine(seats.map(p => createLiarsDicePlayer(p.id, p.name)), 'TEST').snapshot();
+  liar.state.players[0].dice[0] = 7;
+  expect(() => LiarsDiceEngine.restore(liar)).toThrow();
+  const booty = new BootyDiceEngine(seats.map(p => createBootyDicePlayer(p.id, p.name, true)), 'TEST').snapshot();
+  booty.botTurn = { step: 'roll', due: NaN, expires: Date.now() };
+  expect(() => BootyDiceEngine.restore(booty)).toThrow();
 });

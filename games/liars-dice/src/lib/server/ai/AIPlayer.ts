@@ -18,9 +18,10 @@ export class AIPlayer {
     callbacks: AICallbacks,
     signal?: AbortSignal,
     scheduler?: GameScheduling,
+    delay = THINKING_DELAY + Math.random() * 1000,
   ): Promise<void> {
     // Add a realistic thinking delay
-    const completed = await abortableDelay(THINKING_DELAY + Math.random() * 1000, signal, scheduler);
+    const completed = await abortableDelay(delay, signal, scheduler);
     if (!completed || signal?.aborted) return;
 
     const decision = this.strategy.decide(view);

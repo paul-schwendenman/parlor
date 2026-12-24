@@ -11,10 +11,22 @@ import { AIPlayer } from './ai/AIPlayer.js';
 import { validateBootyDiceAction } from './validateAction.js';
 import { bootyDiceMeta } from '../../meta.js';
 
+export { GameEngine as BootyDiceEngine, createPlayer };
+
 type Game = GameContext<GameEngine>;
 
 const aiPlayer = new AIPlayer();
 const AI_TURN_TIMEOUT = 30_000;
+
+const running = new WeakSet<object>();
+
+function commit(game: Game, kind: string, actorId?: string, details?: unknown) {
+  if (game.state.currentPhase === 'game-over') {
+    game.state.botTurn = null;
+    game.roomManager.finishGame(game.roomCode, game.state);
+  }
+  game.roomManager.commitRoom(game.roomCode, { kind, actorId, details });
+}
 
 /**
  * After any change of turn: a bot's turn is scheduled; a disconnected player's
@@ -27,7 +39,15 @@ function driveTurn(game: Game): void {
   const player = state.players[state.currentPlayerIndex];
   if (state.phase === 'ended' || player.isEliminated) return;
   if (player.isAI) {
-    game.instance.schedule(() => handleAITurn(game), 0, 'bot-turn');
+    const now = Date.now();
+    engine.botTurn ??= { due: now + 1500, expires: now + AI_TURN_TIMEOUT, step: 'roll' };
+    const turn = engine.botTurn;
+    if (!running.has(turn)) {
+      running.add(turn);
+      game.instance.schedule(() => {
+        if (engine.botTurn === turn) return handleAITurn(game);
+      }, 0, 'bot-turn');
+    }
     return;
   }
 
@@ -38,9 +58,13 @@ function driveTurn(game: Game): void {
       return !!seat && !seat.isAI && !seat.isConnected;
     },
     anyonePresent: () => engine.hasPresentPlayer(),
-    takeTurn: (playerId) => standInTurn(engine, playerId),
-    afterTurn: () => {
-      if (engine.getCurrentPlayer().isAI) driveTurn(game);
+    takeTurn: (playerId) => {
+      const moved = standInTurn(engine, playerId);
+      if (moved) {
+        driveTurn(game);
+        commit(game, 'stand-in-move', playerId);
+      }
+      return moved;
     },
   });
 }
@@ -53,6 +77,7 @@ function settleTurn(engine: GameEngine): void {
 
 /** Score the turn and pass it on. The caller broadcasts. */
 function endTurn(game: Game): void {
+  game.state.botTurn = null;
   settleTurn(game.state);
   driveTurn(game);
 }
@@ -63,45 +88,54 @@ async function handleAITurn(game: Game): Promise<void> {
   const currentPlayer = state.players[state.currentPlayerIndex];
   if (state.phase === 'ended' || !currentPlayer.isAI || currentPlayer.isEliminated) return;
 
+  const turn = engine.botTurn;
+  if (!turn) return;
   function canAct(): boolean {
-    if (!instance.isCurrent()) return false;
+    if (!instance.isCurrent() || engine.botTurn !== turn) return false;
     const current = engine.getState();
     return current.phase !== 'ended' && current.turnNumber === state.turnNumber
       && current.players[current.currentPlayerIndex].id === currentPlayer.id;
   }
 
   const outcome = await instance.runWithTimeout((signal) => aiPlayer.takeTurn(state, {
+    getState: () => engine.getState(),
     onLockDice: (indices) => {
       if (signal.aborted || !canAct()) return;
       engine.lockDice(indices);
+      commit(game, 'bot-move', currentPlayer.id, { type: 'lockDice', diceIndices: indices });
       game.broadcast();
     },
     onRoll: () => {
       if (signal.aborted || !canAct()) return Promise.resolve(state.dice);
       const result = engine.roll();
+      commit(game, 'bot-move', currentPlayer.id, { type: 'roll' });
       game.broadcast();
       return Promise.resolve(result.dice);
     },
     onFinishRolling: () => {
       if (signal.aborted || !canAct()) return;
       engine.finishRolling();
+      commit(game, 'bot-move', currentPlayer.id, { type: 'finishRolling' });
       game.broadcast();
     },
     onSelectTarget: (dieIndex, targetId) => {
       if (signal.aborted || !canAct()) return;
       engine.selectTarget(dieIndex, targetId);
+      commit(game, 'bot-move', currentPlayer.id, { type: 'selectTarget', dieIndex, targetPlayerId: targetId });
       game.broadcast();
     },
     onEndTurn: () => {
       if (signal.aborted || !canAct()) return;
       endTurn(game);
+      commit(game, 'bot-move', currentPlayer.id, { type: 'endTurn' });
       game.broadcast();
     },
-  }, signal, instance), AI_TURN_TIMEOUT);
+  }, signal, instance, turn), Math.max(0, turn.expires - Date.now()));
 
   if (outcome === 'timed-out' && canAct()) {
     engine.finishRolling();
     endTurn(game);
+    commit(game, 'bot-timeout', currentPlayer.id);
     game.broadcast();
   }
 }
@@ -145,12 +179,16 @@ export const bootyDiceGame: TypedGameDefinition<'booty-dice', GameEngine> = {
   createState: (roomCode, players) =>
     new GameEngine(players.map((p) => createPlayer(p.id, p.name, p.isBot)), roomCode),
 
-  onGameStart: driveTurn,
+  beforeFirstBroadcast: (game) => {
+    driveTurn(game);
+    commit(game, 'initial-deal');
+  },
 
   actions: {
-    roll: (game) => {
+    roll: (game, action) => {
       requireRolling(game.state, game.playerId);
       game.state.roll();
+      commit(game, 'player-move', game.playerId, action);
     },
     lockDice: (game, action) => {
       requireRolling(game.state, game.playerId);
@@ -158,18 +196,21 @@ export const bootyDiceGame: TypedGameDefinition<'booty-dice', GameEngine> = {
       // opening) dice through the roll (CORE-AUDIT A-06).
       requireRolled(game.state, 'Roll before locking dice');
       game.state.lockDice(action.diceIndices);
+      commit(game, 'player-move', game.playerId, action);
     },
-    finishRolling: (game) => {
+    finishRolling: (game, action) => {
       requireRolling(game.state, game.playerId);
       requireRolled(game.state, 'Roll at least once first');
       game.state.finishRolling();
+      commit(game, 'player-move', game.playerId, action);
     },
     selectTarget: (game, action) => {
       const state = requireActivePlayer(game.state, game.playerId);
       if (state.turnPhase !== 'selecting_targets') throw new GameRuleError('Not selecting targets');
       game.state.selectTarget(action.dieIndex, action.targetPlayerId);
+      commit(game, 'player-move', game.playerId, action);
     },
-    endTurn: (game) => {
+    endTurn: (game, action) => {
       const state = requireActivePlayer(game.state, game.playerId);
       if (state.phase !== 'playing') throw new GameRuleError('The game is not in progress');
       // Without a roll this turn, resolveTurn would score the opening or the
@@ -179,6 +220,7 @@ export const bootyDiceGame: TypedGameDefinition<'booty-dice', GameEngine> = {
         throw new GameRuleError('Select targets for all attacks and steals first');
       }
       endTurn(game);
+      commit(game, 'player-move', game.playerId, action);
     },
   },
 
@@ -192,11 +234,13 @@ export const bootyDiceGame: TypedGameDefinition<'booty-dice', GameEngine> = {
     game.state.setConnected(game.playerId, false);
     standInTurn(game.state, game.playerId);
     driveTurn(game);
+    commit(game, 'seat-disconnected', game.playerId);
   },
   onPlayerReconnect: (game) => {
     game.state.setConnected(game.playerId, true);
     // Stand-ins pause while nobody is connected; a return resumes them.
     driveTurn(game);
+    commit(game, 'player-connected', game.playerId);
   },
 
   // The seat is gone for good: it is eliminated (its turn, if current, ends
@@ -204,6 +248,7 @@ export const bootyDiceGame: TypedGameDefinition<'booty-dice', GameEngine> = {
   onPlayerRemoved: (game) => {
     game.state.forfeit(game.playerId);
     driveTurn(game);
+    commit(game, 'player-removed', game.playerId);
   },
 
   // Bot turns live on the game instance, which the core has already invalidated.

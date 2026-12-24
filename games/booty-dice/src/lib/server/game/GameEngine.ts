@@ -23,6 +23,57 @@ export class GameEngine {
   private lastBroadcastLogIndex = 0;
   private logSeq = 0;
 
+  botTurn: { due: number; expires: number; step: 'roll' | 'decide' | 'finish' | 'target' | 'end' } | null = null;
+
+  get currentPhase() {
+    return this.state.phase === 'ended' ? 'game-over' : this.state.turnPhase;
+  }
+
+  snapshot() {
+    return structuredClone({
+      state: this.state, logSeq: this.logSeq, lastBroadcastLogIndex: this.lastBroadcastLogIndex,
+      seats: this.state.players.map(p => ({ id: p.id, bot: p.isAI })),
+      botTurn: this.botTurn,
+    });
+  }
+
+  static restore(data: unknown): GameEngine {
+    const saved = structuredClone(data) as ReturnType<GameEngine['snapshot']>;
+    const state = saved?.state;
+    const botTurn = saved?.botTurn;
+    if (!state || typeof state.roomCode !== 'string' || !Array.isArray(state.players) || state.players.length < 2
+      || !Array.isArray(saved.seats) || saved.seats.length !== state.players.length
+      || new Set(state.players.map(p => p.id)).size !== state.players.length
+      || state.players.some((p, i) => typeof p.id !== 'string' || typeof p.name !== 'string' ||
+        typeof p.isAI !== 'boolean' || saved.seats[i]?.id !== p.id || saved.seats[i]?.bot !== p.isAI)
+      || !Number.isInteger(state.currentPlayerIndex) || !state.players[state.currentPlayerIndex]
+      || !Array.isArray(state.gameLog) || !Number.isSafeInteger(saved.logSeq) || !Number.isSafeInteger(saved.lastBroadcastLogIndex)
+      || (botTurn !== null && (!state.players[state.currentPlayerIndex].isAI ||
+        !Number.isSafeInteger(botTurn?.due) || !Number.isSafeInteger(botTurn?.expires)))
+      || !['playing', 'ended'].includes(state.phase) || !['rolling', 'selecting_targets', 'resolving'].includes(state.turnPhase)
+      || !Number.isSafeInteger(state.turnNumber) || state.turnNumber < 1
+      || !Number.isInteger(state.rollsRemaining) || state.rollsRemaining < 0 || state.rollsRemaining > 3
+      || !Array.isArray(state.dice) || state.dice.length !== 6
+      || state.dice.some((die, i) => die.id !== i || !Object.hasOwn(FACE_NAMES, die.face) || typeof die.locked !== 'boolean')
+      || !Array.isArray(state.pendingActions) || state.pendingActions.some(a =>
+        !Number.isInteger(a.dieIndex) || state.dice[a.dieIndex]?.face !== a.face ||
+        !['cutlass', 'jolly_roger'].includes(a.face) || typeof a.resolved !== 'boolean' ||
+        (a.resolved && !state.players.some(p => p.id === a.targetPlayerId)))
+      || state.players.some(p => !state.tallies?.[p.id] || typeof p.isConnected !== 'boolean' ||
+        typeof p.isEliminated !== 'boolean' || ![p.lives, p.doubloons, p.shields].every(Number.isInteger))
+      || (state.phase === 'playing' && state.players[state.currentPlayerIndex].isEliminated)
+      || (botTurn?.step === 'roll' && (state.turnPhase !== 'rolling' || state.rollsRemaining === 0))
+      || (botTurn?.step === 'decide' && (state.turnPhase !== 'rolling' || ![1, 2].includes(state.rollsRemaining)))
+      || (botTurn && (!['roll', 'decide', 'finish', 'target', 'end'].includes(botTurn.step) || state.phase !== 'playing'))
+    ) throw new Error('Invalid booty-dice snapshot');
+    const engine = new GameEngine(structuredClone(state.players), state.roomCode);
+    engine.state = state;
+    engine.logSeq = saved.logSeq;
+    engine.lastBroadcastLogIndex = saved.lastBroadcastLogIndex;
+    engine.botTurn = botTurn;
+    return engine;
+  }
+
   constructor(
     players: BootyDicePlayer[],
     roomCode: string,

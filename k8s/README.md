@@ -57,13 +57,10 @@ uncaught exception or unhandled promise rejection and exits non-zero, the kubele
 restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
-With the recovery volume mounted, started and finished Hearts, Spades, Euchre,
-Oh Hell, Boggle, Word Split, Yahtzee, Farkle, Can't Stop, Harbor Dice, Ridge Run,
-Gin Rummy, Golf, Love Letter, Skull, Sushi Go, Night Market, Cipher Post, Fault Line,
-President, The Mind, Council Ledger, Signal Relay, Coup, Crazy Eights, and Kings Corner
-games restore from the last committed snapshot. Players have 60 seconds after startup to reconnect to those rooms.
-Lobby-only rooms and other games are held in process
-memory. Reconnects to expired or lost rooms show the room unavailable message.
+With the recovery volume mounted, all 29 games support recovery, including Quixx,
+Booty Dice, and Liar's Dice. Started and finished games restore from the last
+committed snapshot. Players have 60 seconds after startup to reconnect.
+Lobby-only rooms and ballots are held in process memory. Reconnects to expired or lost rooms show the room unavailable message.
 
 To inspect the logs from the previous container after a crash, use the affected
 pod's name from `kubectl get pods -n parlor`:
