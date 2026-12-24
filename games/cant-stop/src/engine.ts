@@ -2,7 +2,7 @@ import { GameRuleError } from '@parlor/multiplayer';
 import { secureRandomInt, type RandomInt } from '@parlor/multiplayer/random';
 import { chooseMove, shouldStop } from './bot.js';
 import {
-  COLUMNS, HEIGHT, legalMoves, moveKey, pairingOptions, tryPlace,
+  COLUMNS, HEIGHT, legalMoves, moveKey, pairingOptions, spacesAtRisk, tryPlace,
   type Board, type Column, type ColumnMap, type Move,
 } from './rules.js';
 import type { CantStopAction, CantStopEvent, CantStopPhase, CantStopView } from './types.js';
@@ -76,7 +76,7 @@ export class CantStopEngine {
         this.phase = legalMoves(this.dice, this.board).length ? 'choosing' : 'busted';
         if (this.phase === 'busted') {
           this.seat.busts++;
-          this.record({ kind: 'bust', playerId: id, rolls: this.turnRolls, lost: this.spacesAtRisk() });
+          this.record({ kind: 'bust', playerId: id, rolls: this.turnRolls, lost: spacesAtRisk(this.board) });
         }
         return;
       }
@@ -116,12 +116,6 @@ export class CantStopEngine {
         return;
       }
     }
-  }
-
-  /** Spaces the active player climbed this turn and has not locked in. */
-  private spacesAtRisk() {
-    return COLUMNS.reduce((sum, column) => sum +
-      (this.runners[column] === undefined ? 0 : this.runners[column] - (this.seat.markers[column] ?? 0)), 0);
   }
 
   private record(event: Omit<Extract<CantStopEvent, { kind: 'stop' }>, 'seq'> | Omit<Extract<CantStopEvent, { kind: 'bust' }>, 'seq'>) {

@@ -33,6 +33,24 @@ export function moveKey(move: readonly number[]) {
   return move.join('+');
 }
 
+export function list(columns: readonly number[]) {
+  return columns.length < 2 ? columns.join('') : `${columns.slice(0, -1).join(', ')} and ${columns.at(-1)}`;
+}
+
+/** "6 and 8", "7 twice", "5". */
+export function moveLabel(move: Move) {
+  return move.length === 2 && move[0] === move[1] ? `${move[0]} twice` : list(move);
+}
+
+export function spaces(count: number) {
+  return `${count} ${count === 1 ? 'space' : 'spaces'}`;
+}
+
+/** Spaces climbed this turn and not locked in. */
+export function spacesAtRisk({ runners, markers }: Pick<Board, 'runners' | 'markers'>) {
+  return COLUMNS.reduce((sum, column) => sum + (runners[column] === undefined ? 0 : runners[column] - (markers[column] ?? 0)), 0);
+}
+
 /** Places `columns` one at a time; null if any step cannot be taken. */
 export function tryPlace(columns: readonly Column[], { runners, markers, claimed }: Board): ColumnMap<number> | null {
   const next = { ...runners };

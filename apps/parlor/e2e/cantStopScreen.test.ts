@@ -27,8 +27,9 @@ test("a Can't Stop phone plays while the shared screen follows the climb", async
   // The first roll of a turn, this early in the game, always has a move.
   const move = page.getByRole('list', { name: 'Pairings' }).getByRole('button').first();
   await expect(table.getByRole('list', { name: 'Pairings' })).toBeVisible();
+  await page.waitForTimeout(600);
   await move.click();
-  await move.click();
+  await page.getByRole('button', { name: /^Move / }).click();
   await expect(table.getByText('Roll again or stop?')).toBeVisible();
   await expect(table.getByRole('listitem', { name: /runner on/ }).first()).toBeVisible();
   await display.screenshot({ path: testInfo.outputPath('cant-stop-shared-screen.png'), animations: 'disabled' });
@@ -37,7 +38,8 @@ test("a Can't Stop phone plays while the shared screen follows the climb", async
   expect(await display.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
   await expect(display.getByRole('button', { name: /^(Roll|Stop)/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: /^Stop/ }).click();
   await expect(display.getByRole('region', { name: 'Latest moves' }).getByText(/Alex moved up/)).toBeVisible();
   await display.reload();
   await expect(display.getByRole('region', { name: 'Latest moves' }).getByText(/Alex moved up/)).toBeVisible();
