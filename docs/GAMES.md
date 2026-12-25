@@ -16,6 +16,7 @@ Parlor aims to host a variety of multiplayer tabletop games. This document catal
 | **Council Ledger** | Timed permit bluffing | 2–6 | Peer | Private permit and responses | Server | Original | [COUNCIL_LEDGER.md](games/COUNCIL_LEDGER.md) |
 | **Cipher Post** | Passing and deduction | 2–6 | Peer | Seals and guesses | Server | Original | [CIPHER_POST.md](games/CIPHER_POST.md) |
 | **Fault Line** | Hidden cache bluffing | 3–6 | Peer | Caches and opening choices | Server | Original | [FAULT_LINE.md](games/FAULT_LINE.md) |
+| **Fleet Signal** | Naval deduction | 2 | Peer | Fleet layouts | Server | Original | [FLEET_SIGNAL.md](games/FLEET_SIGNAL.md) |
 | **Signal Relay** | Timed cooperative routing | 2–4 | Peer | Private signals | Server | Original | [SIGNAL_RELAY.md](games/SIGNAL_RELAY.md) |
 | **Night Market** | Simultaneous drafting | 2–5 | Peer | Current hands and picks | Server | Original | [NIGHT_MARKET.md](games/NIGHT_MARKET.md) |
 | **Ridge Run** | Push-your-luck climbing dice | 2–4 | Peer | None | Server | Original | [RIDGE_RUN.md](games/RIDGE_RUN.md) |

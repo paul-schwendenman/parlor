@@ -162,6 +162,15 @@
       <p>Secretly guess one rival's sealed value. A correct guess earns four points. Your own seal earns its value if nobody guesses it. Use the seal you sent as a clue.</p>
       <p>Pass in the opposite direction each round. The highest total after four rounds wins. Ties share the win.</p>
     </section>
+  {:else if gameId === 'fleet-signal'}
+    <section>
+      <h3>Hide two ships</h3>
+      <p>Place a three-cell ship and a two-cell ship on your chart. Ships can touch but cannot overlap. Lock in to begin.</p>
+    </section>
+    <section>
+      <h3>Read the echoes</h3>
+      <p>Take turns firing one shot. A cross marks a hit. A miss counts ship cells directly above, below, left and right, including hits. Score five hits first to win.</p>
+    </section>
   {:else if gameId === 'fault-line'}
     <section>
       <h3>Plant a hidden cache</h3>

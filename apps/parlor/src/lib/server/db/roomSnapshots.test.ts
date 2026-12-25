@@ -497,6 +497,7 @@ it.each([
   ['love-letter', /"play"/],
   ['cipher-post', /"pass"/],
   ['fault-line', /"plant"/],
+  ['fleet-signal', /"deploy"/],
   ['president', /"play"/],
   ['skull', /"ante"/],
   ['sushi-go', /"pick"/],

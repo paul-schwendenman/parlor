@@ -28,6 +28,7 @@ const loaders: { [Id in GameId]: () => Promise<{ default: Component<GameViewProp
 	'council-ledger': () => import('@parlor/council-ledger/game-view'),
 	'cipher-post': () => import('@parlor/cipher-post/game-view'),
 	'fault-line': () => import('@parlor/fault-line/game-view'),
+	'fleet-signal': () => import('@parlor/fleet-signal/game-view'),
 	'signal-relay': () => import('@parlor/signal-relay/game-view'),
 	'night-market': () => import('@parlor/night-market/game-view'),
 	'ridge-run': () => import('@parlor/ridge-run/game-view'),

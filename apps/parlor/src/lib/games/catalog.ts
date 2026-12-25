@@ -13,6 +13,7 @@ import { euchreMeta } from '@parlor/euchre/meta';
 import { councilLedgerMeta } from '@parlor/council-ledger/meta';
 import { cipherPostMeta } from '@parlor/cipher-post/meta';
 import { faultLineMeta } from '@parlor/fault-line/meta';
+import { fleetSignalMeta } from '@parlor/fleet-signal/meta';
 import { signalRelayMeta } from '@parlor/signal-relay/meta';
 import { nightMarketMeta } from '@parlor/night-market/meta';
 import { ridgeRunMeta } from '@parlor/ridge-run/meta';
@@ -70,6 +71,7 @@ export const catalog: readonly CatalogGame[] = [
   { ...nightMarketMeta, shelf: 'linen', tagline: 'Draft goods to sell or display' },
   { ...signalRelayMeta, shelf: 'felt', tagline: 'Route signals together before time runs out' },
   { ...faultLineMeta, shelf: 'mustard', tagline: 'Hide a cache and bluff the table' },
+  { ...fleetSignalMeta, shelf: 'felt', tagline: 'Track hidden ships with sonar' },
   { ...cipherPostMeta, shelf: 'clay', tagline: 'Pass a seal, then guess what they kept' },
   { ...councilLedgerMeta, shelf: 'linen', tagline: 'Claim a permit or call a bluff' },
   { ...wordSplitMeta, shelf: 'ink', tagline: 'Find words only you thought of' },

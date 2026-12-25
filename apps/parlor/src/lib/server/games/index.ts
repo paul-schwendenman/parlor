@@ -18,6 +18,7 @@ import { kingsCornerDefinition } from '@parlor/kings-corner/server-definition';
 import { councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
 import { cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { faultLineDefinition } from '@parlor/fault-line/server-definition';
+import { fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
 import { signalRelayDefinition } from '@parlor/signal-relay/server-definition';
 import { nightMarketDefinition } from '@parlor/night-market/server-definition';
 import { ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
@@ -49,6 +50,7 @@ export function registerAllGames(): void {
 	registerGame(nightMarketDefinition);
 	registerGame(signalRelayDefinition);
 	registerGame(faultLineDefinition);
+	registerGame(fleetSignalDefinition);
 	registerGame(cipherPostDefinition);
 	registerGame(councilLedgerDefinition);
 	registerGame(golfDefinition);
