@@ -49,3 +49,25 @@ it('plays ten rounds for six bots and reports shared wins', () => {
     expect(player.total).toBe(50);
   }
 });
+
+it('records which roll each die landed on, so kept dice stay put', () => {
+  const values = [0, 1, 2, 3, 4, 5, 5, 5, ...Array<number>(10).fill(0)];
+  const game = new HarborDiceEngine(players, (max) => max === 2 ? 0 : values.shift()!);
+  expect(game.view().rolledAt).toEqual([]);
+  game.act('a', { type: 'roll', held: [] });
+  expect(game.view().rolledAt).toEqual([1, 1, 1, 1, 1]);
+  game.act('a', { type: 'roll', held: [0, 4] });
+  expect(game.view().rolledAt).toEqual([1, 2, 2, 2, 1]);
+  game.act('a', { type: 'score', category: 'lighthouse' });
+  game.advanceReveal();
+  expect(game.view().rolledAt).toEqual([]);
+});
+
+it('restores a game saved before dice recorded their roll', () => {
+  const game = new HarborDiceEngine(players, () => 0);
+  game.act('a', { type: 'roll', held: [] });
+  const { rolledAt: _, ...legacy } = game.snapshot();
+  const restored = HarborDiceEngine.restore(legacy);
+  expect(restored.view().rolledAt).toEqual([1, 1, 1, 1, 1]);
+  expect(() => HarborDiceEngine.restore({ ...game.snapshot(), rolledAt: [9, 9, 9, 9, 9] })).toThrow();
+});

@@ -12,6 +12,8 @@ export class HarborDiceEngine {
   private dice: number[] = [];
   private rollsLeft = ROLL_LIMIT;
   private rollId = 0;
+  /** The roll each die last landed on, so a kept die is not shown tumbling again. */
+  private rolledAt: number[] = [];
   private phase: HarborView['phase'] = 'rolling';
   private lastScore: HarborView['lastScore'] = null;
 
@@ -33,13 +35,17 @@ export class HarborDiceEngine {
   snapshot() {
     return structuredClone({
       seats: this.players, active: this.active, turns: this.turns,
-      dice: this.dice, rollsLeft: this.rollsLeft, rollId: this.rollId,
+      dice: this.dice, rollsLeft: this.rollsLeft, rollId: this.rollId, rolledAt: this.rolledAt,
       phase: this.phase, lastScore: this.lastScore, pendingAt: this.pendingAt,
     });
   }
 
   static restore(data: unknown): HarborDiceEngine {
-    const state = data as ReturnType<HarborDiceEngine['snapshot']>;
+    type Snapshot = ReturnType<HarborDiceEngine['snapshot']>;
+    const saved = data as Omit<Snapshot, 'rolledAt'> & { rolledAt?: number[] };
+    // Games saved before rolledAt existed: treat every die as fresh from the last roll.
+    const state = (saved && typeof saved === 'object' && saved.rolledAt === undefined && Array.isArray(saved.dice)
+      ? { ...saved, rolledAt: saved.dice.map(() => saved.rollId) } : saved) as Snapshot;
     const die = (value: number) => isIntInRange(value, 1, 6);
     const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
     const validCard = (seat: Seat) => seat.scorecard && typeof seat.scorecard === 'object' &&
@@ -52,6 +58,8 @@ export class HarborDiceEngine {
         state.turns !== state.seats.reduce((sum, seat) => sum + Object.keys(seat.scorecard).length, 0) ||
         !isIntInRange(state.rollsLeft, 0, ROLL_LIMIT) || !Array.isArray(state.dice) ||
         state.dice.length !== (state.rollsLeft === ROLL_LIMIT ? 0 : DICE_COUNT) || !state.dice.every(die) ||
+        !Array.isArray(state.rolledAt) || state.rolledAt.length !== state.dice.length ||
+        !state.rolledAt.every((at) => count(at) && at >= 1 && at <= state.rollId) ||
         (state.phase === 'rolling' ? state.lastScore !== null ||
           Object.keys(state.seats[state.active].scorecard).length === categories.length :
           !state.lastScore || !state.dice.length || !count(state.lastScore.points) ||
@@ -85,6 +93,7 @@ export class HarborDiceEngine {
       this.dice = Array.from({ length: DICE_COUNT }, (_, index) => held.has(index) ? this.dice[index] : this.random(6) + 1);
       this.rollsLeft--;
       this.rollId++;
+      this.rolledAt = Array.from({ length: DICE_COUNT }, (_, index) => held.has(index) ? this.rolledAt[index] : this.rollId);
       return;
     }
     const { category } = action;
@@ -107,6 +116,7 @@ export class HarborDiceEngine {
     }
     this.active = (this.active + 1) % this.players.length;
     this.dice = [];
+    this.rolledAt = [];
     this.rollsLeft = ROLL_LIMIT;
     this.lastScore = null;
     this.phase = 'rolling';
@@ -147,6 +157,7 @@ export class HarborDiceEngine {
     return {
       activePlayerId: this.gameOver ? null : this.players[this.active].id,
       phase: this.phase, dice: [...this.dice], rollsLeft: this.rollsLeft, rollId: this.rollId,
+      rolledAt: [...this.rolledAt],
       round: Math.min(categories.length, Math.floor((this.turns - Number(this.revealing)) / this.players.length) + 1),
       players: this.players.map((player) => ({ ...player, scorecard: { ...player.scorecard } })),
       preview: this.preview(), lastScore: this.lastScore && { ...this.lastScore },

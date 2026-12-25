@@ -22,3 +22,7 @@ export { default as DiceTray } from './dice/DiceTray.svelte';
 export { default as RollStopBar } from './dice/RollStopBar.svelte';
 export { default as Countdown } from './Countdown.svelte';
 export { default as CharacterCard } from './cards/CharacterCard.svelte';
+export { default as ScorePad, type ScoreRow, type ScoreBand } from './dice/ScorePad.svelte';
+export { default as ScoreBoard } from './dice/ScoreBoard.svelte';
+export { default as ScoreTable, type ScoreTableRow } from './dice/ScoreTable.svelte';
+export { default as SeatRow } from './SeatRow.svelte';

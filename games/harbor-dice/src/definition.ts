@@ -9,7 +9,7 @@ import type { HarborAction } from './types.js';
 
 export { HarborDiceEngine };
 
-const { commit, hooks } = createPersistentTurnDriver<HarborDiceEngine>('harbor-dice-step', 650, (state) => state.revealing ? 1200 : undefined);
+const { commit, hooks } = createPersistentTurnDriver<HarborDiceEngine>('harbor-dice-step', 650, (state) => state.revealing ? 1800 : undefined);
 
 function act(game: PlayerContext<HarborDiceEngine>, action: HarborAction) {
   game.state.act(game.playerId, action);
