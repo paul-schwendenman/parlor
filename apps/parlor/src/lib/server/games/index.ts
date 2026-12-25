@@ -19,6 +19,7 @@ import { councilLedgerDefinition } from '@parlor/council-ledger/server-definitio
 import { cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { faultLineDefinition } from '@parlor/fault-line/server-definition';
 import { fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
+import { battleshipDefinition } from '@parlor/battleship/server-definition';
 import { signalRelayDefinition } from '@parlor/signal-relay/server-definition';
 import { nightMarketDefinition } from '@parlor/night-market/server-definition';
 import { ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
@@ -51,6 +52,7 @@ export function registerAllGames(): void {
 	registerGame(signalRelayDefinition);
 	registerGame(faultLineDefinition);
 	registerGame(fleetSignalDefinition);
+	registerGame(battleshipDefinition);
 	registerGame(cipherPostDefinition);
 	registerGame(councilLedgerDefinition);
 	registerGame(golfDefinition);

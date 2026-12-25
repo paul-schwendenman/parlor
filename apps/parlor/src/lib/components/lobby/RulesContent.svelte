@@ -171,6 +171,15 @@
       <h3>Read the echoes</h3>
       <p>Take turns firing one shot. A cross marks a hit. A miss counts ship cells directly above, below, left and right, including hits. Choose any rival still afloat. Five hits sink a fleet. Skip sunk captains. The last fleet afloat wins.</p>
     </section>
+  {:else if gameId === 'battleship'}
+    <section>
+      <h3>Hide your fleet</h3>
+      <p>Lay out five ships on your 10×10 grid: a Carrier (5), Battleship (4), Cruiser (3), Submarine (3) and Destroyer (2). Each runs in a straight line across or down. Ships may touch but never share a square. Shuffle places them for you.</p>
+    </section>
+    <section>
+      <h3>Trade shots</h3>
+      <p>Players take turns calling one square in the rival's waters. You learn hit or miss right away. Once every square of a ship is hit, it sinks and its name is announced. Sink all five enemy ships to win.</p>
+    </section>
   {:else if gameId === 'fault-line'}
     <section>
       <h3>Plant a hidden cache</h3>
