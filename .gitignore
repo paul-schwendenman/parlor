@@ -14,3 +14,6 @@ blob-report/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Screenshot sweep harness for design QA (local only)
+apps/*/.sweep/
