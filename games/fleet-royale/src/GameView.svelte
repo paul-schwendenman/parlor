@@ -23,6 +23,7 @@
   let mine = $derived(!!me && view.activePlayerId === me.id);
   let active = $derived(view.players.find((p) => p.id === view.activePlayerId));
   let ships = $derived(view.phase === 'deploy' && me ? draft : view.ships);
+  let collisions = $derived(view.shots.filter((s) => s.collision));
   let shots = $derived(new Map(view.shots.map((s) => [s.cell, s])));
   let intact = $derived(
     view.ships.map((s, i) => (s.some((c) => shots.has(c)) ? -1 : i)).filter((i) => i >= 0),
@@ -93,9 +94,13 @@
 </script>
 
 <CardBoard wide label="Fleet Royale">
-  {#if view.winner}
+  {#if view.phase === 'game-over'}
     <GameOver
-      headline={standings[0].you ? 'You win!' : standings[0].name + ' wins!'}
+      headline={!view.winner
+        ? 'Draw — all fleets sunk'
+        : standings[0].you
+          ? 'You win!'
+          : standings[0].name + ' wins!'}
       {standings}
       onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined}
@@ -113,7 +118,9 @@
             ? active.name + ' is aiming'
             : 'Waiting for deployments'}
       detail={view.phase === 'deploy'
-        ? 'Overlapping ships shift to nearby water at launch.'
+        ? view.collisionsEnabled
+          ? 'Overlaps hit both ships. A ship shifts only to prevent a sinking at launch.'
+          : 'Overlapping ships shift to nearby water at launch.'
         : me?.place
           ? 'Fleet sunk. You can watch the battle.'
           : 'Last fleet afloat wins.'}
@@ -166,7 +173,9 @@
         {mode === 'sonar'
           ? 'Pick the center of a private 3×3 scan.'
           : mode === 'relocate'
-            ? 'Choose an intact ship and its new starting square.'
+            ? view.collisionsEnabled
+              ? 'Move an intact ship. A collision can sink either ship or both.'
+              : 'Choose an intact ship and its new starting square.'
             : mode === 'barrage'
               ? 'Choose the first of three shots.'
               : 'Select a square, then confirm. Each special move costs a turn and can be used once.'}
@@ -194,22 +203,39 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if view.last}
       <p aria-live="polite">
-        {view.last.name} · {names[view.last.type]}
+        {#if view.last.type === 'relocate' && view.last.cells.length}
+          Collision
+        {:else}
+          {view.last.name} · {names[view.last.type]}
+        {/if}
         {view.last.cells.map(label).join(' · ')}
       </p>
+    {/if}
+    {#if collisions.length}
+      <p class="collisions">✦ Collisions {collisions.map((s) => label(s.cell)).join(' · ')}</p>
     {/if}
     <div class="ocean">
       {#each grid as c (c)}
         {@const shot = shots.get(c)}
         {@const ship = ships.findIndex((s) => s.includes(c))}
-        {@const owner = view.players.findIndex((p) => p.id === shot?.owner)}
+        {@const owner = view.players.findIndex((p) => p.id === shot?.wrecks[0])}
         {@const contact = view.scan?.contacts.includes(c)}
-        {@const state =
-          owner >= 0
+        {@const state = shot?.collision
+          ? (ship >= 0 ? 'your ship hit in collision' : 'collision') +
+            (shot.wrecks.length
+              ? ' · wrecks ' +
+                view.players
+                  .filter((p) => shot.wrecks.includes(p.id))
+                  .map((p) => p.name)
+                  .join(', ')
+              : '')
+          : owner >= 0
             ? 'wreck ' + view.players[owner].name
             : shot
               ? shot.hit
-                ? (ship >= 0 ? 'your ship hit' : 'hit')
+                ? ship >= 0
+                  ? 'your ship hit'
+                  : 'hit'
                 : 'miss'
               : ship >= 0
                 ? 'your ship'
@@ -220,6 +246,7 @@
           class:own={ship >= 0}
           class:hit={shot?.hit}
           class:wreck={owner >= 0}
+          class:collision={shot?.collision}
           class:recent={view.last?.cells.includes(c)}
           class:echo={view.scan?.area.includes(c) && !shot}
           class:chosen={selected.includes(c)}
@@ -231,10 +258,30 @@
             else target = c;
           }}
         >
-          {owner >= 0 ? owner + 1 : shot ? (shot.hit ? '×' : '·') : ship >= 0 ? '◆' : contact ? '◉' : ''}
+          {shot?.collision
+            ? '✦'
+            : owner >= 0
+              ? owner + 1
+              : shot
+                ? shot.hit
+                  ? '×'
+                  : '·'
+                : ship >= 0
+                  ? '◆'
+                  : contact
+                    ? '◉'
+                    : ''}
         </button>
       {/each}
     </div>
+    {#each collisions.filter((s) => s.wrecks.length) as collision (collision.cell)}
+      <p>
+        {label(collision.cell)} · Wrecks · {view.players
+          .filter((p) => collision.wrecks.includes(p.id))
+          .map((p) => p.name)
+          .join(', ')}
+      </p>
+    {/each}
     <p>Teal marks your fleet · × Hit · Dot = miss · Wreck numbers match captains</p>
     {#if view.scan}<p>
         ◉ Enemy contacts at scan time · {view.scan.contacts.length} detected. Ships may have moved.
@@ -332,6 +379,13 @@
   .ocean .wreck {
     background: #532c38;
     color: #ffd8be;
+  }
+  .collisions {
+    color: #ffcd75;
+  }
+  .ocean .collision {
+    background: #ffb850;
+    color: #452519;
   }
   .ocean .echo {
     box-shadow: inset 0 0 0 1px #c5ec77;

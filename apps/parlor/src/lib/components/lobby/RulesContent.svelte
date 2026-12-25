@@ -172,9 +172,9 @@
   {:else if gameId === 'fleet-royale'}
     <section>
       <h3>Share one ocean</h3>
-      <p>Hide three ships. When everyone locks in, overlapping ships shift to nearby open water in submission order. Check your final positions. Fire once per turn. Hits and misses are public, but only wrecks reveal their owners.</p>
+      <p>Hide three ships. Every overlapping square hits both ships. During setup, a ship shifts to open water only if the collision would sink a ship. Check your final positions after everyone locks in. Fire once per turn. Hits and misses are public, but only wrecks reveal their owners.</p>
       <h3>Spend a turn on a special move</h3>
-      <p>Use each once. Sonar privately marks enemy positions in a 3×3 square at scan time. Barrage fires three shots in a line. Relocate moves one undamaged ship to fresh water near your chosen spot. The last fleet afloat wins.</p>
+      <p>Use each once. Sonar privately marks enemy positions in a 3×3 square at scan time. Barrage fires three shots in a line. Relocate moves one undamaged ship to your chosen untried squares. A collision can now sink both ships. The last fleet afloat wins. If all remaining fleets sink together, they draw.</p>
     </section>
   {:else if gameId === 'fleet-signal'}
     <section>

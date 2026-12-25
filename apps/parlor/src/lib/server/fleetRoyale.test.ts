@@ -48,12 +48,12 @@ it('rejects friendly fire, wrapping, duplicates and moving a damaged ship', () =
   expect(() => game.act('0', { type: 'fire', cell: 0 })).toThrow();
   expect(() => game.act('0', { type: 'barrage', cells: [15, 16, 17] })).toThrow();
   game.act('0', { type: 'fire', cell: 64 });
-  expect(game.view().shots[0].owner).toBeUndefined();
+  expect(game.view().shots[0].wrecks).toEqual([]);
   expect(() => game.act('1', { type: 'relocate', ship: 0, cells: [128, 129, 130] })).toThrow();
   game.act('1', { type: 'fire', cell: 200 });
   expect(() => game.act('0', { type: 'fire', cell: 64 })).toThrow();
   game.act('0', { type: 'barrage', cells: [65, 66, 67] });
-  expect(game.view().shots.filter((s) => s.owner === '1')).toHaveLength(3);
+  expect(game.view().shots.filter((s) => s.wrecks.includes('1'))).toHaveLength(3);
   game.act('1', { type: 'fire', cell: 201 });
   expect(() => game.act('0', { type: 'barrage', cells: [80, 81, 82] })).toThrow();
 });
@@ -68,4 +68,85 @@ it.each([2, 3, 6])('finishes and restores a %i-seat bot match', (count) => {
       .sort(),
   ).toEqual(Array.from({ length: count }, (_, i) => i + 1));
   expect(FleetRoyaleEngine.restore(game.snapshot()).view()).toEqual(game.view());
+});
+
+it('keeps deployment collisions private until launch and protects the first two fleets from a third', () => {
+  const g = gameWith(3);
+  g.act('0', { type: 'deploy', ships: [fleet[0], fleet[1], [40, 41]] });
+  g.act('1', {
+    type: 'deploy',
+    ships: [
+      [2, 3, 4],
+      [17, 18],
+      [80, 81],
+    ],
+  });
+  expect(g.view('0').shots).toEqual([]);
+  expect(g.view().shots).toEqual([]);
+  // 16 would sink the first captain's already damaged 16–17 ship.
+  g.act('2', {
+    type: 'deploy',
+    ships: [
+      [13, 14, 15],
+      [16, 32],
+      [128, 129],
+    ],
+  });
+  const v = g.view();
+  expect(v.shots.map((s) => s.cell)).toEqual([2, 17]);
+  expect(v.shots.every((s) => s.collision && s.hit && !s.wrecks.length)).toBe(true);
+  expect(v.players.every((p) => p.remaining === 3)).toBe(true);
+  expect(g.view('2').ships[1]).not.toContain(16);
+  expect(() => g.act('0', { type: 'relocate', ship: 0, cells: [90, 91, 92] })).toThrow();
+  g.act('0', { type: 'fire', cell: 18 });
+  expect(g.view().shots.find((s) => s.cell === 17)?.wrecks).toEqual(['1']);
+  expect(g.view().shots.find((s) => s.cell === 17)?.unresolved).toBe(true);
+  g.act('1', { type: 'fire', cell: 16 });
+  expect(g.view().shots.find((s) => s.cell === 17)?.wrecks).toEqual(['0', '1']);
+  expect(FleetRoyaleEngine.restore(g.snapshot()).view()).toEqual(g.view());
+});
+
+it('publishes only the impact squares of a move and damages both ships', () => {
+  const g = duel();
+  g.act('0', { type: 'relocate', ship: 1, cells: [66, 67] });
+  expect(g.view().last?.cells).toEqual([66]);
+  expect(g.view().last?.name).toBeUndefined();
+  expect(g.view().shots).toEqual([{ cell: 66, collision: true, hit: true, wrecks: [], unresolved: true }]);
+  expect(g.view('0').ships[1]).toEqual([66, 67]);
+  expect(() => g.act('1', { type: 'relocate', ship: 0, cells: [90, 91, 92] })).toThrow();
+  expect(g.view('1').ships.flat()).not.toContain(67);
+});
+
+it('awards a draw when a ram sinks the last two fleets', () => {
+  const g = duel();
+  for (const cell of [0, 1, 2, 16, 17]) {
+    g.act('0', { type: 'fire', cell: cell + 64 });
+    g.act('1', { type: 'fire', cell });
+  }
+  g.act('0', { type: 'relocate', ship: 2, cells: [96, 97] });
+  expect(g.gameOver).toBe(true);
+  expect(g.activePlayerId).toBeUndefined();
+  expect(g.view().winner).toBeUndefined();
+  expect(g.view().players.map((p) => p.place)).toEqual([1, 1]);
+  expect(g.view().shots.at(-1)?.wrecks).toEqual(['0', '1']);
+  expect(FleetRoyaleEngine.restore(g.snapshot()).view()).toEqual(g.view());
+});
+
+it('replays pre-collision saves without moving ships onto old shots', () => {
+  const g = gameWith();
+  g.act('0', { type: 'deploy', ships: fleet });
+  g.act('1', {
+    type: 'deploy',
+    ships: [
+      [2, 3, 4],
+      [17, 18],
+      [80, 81],
+    ],
+  });
+  const legacy = FleetRoyaleEngine.restore({ ...g.snapshot(), collisionsEnabled: undefined });
+  expect(legacy.view().shots).toEqual([]);
+  expect(legacy.view('1').ships.flat()).not.toContain(2);
+  legacy.act('0', { type: 'relocate', ship: 1, cells: [80, 81] });
+  expect(legacy.view('0').ships[1]).not.toEqual([80, 81]);
+  expect(FleetRoyaleEngine.restore(legacy.snapshot()).view()).toEqual(legacy.view());
 });
