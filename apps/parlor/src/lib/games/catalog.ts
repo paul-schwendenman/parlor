@@ -27,6 +27,7 @@ import { cantStopMeta } from '@parlor/cant-stop/meta';
 import { harborDiceMeta } from '@parlor/harbor-dice/meta';
 import { farkleMeta } from '@parlor/farkle/meta';
 import { wordSplitMeta } from '@parlor/word-split/meta';
+import { dotsAndBoxesMeta } from '@parlor/dots-and-boxes/meta';
 import { ohHellMeta } from '@parlor/oh-hell/meta';
 
 /**
@@ -81,6 +82,7 @@ export const catalog: readonly CatalogGame[] = [
   { ...sushiGoMeta, shelf: 'mustard', tagline: 'Pick a sushi, pass the rest' },
   { ...theMindMeta, shelf: 'clay', tagline: 'Play low to high, without a word' },
   { ...boggleMeta, shelf: 'linen', tagline: 'Find words before the timer ends' },
+  { ...dotsAndBoxesMeta, shelf: 'ink', tagline: 'Join the dots and claim the boxes' },
 ];
 
 export function findGame(id: string | null | undefined): CatalogGame | undefined {

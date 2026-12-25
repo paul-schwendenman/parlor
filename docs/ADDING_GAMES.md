@@ -86,7 +86,7 @@ export const myGameMeta: GameMeta & { id: '<id>' } = {
   minPlayers: 3,
   maxPlayers: 6,
   minutes: { min: 15, max: 30 },   // typical full game, shortest to longest
-  kind: 'cards',                   // GAME_KINDS: cards, dice, board, word, drawing, trivia, party
+  kind: 'cards',                   // GAME_KINDS: cards, dice, paper, board, word, drawing, trivia, party
   weight: 'medium',                // light (explain in a minute), medium, heavy
   format: 'individual',            // individual, teams, coop
   tags: ['trick-taking', 'bidding'], // search keywords: mechanisms and themes only

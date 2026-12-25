@@ -679,6 +679,33 @@ it("Can't Stop shows the same roll to everyone and passes the turn after a stop"
 	game.reset();
 });
 
+it('Dots and Boxes keeps the turn with whoever closes a box, for everyone at the table', async () => {
+	engineInt = () => 0;
+	const game = await table('dots-and-boxes');
+	const [host, guest] = game.players;
+	async function views() {
+		return (await game.collect()).map(({ frames }) => {
+			const frame = frames.at(-1);
+			if (frame?.gameId !== 'dots-and-boxes') throw new Error('Expected a Dots and Boxes view');
+			return frame.view;
+		});
+	}
+	const draw = ({ socket }: Recipient, line: number) => socket.timeout(1000).emitWithAck('game:action', { type: 'draw', line });
+	expect((await views()).map(({ canAct }) => canAct)).toEqual([true, false, false, false]);
+	expect(await draw(guest, 0)).toMatchObject({ ok: false });
+	// The top left box of a 5 x 5 grid: top, bottom, left, right.
+	for (const [index, line] of [0, 5, 30].entries()) expect(await draw(game.players[index], line)).toEqual({ ok: true });
+	expect(await draw(host, 5)).toMatchObject({ ok: false, message: 'That line is already drawn.' });
+	expect(await draw(host, 31)).toEqual({ ok: true });
+	const seen = await views();
+	expect(seen.map(({ canAct }) => canAct)).toEqual([true, false, false, false]);
+	for (const view of seen) {
+		expect(view).toMatchObject({ activePlayerId: host.id, turnBoxes: 1, lastLine: 31 });
+		expect(view.players.map(({ boxes }) => boxes)).toEqual([1, 0, 0]);
+	}
+	game.reset();
+});
+
 it('Yahtzee shows holds to the table and scores one box per turn', async () => {
 	engineInt = () => 0;
 	const game = await table('yahtzee');

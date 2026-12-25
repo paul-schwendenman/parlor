@@ -57,7 +57,7 @@ export interface SocketData {
  * browse page's grouping and the "Type" filter. Add a kind here (and its
  * label in the app's `discovery.ts`) before shipping a game that needs it.
  */
-export const GAME_KINDS = ['cards', 'dice', 'board', 'word', 'drawing', 'trivia', 'party'] as const;
+export const GAME_KINDS = ['cards', 'dice', 'paper', 'board', 'word', 'drawing', 'trivia', 'party'] as const;
 export type GameKind = (typeof GAME_KINDS)[number];
 
 /** How much there is to learn: light (explain in a minute), medium (a round or two), heavy. */

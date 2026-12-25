@@ -57,7 +57,7 @@ uncaught exception or unhandled promise rejection and exits non-zero, the kubele
 restarts the container. During a rollout, the pod has a 30-second termination
 grace period to drain connections after `SIGTERM`.
 
-With the recovery volume mounted, all 29 games support recovery, including Quixx,
+With the recovery volume mounted, all 30 games support recovery, including Quixx,
 Booty Dice, and Liar's Dice. Started and finished games restore from the last
 committed snapshot. Players have 60 seconds after startup to reconnect.
 Lobby-only rooms and ballots are held in process memory. Reconnects to expired or lost rooms show the room unavailable message.

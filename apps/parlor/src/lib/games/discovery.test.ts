@@ -161,7 +161,7 @@ describe('the 6+ answer', () => {
 describe('options in use', () => {
   it('offers only player counts and kinds some game has', () => {
     expect(playerOptions(catalog)).toEqual([2, 3, 4, 5, 6]);
-    expect(kindsInUse(catalog)).toEqual(['cards', 'dice', 'word', 'party']);
+    expect(kindsInUse(catalog)).toEqual(['cards', 'dice', 'paper', 'word', 'party']);
     expect(playerOptions([{ minPlayers: 2, maxPlayers: 2 }, { minPlayers: 5, maxPlayers: 6 }])).toEqual([2, 5, 6]);
   });
 });

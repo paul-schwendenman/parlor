@@ -2,6 +2,7 @@
   import type { GameStateEnvelope } from '@parlor/game-types';
   import FarkleScreen from './FarkleScreen.svelte';
   import CantStopScreen from './CantStopScreen.svelte';
+  import DotsAndBoxesScreen from './DotsAndBoxesScreen.svelte';
   import WordSplitScreen from './WordSplitScreen.svelte';
 
   import LiarsDiceScreen from './LiarsDiceScreen.svelte';
@@ -29,6 +30,8 @@
   <FarkleScreen view={state.view} />
 {:else if state.gameId === 'cant-stop'}
   <CantStopScreen view={state.view} />
+{:else if state.gameId === 'dots-and-boxes'}
+  <DotsAndBoxesScreen view={state.view} />
 {:else if state.gameId === 'word-split'}
   <WordSplitScreen view={state.view} />
 {:else if state.gameId === 'liars-dice'}

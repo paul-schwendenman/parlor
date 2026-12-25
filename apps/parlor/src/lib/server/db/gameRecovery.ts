@@ -18,6 +18,7 @@ import { GolfEngine, golfDefinition } from '@parlor/golf/server-definition';
 import { GinEngine, ginRummyDefinition } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine, harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
 import { RidgeRunEngine, ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
+import { DotsAndBoxesEngine, dotsAndBoxesDefinition } from '@parlor/dots-and-boxes/server-definition';
 import { CantStopEngine, cantStopDefinition } from '@parlor/cant-stop/server-definition';
 import { YahtzeeEngine, yahtzeeDefinition } from '@parlor/yahtzee/server-definition';
 import { FarkleEngine, farkleDefinition } from '@parlor/farkle/server-definition';
@@ -77,6 +78,7 @@ const games = {
   'gin-rummy': recovery(GinEngine, ginRummyDefinition),
   'harbor-dice': recovery(HarborDiceEngine, harborDiceDefinition),
   'ridge-run': recovery(RidgeRunEngine, ridgeRunDefinition),
+  'dots-and-boxes': recovery(DotsAndBoxesEngine, dotsAndBoxesDefinition),
   'cant-stop': recovery(CantStopEngine, cantStopDefinition),
   yahtzee: recovery(YahtzeeEngine, yahtzeeDefinition),
   farkle: recovery(FarkleEngine, farkleDefinition),

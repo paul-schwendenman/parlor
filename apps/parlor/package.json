@@ -42,6 +42,7 @@
     "@parlor/skull": "workspace:*",
     "@parlor/yahtzee": "workspace:*",
     "@parlor/cant-stop": "workspace:*",
+    "@parlor/dots-and-boxes": "workspace:*",
     "@parlor/signal-relay": "workspace:*",
     "@parlor/spades": "workspace:*",
     "@parlor/ui": "workspace:*",
