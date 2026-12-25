@@ -40,7 +40,9 @@
   let shown = $derived(view.players.find(({ id }) => id === (viewing ?? me?.id ?? view.activePlayerId)) ?? view.players[0]);
   let ownCard = $derived(shown.id === playerId);
   let choice = $derived(selected !== null && view.preview[selected] !== undefined ? { category: selected, points: view.preview[selected]! } : null);
-  let kept = $derived(rolled ? view.dice.filter((_, i) => view.rolledAt[i] < view.rollId) : []);
+  /** Dice the roller held through their last roll, shown lifted to everyone watching. */
+  let keptAt = $derived(rolled ? view.dice.flatMap((_, i) => view.rolledAt[i] < view.rollId ? [i] : []) : []);
+  let kept = $derived(keptAt.map((i) => view.dice[i]));
   let rolls = $derived(`${view.rollsLeft || 'no'} ${view.rollsLeft === 1 ? 'roll' : 'rolls'} left`);
   let standings = $derived(view.players.map((player, seat) => ({
     ...player, seat, you: player.id === playerId, winner: view.winnerIds.includes(player.id),
@@ -105,7 +107,7 @@
     if (!mine) {
       if (active && !active.bot && !active.connected) return 'Away, so the table plays for them.';
       if (!rolled) return undefined;
-      return `Rolled ${view.dice.join('-')}${kept.length ? ` · kept ${kept.join('-')}` : ''} · ${rolls}`;
+      return `Rolled ${view.dice.join(', ')}${kept.length ? ` · kept ${kept.join(', ')}` : ''} · ${rolls}`;
     }
     if (!rolled) return 'Roll five dice.';
     if (choice) return choice.points ? `Score ${choice.points} in ${label(choice.category)}?` : `Scratch ${label(choice.category)} for 0?`;
@@ -202,8 +204,8 @@
           <Felt label="Dice table">
             <div class="dice">
               <DiceTray dice={view.dice} count={DICE_COUNT} rollId={view.rollId} rolledAt={view.rolledAt}
-                selected={holding ? held : []}
-                dieLabel={(value, i) => `Die ${i + 1} showing ${value}${holding && held.includes(i) ? ', held' : ''}`}
+                selected={holding ? held : mine ? [] : keptAt}
+                dieLabel={(value, i) => `Die ${i + 1} showing ${value}${holding && held.includes(i) ? ', held' : !mine && keptAt.includes(i) ? ', kept' : ''}`}
                 onpick={holding ? toggle : undefined} disabled={pending} />
             </div>
           </Felt>
@@ -225,7 +227,6 @@
           </ScorePad>
         {/snippet}
       </ScoreBoard>
-      <p class="after">Pick a player to see their log.</p>
     </div>
   {/if}
 </CardBoard>

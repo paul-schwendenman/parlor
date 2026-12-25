@@ -236,7 +236,6 @@
         </ScorePad>
       {/snippet}
     </ScoreBoard>
-    <p class="after">Pick a player to see their scorecard.</p>
     </div>
   {/if}
 </CardBoard>

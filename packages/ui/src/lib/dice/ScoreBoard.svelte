@@ -19,14 +19,16 @@
     bar?: HTMLElement;
   } = $props();
 
+  let diceHeight = $state(0);
+
   /** On a phone held sideways the error can land just past the bottom edge. */
   function reveal(node: HTMLElement) {
     node.scrollIntoView({ block: 'nearest' });
   }
 </script>
 
-<div class="board">
-  {@render dice()}
+<div class="board" style:--dice-h={`${diceHeight}px`}>
+  <div class="dice" bind:offsetHeight={diceHeight}>{@render dice()}</div>
   <div class="pad">{@render pad()}</div>
   {#if actions}
     <div class="bar" bind:this={bar}>
@@ -40,7 +42,7 @@
 
 <style>
   .board { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .pad { display: grid; min-width: 0; }
+  .dice, .pad { display: grid; min-width: 0; }
   [role='alert'] { margin: 0; text-align: center; font-weight: 700; color: var(--color-danger); }
 
   .bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--color-cream); }
@@ -65,5 +67,11 @@
     .pad { grid-area: 1 / 2 / span 2; }
     .bar { top: 8px; bottom: auto; grid-area: 2 / 1; padding: 0; }
     .bar [role='alert'] { order: 1; }
+  }
+
+  /* A phone on its side shows only a few rows at a time: the dice and the bar stay put while the pad scrolls past them. */
+  @media (min-width: 700px) and (max-height: 500px) {
+    .dice { position: sticky; top: 8px; z-index: 1; }
+    .bar { top: calc(8px + var(--dice-h) + 12px); }
   }
 </style>
