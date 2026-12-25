@@ -18,6 +18,10 @@ import { kingsCornerDefinition } from '@parlor/kings-corner/server-definition';
 import { councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
 import { cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { faultLineDefinition } from '@parlor/fault-line/server-definition';
+import { fleetRoyaleDefinition } from '@parlor/fleet-royale/server-definition';
+import { fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
+import { minefieldDefinition } from '@parlor/minefield/server-definition';
+import { battleshipDefinition } from '@parlor/battleship/server-definition';
 import { signalRelayDefinition } from '@parlor/signal-relay/server-definition';
 import { nightMarketDefinition } from '@parlor/night-market/server-definition';
 import { ridgeRunDefinition } from '@parlor/ridge-run/server-definition';
@@ -28,6 +32,7 @@ import { sushiGoDefinition } from '@parlor/sushi-go/server-definition';
 import { loveLetterDefinition } from '@parlor/love-letter/server-definition';
 import { skullDefinition } from '@parlor/skull/server-definition';
 import { yahtzeeDefinition } from '@parlor/yahtzee/server-definition';
+import { dotsAndBoxesDefinition } from '@parlor/dots-and-boxes/server-definition';
 import { cantStopDefinition } from '@parlor/cant-stop/server-definition';
 import { harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
 import { farkleDefinition } from '@parlor/farkle/server-definition';
@@ -49,6 +54,10 @@ export function registerAllGames(): void {
 	registerGame(nightMarketDefinition);
 	registerGame(signalRelayDefinition);
 	registerGame(faultLineDefinition);
+	registerGame(fleetRoyaleDefinition);
+	registerGame(fleetSignalDefinition);
+	registerGame(minefieldDefinition);
+	registerGame(battleshipDefinition);
 	registerGame(cipherPostDefinition);
 	registerGame(councilLedgerDefinition);
 	registerGame(golfDefinition);
@@ -62,5 +71,6 @@ export function registerAllGames(): void {
 	registerGame(loveLetterDefinition);
 	registerGame(skullDefinition);
 	registerGame(yahtzeeDefinition);
+	registerGame(dotsAndBoxesDefinition);
 	registerGame(cantStopDefinition);
 }

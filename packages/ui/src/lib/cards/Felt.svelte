@@ -2,7 +2,8 @@
   /**
    * The playing surface: a block with an ink outline and a recessed well,
    * sitting on the cream page. Felt for cards and Quixx dice; `night` (an
-   * espresso table) for the pirate games. Everything on it is cream.
+   * espresso table) for the pirate games; `sea` (deep navy water) for the
+   * naval games. Everything on it is cream.
    *
    * The table publishes its ink as --surface-ink (cream) and --surface-on-ink
    * (espresso, for text printed on a cream fill). Button and focus rings read
@@ -13,14 +14,14 @@
 
   interface Props {
     label?: string;
-    tone?: 'felt' | 'night';
+    tone?: 'felt' | 'night' | 'sea';
     children: Snippet;
   }
 
   let { label = 'Table', tone = 'felt', children }: Props = $props();
 </script>
 
-<section class="felt" class:night={tone === 'night'} aria-label={label}>
+<section class="felt" class:night={tone === 'night'} class:sea={tone === 'sea'} aria-label={label}>
   {@render children()}
 </section>
 
@@ -51,5 +52,13 @@
   .felt.night {
     background: var(--color-espresso, #3B2F2F);
     box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Deep water. Muted cream is lifted to 0.72 so it keeps 4.5:1 on the navy. */
+  .felt.sea {
+    background: #1F4256;
+    box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.35);
+    padding: 16px 10px 14px;
+    --surface-muted: rgba(253, 246, 236, 0.72);
   }
 </style>

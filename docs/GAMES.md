@@ -12,10 +12,15 @@ Parlor aims to host a variety of multiplayer tabletop games. This document catal
 |------|------|---------|-------------|-------------|-------------|------------|------|
 | **Quixx** | Roll-and-write dice | 2-5 | Peer or Jackbox | None | Consensus or Server | Rename | [QUIXX.md](games/QUIXX.md) |
 | **Can't Stop** | Push-your-luck dice | 2-4 | Peer or Jackbox | None | Server | Real name, original art/wording | [CANT_STOP.md](games/CANT_STOP.md) |
+| **Dots and Boxes** | Pen and paper | 2-4 | Peer or Jackbox | None | Server | None | [DOTS_AND_BOXES.md](games/DOTS_AND_BOXES.md) |
 | **Yahtzee** | Dice categories | 2-6 | Peer | None | Server | Real name, original art/wording | [YAHTZEE.md](games/YAHTZEE.md) |
 | **Council Ledger** | Timed permit bluffing | 2–6 | Peer | Private permit and responses | Server | Original | [COUNCIL_LEDGER.md](games/COUNCIL_LEDGER.md) |
 | **Cipher Post** | Passing and deduction | 2–6 | Peer | Seals and guesses | Server | Original | [CIPHER_POST.md](games/CIPHER_POST.md) |
 | **Fault Line** | Hidden cache bluffing | 3–6 | Peer | Caches and opening choices | Server | Original | [FAULT_LINE.md](games/FAULT_LINE.md) |
+| **Fleet Royale** | Shared ocean tactics | 2–6 | Peer | Ships and sonar | Server | Original | [FLEET_ROYALE.md](games/FLEET_ROYALE.md) |
+| **Fleet Signal** | Naval deduction | 2–6 | Peer | Fleet layouts | Server | Original | [FLEET_SIGNAL.md](games/FLEET_SIGNAL.md) |
+| **Minefield** | Deduction | 1–6 | Peer | Buried mines | Server | Original | [MINEFIELD.md](games/MINEFIELD.md) |
+| **Battleship** | Naval guessing | 2 | Peer | Fleet layouts | Server | Real name, original art/wording | [BATTLESHIP.md](games/BATTLESHIP.md) |
 | **Signal Relay** | Timed cooperative routing | 2–4 | Peer | Private signals | Server | Original | [SIGNAL_RELAY.md](games/SIGNAL_RELAY.md) |
 | **Night Market** | Simultaneous drafting | 2–5 | Peer | Current hands and picks | Server | Original | [NIGHT_MARKET.md](games/NIGHT_MARKET.md) |
 | **Ridge Run** | Push-your-luck climbing dice | 2–4 | Peer | None | Server | Original | [RIDGE_RUN.md](games/RIDGE_RUN.md) |
@@ -40,6 +45,13 @@ Parlor aims to host a variety of multiplayer tabletop games. This document catal
 | **Liar's Dice** | Bluffing dice | 2-6 | Peer or Jackbox | Hidden dice | Server | None | [LIARS_DICE.md](games/LIARS_DICE.md) |
 | **Skull** | Pure bluffing | 3-6 | Peer | Hidden discs | Server | Real name, original art/wording | [SKULL.md](games/SKULL.md) |
 | **The Mind** | Cooperative, real-time | 2-4 | Peer | Hidden hands | Server | Real name, original art/wording | [THE_MIND.md](games/THE_MIND.md) |
+| **Racetrack** (planned) | Pen-and-paper race | 2–6 | Peer or Jackbox | Moves until everyone locks in | Server | None | [RACETRACK.md](games/RACETRACK.md) |
+| **Letterbox** (planned) | Word grid | 2–8 | Peer or Jackbox | Grids until the end | Server | None | [LETTERBOX.md](games/LETTERBOX.md) |
+| **Categories** (planned) | Timed word party | 2–8 | Peer or Jackbox | Answers until review | Server | None; avoid the Scattergories name and lists | [CATEGORIES.md](games/CATEGORIES.md) |
+| **SOS** (planned) | Pen-and-paper grid | 2–4 | Peer or Jackbox | None | Server | None | [SOS.md](games/SOS.md) |
+| **Fictionary** (planned) | Bluffing definitions | 3–8 | Jackbox or Peer | Authors and votes until reveal | Server | None; avoid the Balderdash name and cards | [FICTIONARY.md](games/FICTIONARY.md) |
+
+Pen and paper games: build order, shared work and rejected ideas are in [PAPER-GAMES-PLAN.md](PAPER-GAMES-PLAN.md).
 
 ---
 

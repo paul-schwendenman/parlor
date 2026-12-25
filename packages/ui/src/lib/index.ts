@@ -26,3 +26,4 @@ export { default as ScorePad, type ScoreRow, type ScoreBand } from './dice/Score
 export { default as ScoreBoard } from './dice/ScoreBoard.svelte';
 export { default as ScoreTable, type ScoreTableRow } from './dice/ScoreTable.svelte';
 export { default as SeatRow } from './SeatRow.svelte';
+export { default as ShipHull } from './ShipHull.svelte';
