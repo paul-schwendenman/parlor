@@ -32,6 +32,7 @@ import { sushiGoDefinition } from '@parlor/sushi-go/server-definition';
 import { loveLetterDefinition } from '@parlor/love-letter/server-definition';
 import { skullDefinition } from '@parlor/skull/server-definition';
 import { yahtzeeDefinition } from '@parlor/yahtzee/server-definition';
+import { dotsAndBoxesDefinition } from '@parlor/dots-and-boxes/server-definition';
 import { cantStopDefinition } from '@parlor/cant-stop/server-definition';
 import { harborDiceDefinition } from '@parlor/harbor-dice/server-definition';
 import { farkleDefinition } from '@parlor/farkle/server-definition';
@@ -70,5 +71,6 @@ export function registerAllGames(): void {
 	registerGame(loveLetterDefinition);
 	registerGame(skullDefinition);
 	registerGame(yahtzeeDefinition);
+	registerGame(dotsAndBoxesDefinition);
 	registerGame(cantStopDefinition);
 }

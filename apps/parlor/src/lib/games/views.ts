@@ -42,6 +42,7 @@ const loaders: { [Id in GameId]: () => Promise<{ default: Component<GameViewProp
 	'love-letter': () => import('@parlor/love-letter/game-view'),
 	'skull': () => import('@parlor/skull/game-view'),
 	'yahtzee': () => import('@parlor/yahtzee/game-view'),
+	'dots-and-boxes': () => import('@parlor/dots-and-boxes/game-view'),
 	'cant-stop': () => import('@parlor/cant-stop/game-view'),
 	'harbor-dice': () => import('@parlor/harbor-dice/game-view'),
 	'farkle': () => import('@parlor/farkle/game-view'),

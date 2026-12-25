@@ -2,6 +2,7 @@
   import { houseRuleChoice, type HouseRules } from '@parlor/game-types';
   import { stickTheDealerRule } from '@parlor/euchre/meta';
   import { ohHellScoringRule } from '@parlor/oh-hell/meta';
+  import { gridSizeRule } from '@parlor/dots-and-boxes/meta';
   import FaceIcon from '@parlor/booty-dice/face-icon';
   import '@parlor/quixx/inks.css';
 
@@ -225,6 +226,22 @@
       <h3>Collect coins and build your stall</h3>
       <p>Sell a good for its coin value, or display it for one point. Each lantern and silk pair and each tea and pottery pair earns five extra points. A spice earns one extra point for each distinct other kind you display.</p>
       <p>Score and reset the stalls after each season. The highest total after three seasons wins.</p>
+    </section>
+  {:else if gameId === 'dots-and-boxes'}
+    <section>
+      <h3>Join two dots</h3>
+      <p>On your turn, draw one line between two dots that sit side by side or one above the other. Tap a gap to pencil the line in, then tap it again to ink it. Tap somewhere else first if you change your mind.</p>
+    </section>
+    <section>
+      <h3>Close a box, go again</h3>
+      <p>Draw the fourth side of a box and it is yours, whoever drew the other three. You must then draw another line, and your turn lasts as long as you keep closing boxes. One line can close two boxes at once.</p>
+      <p>You never have to close a box if you would rather draw somewhere else.</p>
+    </section>
+    <section>
+      <h3>Most boxes wins</h3>
+      <p>The game ends when every line is drawn. Players with the same number of boxes share the win.</p>
+      <p>Watch for boxes with two sides already drawn. Adding a third side hands that box to the next player.</p>
+      <p>Tonight's grid is {houseRuleChoice(gridSizeRule, houseRules?.[gridSizeRule.id]).label} boxes.</p>
     </section>
   {:else if gameId === 'cant-stop'}
     <section>

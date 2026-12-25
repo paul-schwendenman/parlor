@@ -49,6 +49,7 @@ export const emptyFilters: Readonly<GameFilters> = Object.freeze({
 export const kindLabels: Record<GameKind, string> = {
   cards: 'Cards',
   dice: 'Dice',
+  paper: 'Pen & paper',
   board: 'Board',
   word: 'Word',
   drawing: 'Drawing',
@@ -60,6 +61,7 @@ export const kindLabels: Record<GameKind, string> = {
 export const kindHeadings: Record<GameKind, string> = {
   cards: 'Card games',
   dice: 'Dice games',
+  paper: 'Pen & paper games',
   board: 'Board games',
   word: 'Word games',
   drawing: 'Drawing games',

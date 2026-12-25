@@ -1,0 +1,8 @@
+/*
+ * Seat colours as pen ink on white paper. Mustard is darkened: the shelf
+ * mustard is too pale to read as a thin line.
+ */
+.pen-clay { --pen: var(--color-terracotta-deep, #a9532d); }
+.pen-felt { --pen: var(--color-forest-deep, #2f5a3e); }
+.pen-mustard { --pen: #8a6414; }
+.pen-ink { --pen: var(--color-espresso, #3b2f2f); }

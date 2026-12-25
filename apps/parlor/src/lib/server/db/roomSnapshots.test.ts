@@ -18,6 +18,7 @@ import { GolfEngine } from '@parlor/golf/server-definition';
 import { GinEngine } from '@parlor/gin-rummy/server-definition';
 import { HarborDiceEngine } from '@parlor/harbor-dice/server-definition';
 import { RidgeRunEngine } from '@parlor/ridge-run/server-definition';
+import { DotsAndBoxesEngine } from '@parlor/dots-and-boxes/server-definition';
 import { CantStopEngine } from '@parlor/cant-stop/server-definition';
 import { YahtzeeEngine } from '@parlor/yahtzee/server-definition';
 import { FarkleEngine } from '@parlor/farkle/server-definition';
@@ -308,6 +309,7 @@ it.each([
   ['farkle', new FarkleEngine(seats)],
   ['yahtzee', new YahtzeeEngine(seats)],
   ['cant-stop', new CantStopEngine(seats)],
+  ['dots-and-boxes', new DotsAndBoxesEngine(seats)],
   ['ridge-run', new RidgeRunEngine(seats)],
   ['harbor-dice', new HarborDiceEngine(seats)],
   ['gin-rummy', new GinEngine(seats.slice(0, 2))],
@@ -435,6 +437,7 @@ it.each(['farkle', 'yahtzee'] as const)('resumes an expired %s reveal once and s
 
 const turnGames = [
   ['cant-stop', CantStopEngine],
+  ['dots-and-boxes', DotsAndBoxesEngine],
   ['ridge-run', RidgeRunEngine],
   ['harbor-dice', HarborDiceEngine],
   ['farkle', FarkleEngine],
@@ -490,6 +493,7 @@ it.each(turnGames)('round-trips every step through the final score in %s', (_, E
 
 it.each([
   ['cant-stop', /"roll"/],
+  ['dots-and-boxes', /"draw"/],
   ['ridge-run', /"roll"/],
   ['harbor-dice', /"roll"/],
   ['gin-rummy', /pass-upcard|take-discard/],
