@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@parlor/battleship": "workspace:*",
     "@parlor/booty-dice": "workspace:*",
     "@parlor/cipher-post": "workspace:*",
     "@parlor/council-ledger": "workspace:*",
@@ -21,6 +22,9 @@
     "@parlor/euchre": "workspace:*",
     "@parlor/farkle": "workspace:*",
     "@parlor/fault-line": "workspace:*",
+    "@parlor/fleet-royale": "workspace:*",
+    "@parlor/fleet-signal": "workspace:*",
+    "@parlor/minefield": "workspace:*",
     "@parlor/game-types": "workspace:*",
     "@parlor/gin-rummy": "workspace:*",
     "@parlor/golf": "workspace:*",

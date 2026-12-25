@@ -162,6 +162,40 @@
       <p>Secretly guess one rival's sealed value. A correct guess earns four points. Your own seal earns its value if nobody guesses it. Use the seal you sent as a clue.</p>
       <p>Pass in the opposite direction each round. The highest total after four rounds wins. Ties share the win.</p>
     </section>
+  {:else if gameId === 'minefield'}
+    <section>
+      <h3>Find safe ground</h3>
+      <p>The first dig clears a safe opening. Numbers count mines in all eight neighboring squares. Empty squares clear automatically. Flag a suspected mine or remove a flag without spending your turn.</p>
+      <h3>Clear the field</h3>
+      <p>Take turns until every safe square is open. You have one life solo or three as a team. In a contest, score one per safe dig and lose two per mine. Tied leaders share the win.</p>
+    </section>
+  {:else if gameId === 'fleet-royale'}
+    <section>
+      <h3>Share one ocean</h3>
+      <p>The ocean grows from 10×10 for two captains to 16×16 for five or six. Hide three ships. Every overlapping square hits both ships. During setup, a ship shifts to open water only if the collision would sink a ship. Check your final positions after everyone locks in. Fire once per turn. Hits and misses are public, but only wrecks reveal their owners.</p>
+      <h3>Spend a turn on a special move</h3>
+      <p>Use each once. Sonar privately marks enemy positions in a 3×3 square at scan time. Barrage fires three shots in a line. Relocate moves one undamaged ship to your chosen untried squares. A collision can now sink both ships. The last fleet afloat wins. If all remaining fleets sink together, they draw.</p>
+      <h3>Sudden death</h3>
+      <p>Once every surviving captain has one ship, 12 turns without a hit highlight sectors with unhit ship sections. The search narrows after 18 turns. A hit clears the hints.</p>
+    </section>
+  {:else if gameId === 'fleet-signal'}
+    <section>
+      <h3>Hide two ships</h3>
+      <p>Place a three-cell ship and a two-cell ship on your chart. Ships can touch but cannot overlap. Lock in to begin.</p>
+    </section>
+    <section>
+      <h3>Read the echoes</h3>
+      <p>Take turns firing one shot. A cross marks a hit. A miss counts ship cells directly above, below, left and right, including hits. Choose any rival still afloat. Five hits sink a fleet. Skip sunk captains. The last fleet afloat wins.</p>
+    </section>
+  {:else if gameId === 'battleship'}
+    <section>
+      <h3>Hide your fleet</h3>
+      <p>Lay out five ships on your 10×10 grid: a Carrier (5), Battleship (4), Cruiser (3), Submarine (3) and Destroyer (2). Each runs in a straight line across or down. Ships may touch but never share a square. Shuffle places them for you.</p>
+    </section>
+    <section>
+      <h3>Trade shots</h3>
+      <p>Players take turns calling one square in the rival's waters. You learn hit or miss right away. Once every square of a ship is hit, it sinks and its name is announced. Sink all five enemy ships to win.</p>
+    </section>
   {:else if gameId === 'fault-line'}
     <section>
       <h3>Plant a hidden cache</h3>

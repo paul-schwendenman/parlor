@@ -35,6 +35,9 @@ importers:
 
   apps/parlor:
     dependencies:
+      '@parlor/battleship':
+        specifier: workspace:*
+        version: link:../../games/battleship
       '@parlor/boggle':
         specifier: workspace:*
         version: link:../../games/boggle
@@ -65,6 +68,12 @@ importers:
       '@parlor/fault-line':
         specifier: workspace:*
         version: link:../../games/fault-line
+      '@parlor/fleet-royale':
+        specifier: workspace:*
+        version: link:../../games/fleet-royale
+      '@parlor/fleet-signal':
+        specifier: workspace:*
+        version: link:../../games/fleet-signal
       '@parlor/game-types':
         specifier: workspace:*
         version: link:../../packages/game-types
@@ -92,6 +101,9 @@ importers:
       '@parlor/multiplayer':
         specifier: workspace:*
         version: link:../../packages/multiplayer
+      '@parlor/minefield':
+        specifier: workspace:*
+        version: link:../../games/minefield
       '@parlor/night-market':
         specifier: workspace:*
         version: link:../../games/night-market
@@ -195,6 +207,28 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@22.19.15)(tsx@4.21.0)
+
+  games/battleship:
+    dependencies:
+      '@parlor/game-types':
+        specifier: workspace:*
+        version: link:../../packages/game-types
+      '@parlor/multiplayer':
+        specifier: workspace:*
+        version: link:../../packages/multiplayer
+      '@parlor/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      svelte:
+        specifier: ^5.0.0
+        version: 5.53.7
+    devDependencies:
+      svelte-check:
+        specifier: ^4.1.4
+        version: 4.4.4(picomatch@4.0.3)(svelte@5.53.7)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
 
   games/boggle:
     dependencies:
@@ -497,6 +531,50 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  games/fleet-royale:
+    dependencies:
+      '@parlor/game-types':
+        specifier: workspace:*
+        version: link:../../packages/game-types
+      '@parlor/multiplayer':
+        specifier: workspace:*
+        version: link:../../packages/multiplayer
+      '@parlor/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      svelte:
+        specifier: ^5.0.0
+        version: 5.53.7
+    devDependencies:
+      svelte-check:
+        specifier: ^4.1.4
+        version: 4.4.4(picomatch@4.0.3)(svelte@5.53.7)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  games/fleet-signal:
+    dependencies:
+      '@parlor/game-types':
+        specifier: workspace:*
+        version: link:../../packages/game-types
+      '@parlor/multiplayer':
+        specifier: workspace:*
+        version: link:../../packages/multiplayer
+      '@parlor/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      svelte:
+        specifier: ^5.0.0
+        version: 5.53.7
+    devDependencies:
+      svelte-check:
+        specifier: ^4.1.4
+        version: 4.4.4(picomatch@4.0.3)(svelte@5.53.7)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   games/gin-rummy:
     dependencies:
       '@parlor/cards':
@@ -714,6 +792,28 @@ importers:
         version: 4.0.18(@types/node@22.19.15)(tsx@4.21.0)
 
   games/love-letter:
+    dependencies:
+      '@parlor/game-types':
+        specifier: workspace:*
+        version: link:../../packages/game-types
+      '@parlor/multiplayer':
+        specifier: workspace:*
+        version: link:../../packages/multiplayer
+      '@parlor/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      svelte:
+        specifier: ^5.0.0
+        version: 5.53.7
+    devDependencies:
+      svelte-check:
+        specifier: ^4.1.4
+        version: 4.4.4(picomatch@4.0.3)(svelte@5.53.7)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  games/minefield:
     dependencies:
       '@parlor/game-types':
         specifier: workspace:*
