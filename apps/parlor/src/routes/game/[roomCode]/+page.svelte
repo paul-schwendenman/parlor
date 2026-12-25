@@ -153,6 +153,11 @@
     gap: 8px 10px;
   }
 
+  /* Matches the board's desktop split (CardBoard) and the lobby's wide page. */
+  @media (min-width: 900px) {
+    .lid-inner { max-width: 920px; }
+  }
+
   .wordmark {
     font-family: var(--font-heading);
     font-weight: 900;

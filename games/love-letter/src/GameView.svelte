@@ -123,31 +123,34 @@
   }
 </script>
 
-<CardBoard label="Love Letter game">
+{#snippet seatList()}
+  <ul class="seats" aria-label={`Players, first to ${view.target} tokens`}>
+    {#each view.players as player, seat (player.id)}
+      {@const known = view.known.find(({ id }) => id === player.id)}
+      {@const pickable = !!move?.targets.includes(player.id)}
+      <li>
+        <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+          active={player.id === view.activePlayerId} out={player.out} wide targetable={pickable}
+          onclick={pickable ? () => tapSeat(player.id) : undefined}
+          stat={`${player.tokens}/${view.target} tokens${player.protected ? ' · protected' : ''}${target === player.id ? ' · picked' : ''}`} />
+        <div class="trail" aria-label={`${player.name}’s discards`}>
+          {#each player.trail as card, i (i)}
+            <CharacterCard compact corner={card.value} name={cardName(card.value)} spent={card.how === 'knocked-out'} />
+          {/each}
+          {#if known}<small class="hint">You saw: {cardName(known.card)}</small>{/if}
+        </div>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Love Letter game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : view.winnerIds[0] === playerId ? 'You win!' : `${name(view.winnerIds[0])} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
   {:else}
     <TurnBanner {mine} {title} {detail} />
-    <ul class="seats" aria-label={`Players, first to ${view.target} tokens`}>
-      {#each view.players as player, seat (player.id)}
-        {@const known = view.known.find(({ id }) => id === player.id)}
-        {@const pickable = !!move?.targets.includes(player.id)}
-        <li>
-          <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-            active={player.id === view.activePlayerId} out={player.out} wide targetable={pickable}
-            onclick={pickable ? () => tapSeat(player.id) : undefined}
-            stat={`${player.tokens}/${view.target} tokens${player.protected ? ' · protected' : ''}${target === player.id ? ' · picked' : ''}`} />
-          <div class="trail" aria-label={`${player.name}’s discards`}>
-            {#each player.trail as card, i (i)}
-              <CharacterCard compact corner={card.value} name={cardName(card.value)} spent={card.how === 'knocked-out'} />
-            {/each}
-            {#if known}<small class="hint">You saw: {cardName(known.card)}</small>{/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
     <Felt label="Table">
       <div class="felt">
         <p class="deck">Deck: {view.deckCount} {view.deckCount === 1 ? 'card' : 'cards'}{view.faceUp.length ? ' · set aside face up:' : ''}</p>
@@ -225,12 +228,12 @@
   .felt p { margin: 0; }
   .deck { font-weight: 800; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-  .row.small { --card-w: 40px; gap: 4px; }
+  .row.small { --card-w: 2.5rem; gap: 4px; }
   .event { max-width: 34rem; }
   .private { background: var(--color-mustard-tint); color: var(--color-espresso); border-radius: 12px; padding: 8px 12px; font-weight: 700; }
-  .reveal { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: 48px; }
+  .reveal { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: 3rem; }
   .reveal li { display: grid; justify-items: center; gap: 4px; padding: 4px; border-radius: 10px; }
   .reveal li.won { background: var(--color-mustard-tint); color: var(--color-espresso); }
   .guesses { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-  .hand { display: grid; justify-items: center; gap: 12px; padding-top: 16px; --card-w: clamp(96px, 28vw, 120px); --card-back: var(--color-terracotta-deep); }
+  .hand { display: grid; justify-items: center; gap: 12px; padding-top: 16px; --card-w: clamp(6rem, 28vw, 7.5rem); --card-back: var(--color-terracotta-deep); }
 </style>

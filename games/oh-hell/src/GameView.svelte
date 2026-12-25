@@ -67,7 +67,21 @@
   }
 </script>
 
-<CardBoard label="Oh Hell game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores and bids">
+    {#each view.players as player, seat (player.id)}
+      {@const progress = player.bid === null ? 'Waiting to bid' : `${player.tricks}/${player.bid} tricks`}
+      {@const points = player.roundPoints}
+      {@const score = scoring && points !== null
+        ? `${progress} · ${points >= 0 ? '+' : ''}${points} · ${player.score} pts`
+        : `${progress} · ${player.score} pts`}
+      <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
+        active={player.id === view.activePlayerId} stat={player.id === view.dealerId ? `Dealer · ${score}` : score} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Oh Hell game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver
       headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
@@ -90,17 +104,6 @@
           : myTurn && lead ? `Follow ${SUIT_NAMES[lead].toLowerCase()} if you can.` : undefined} />
     {/if}
 
-    <ul class="seats" aria-label="Scores and bids">
-      {#each view.players as player, seat (player.id)}
-        {@const progress = player.bid === null ? 'Waiting to bid' : `${player.tricks}/${player.bid} tricks`}
-        {@const points = player.roundPoints}
-        {@const score = scoring && points !== null
-          ? `${progress} · ${points >= 0 ? '+' : ''}${points} · ${player.score} pts`
-          : `${progress} · ${player.score} pts`}
-        <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
-          active={player.id === view.activePlayerId} stat={player.id === view.dealerId ? `Dealer · ${score}` : score} /></li>
-      {/each}
-    </ul>
 
     {#if !scoring}
       <Felt label="Oh Hell trick table">

@@ -40,7 +40,16 @@
   }
 </script>
 
-<CardBoard label="Cipher Post game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+        stat={`${player.score} pts${player.ready ? ' · Ready' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Cipher Post game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -49,12 +58,6 @@
     <TurnBanner {mine} title={view.phase === 'reveal' ? 'Seals opened' : !mine ? 'Waiting for the table'
       : view.phase === 'pass' ? 'Pass a seal' : view.phase === 'expose' ? 'Expose a clue' : 'Guess a sealed value'}
       detail={`Round ${view.round} of ${rounds}`} />
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-          stat={`${player.score} pts${player.ready ? ' · Ready' : ''}`} /></li>
-      {/each}
-    </ul>
     <Felt label="Cipher table" tone="night">
       <div class="table">
         {#if view.phase === 'pass' || view.phase === 'expose'}

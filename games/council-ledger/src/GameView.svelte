@@ -39,7 +39,16 @@
   }
 </script>
 
-<CardBoard label="Council Ledger game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Council">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+        active={active?.id === player.id} stat={`${player.standing} standing · ${player.coins} coins${view.phase === 'response' && player.answered ? ' · Ready' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Council Ledger game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -47,12 +56,6 @@
   {:else}
     <TurnBanner mine={proposing || view.canRespond} title={headline}
       detail={view.canRespond ? 'Challenge or stand. A wrong challenge costs one coin.' : `Round ${view.round} of ${maxRounds} · Goal ${goal} standing`} />
-    <ul class="seats" aria-label="Council">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-          active={active?.id === player.id} stat={`${player.standing} standing · ${player.coins} coins${view.phase === 'response' && player.answered ? ' · Ready' : ''}`} /></li>
-      {/each}
-    </ul>
     <Felt label="Council table" tone="night">
       <div class="table">
         {#if proposing}

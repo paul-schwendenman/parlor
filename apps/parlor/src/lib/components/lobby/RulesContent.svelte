@@ -391,8 +391,15 @@
       <p>Roll five dice. You can hold any dice and reroll the rest up to twice. Change your holds between rolls.</p>
     </section>
     <section>
-      <h3>Fill your scorecard</h3>
-      <p>After any roll, choose one open category. A category can score zero and you can only fill it once. Face categories add up dice of that face. Twin docks uses two different pairs, Lighthouse needs a one and a six, Channel rewards consecutive faces, and Fleet rewards matching dice.</p>
+      <h3>Fill your log</h3>
+      <p>After any roll, pick one open box on your log and score it. Every turn fills a box, so sometimes you have to scratch one for zero. Each box is filled once.</p>
+      <p>The cargo boxes, Ones to Sixes, add up the dice showing that face. The harbour boxes pay for patterns:</p>
+      <ul>
+        <li><strong>Twin docks:</strong> two different pairs score three times the sum of the two pair faces (3-3-5-5 scores 24).</li>
+        <li><strong>Lighthouse:</strong> a one and a six score 14, plus 2 for each extra one or six.</li>
+        <li><strong>Channel:</strong> four faces in a row score 22, all five in a row score 34.</li>
+        <li><strong>Fleet:</strong> four matching dice score 30, all five score 45.</li>
+      </ul>
       <p>Play ten rounds. The highest total wins, and ties share the win.</p>
     </section>
   {:else if gameId === 'farkle'}

@@ -22,6 +22,11 @@
 
   let { headline, detail, standings, onplayagain, onlobby, more }: Props = $props();
 
+  /** The board under the last move is gone, and focus with it: hand it to the result so it's read out. */
+  function arrive(node: HTMLElement) {
+    if (!document.activeElement || document.activeElement === document.body) node.focus();
+  }
+
   function ordinal(n: number): string {
     return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
   }
@@ -33,7 +38,7 @@
       <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
       <path d="M17 6h2.5a1.5 1.5 0 0 1 1.5 1.5v.5a4 4 0 0 1-4 4M7 6H4.5A1.5 1.5 0 0 0 3 7.5v.5a4 4 0 0 0 4 4" />
     </svg>
-    <h2 id="game-over-title" class="headline">{headline}</h2>
+    <h2 id="game-over-title" class="headline" tabindex="-1" use:arrive>{headline}</h2>
     {#if detail}<p class="detail">{detail}</p>{/if}
   </div>
 
@@ -106,6 +111,8 @@
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
+  /* Focused only so it's read out; it isn't a control, so it draws no ring. */
+  .headline:focus { outline: none; }
 
   .detail {
     margin: 0;

@@ -45,7 +45,16 @@
   }
 </script>
 
-<CardBoard label="Fault Line game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
+        you={player.id === playerId} stat={`${player.score} pts${player.ready ? ' · Ready' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Fault Line game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -53,12 +62,6 @@
   {:else}
     <TurnBanner {mine} title={view.phase === 'reveal' ? 'Caches revealed' : !mine ? 'Waiting for the table'
       : view.phase === 'plant' ? 'Plant your cache' : 'Open a rival cache or pass'} detail={`Round ${view.round} of ${cacheSupply.length}`} />
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-          you={player.id === playerId} stat={`${player.score} pts${player.ready ? ' · Ready' : ''}`} /></li>
-      {/each}
-    </ul>
     <Felt label="Dig site" tone="night">
       <div class="site">
         {#if view.phase === 'plant' && mine && me}

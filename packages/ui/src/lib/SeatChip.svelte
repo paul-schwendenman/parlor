@@ -269,6 +269,19 @@
     font-weight: 700;
   }
 
+  /* A long stat ("Team 1 · Dealer · Waiting to bid") wraps inside the pill
+     rather than squeezing the name away: the name keeps at least a few letters. */
+  .name {
+    flex-shrink: 0;
+    max-width: 60%;
+  }
+
+  .stat {
+    flex-shrink: 1;
+    min-width: 0;
+    line-height: 1.2;
+  }
+
   .active .meta,
   .active .stat {
     color: var(--color-cream, #FDF6EC);
@@ -301,5 +314,42 @@
       gap: 8px;
       font-size: 0.8125rem;
     }
+  }
+
+  /* In a narrow cell (CardBoard's two-column seat grid on a phone): the name
+     and "you" on top, the stat on a second line, the avatar beside both. The
+     pill grows a line taller rather than truncating what the stat says. */
+  @container (max-width: 240px) {
+    .seat,
+    .seat.wide {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      align-items: center;
+      column-gap: 6px;
+      row-gap: 0;
+      padding-block: 4px;
+      border-radius: 22px;
+    }
+
+    .avatar { grid-row: 1 / 3; }
+
+    .name { grid-column: 2; grid-row: 1; max-width: none; }
+
+    .meta { grid-column: 3; grid-row: 1; }
+
+    .stat,
+    .stats,
+    .wide .stat,
+    .wide .stats {
+      grid-column: 2 / 4;
+      grid-row: 2;
+      margin-left: 0;
+      min-width: 0;
+      line-height: 1.25;
+    }
+
+    /* Without a "you" line the name takes the whole top row. */
+    .name:not(:has(+ .meta)) { grid-column: 2 / 4; }
   }
 </style>

@@ -58,7 +58,16 @@
   }
 </script>
 
-<CardBoard label="Gin Rummy game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+        active={player.id === view.activePlayerId} stat={`${player.score}/${view.target} pts · ${player.cardCount} cards`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Gin Rummy game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -66,12 +75,6 @@
   {:else}
     <TurnBanner mine={mine} {title} {detail} />
     <div class="board">
-      <ul class="seats" aria-label="Players">
-        {#each view.players as player, seat (player.id)}
-          <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-            active={player.id === view.activePlayerId} stat={`${player.score}/${view.target} pts · ${player.cardCount} cards`} /></li>
-        {/each}
-      </ul>
       {#if result?.knocker && result.defender}
         <div class="reveal">
           <section>

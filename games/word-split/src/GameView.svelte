@@ -52,7 +52,16 @@
   }
 </script>
 
-<CardBoard label="Word Split game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} you={player.id === playerId} connected={player.connected}
+        stat={`${player.score} pts${view.phase === 'writing' && player.ready ? ' · Ready' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Word Split game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver
       headline={standings[1]?.winner ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
@@ -66,12 +75,6 @@
       detail={view.phase === 'reveal' ? 'Words found by multiple players cancel out.'
         : writing ? 'Make words with the shared letters.'
         : 'Waiting for the round to end.'} />
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} you={player.id === playerId} connected={player.connected}
-          stat={`${player.score} pts${view.phase === 'writing' && player.ready ? ' · Ready' : ''}`} /></li>
-      {/each}
-    </ul>
     <Felt label="Shared letter tiles">
       <div class="rack">
         <span class="clock" role="timer" aria-label={view.phase === 'writing' ? 'Round time remaining' : 'Time to next round'}>{seconds}s</span>
