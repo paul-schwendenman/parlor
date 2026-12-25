@@ -162,6 +162,13 @@
       <p>Secretly guess one rival's sealed value. A correct guess earns four points. Your own seal earns its value if nobody guesses it. Use the seal you sent as a clue.</p>
       <p>Pass in the opposite direction each round. The highest total after four rounds wins. Ties share the win.</p>
     </section>
+  {:else if gameId === 'minefield'}
+    <section>
+      <h3>Find safe ground</h3>
+      <p>The first dig clears a safe opening. Numbers count mines in all eight neighboring squares. Empty squares clear automatically. Flag a suspected mine or remove a flag without spending your turn.</p>
+      <h3>Clear the field</h3>
+      <p>Take turns until every safe square is open. You have one life solo or three as a team. In a contest, score one per safe dig and lose two per mine. Tied leaders share the win.</p>
+    </section>
   {:else if gameId === 'fleet-signal'}
     <section>
       <h3>Hide two ships</h3>

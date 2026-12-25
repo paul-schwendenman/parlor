@@ -14,6 +14,7 @@ import { councilLedgerMeta } from '@parlor/council-ledger/meta';
 import { cipherPostMeta } from '@parlor/cipher-post/meta';
 import { faultLineMeta } from '@parlor/fault-line/meta';
 import { fleetSignalMeta } from '@parlor/fleet-signal/meta';
+import { minefieldMeta } from '@parlor/minefield/meta';
 import { battleshipMeta } from '@parlor/battleship/meta';
 import { signalRelayMeta } from '@parlor/signal-relay/meta';
 import { nightMarketMeta } from '@parlor/night-market/meta';
@@ -73,6 +74,7 @@ export const catalog: readonly CatalogGame[] = [
   { ...signalRelayMeta, shelf: 'felt', tagline: 'Route signals together before time runs out' },
   { ...faultLineMeta, shelf: 'mustard', tagline: 'Hide a cache and bluff the table' },
   { ...fleetSignalMeta, shelf: 'felt', tagline: 'Track hidden ships with sonar' },
+  { ...minefieldMeta, shelf: 'clay', tagline: 'Clear the field together or race for points' },
   { ...battleshipMeta, shelf: 'ink', tagline: 'Hide your fleet and sink theirs' },
   { ...cipherPostMeta, shelf: 'clay', tagline: 'Pass a seal, then guess what they kept' },
   { ...councilLedgerMeta, shelf: 'linen', tagline: 'Claim a permit or call a bluff' },

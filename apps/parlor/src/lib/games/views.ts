@@ -29,6 +29,7 @@ const loaders: { [Id in GameId]: () => Promise<{ default: Component<GameViewProp
 	'cipher-post': () => import('@parlor/cipher-post/game-view'),
 	'fault-line': () => import('@parlor/fault-line/game-view'),
 	'fleet-signal': () => import('@parlor/fleet-signal/game-view'),
+	'minefield': () => import('@parlor/minefield/game-view'),
 	battleship: () => import('@parlor/battleship/game-view'),
 	'signal-relay': () => import('@parlor/signal-relay/game-view'),
 	'night-market': () => import('@parlor/night-market/game-view'),

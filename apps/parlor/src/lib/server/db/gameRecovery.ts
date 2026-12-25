@@ -10,6 +10,7 @@ import { TheMindEngine, theMindDefinition } from '@parlor/the-mind/server-defini
 import { PresidentEngine, presidentDefinition } from '@parlor/president/server-definition';
 import { FaultLineEngine, faultLineDefinition } from '@parlor/fault-line/server-definition';
 import { FleetSignalEngine, fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
+import { MinefieldEngine, minefieldDefinition } from '@parlor/minefield/server-definition';
 import { BattleshipEngine, battleshipDefinition } from '@parlor/battleship/server-definition';
 import { CipherPostEngine, cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { NightMarketEngine, nightMarketDefinition } from '@parlor/night-market/server-definition';
@@ -71,6 +72,7 @@ const games = {
   'president': recovery(PresidentEngine, presidentDefinition),
   'fault-line': recovery(FaultLineEngine, faultLineDefinition),
   'fleet-signal': recovery(FleetSignalEngine, fleetSignalDefinition),
+  'minefield': recovery(MinefieldEngine, minefieldDefinition),
   battleship: recovery(BattleshipEngine, battleshipDefinition),
   'cipher-post': recovery(CipherPostEngine, cipherPostDefinition),
   'night-market': recovery(NightMarketEngine, nightMarketDefinition),
