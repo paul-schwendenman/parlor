@@ -18,6 +18,7 @@ import { kingsCornerDefinition } from '@parlor/kings-corner/server-definition';
 import { councilLedgerDefinition } from '@parlor/council-ledger/server-definition';
 import { cipherPostDefinition } from '@parlor/cipher-post/server-definition';
 import { faultLineDefinition } from '@parlor/fault-line/server-definition';
+import { fleetRoyaleDefinition } from '@parlor/fleet-royale/server-definition';
 import { fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
 import { minefieldDefinition } from '@parlor/minefield/server-definition';
 import { battleshipDefinition } from '@parlor/battleship/server-definition';
@@ -52,6 +53,7 @@ export function registerAllGames(): void {
 	registerGame(nightMarketDefinition);
 	registerGame(signalRelayDefinition);
 	registerGame(faultLineDefinition);
+	registerGame(fleetRoyaleDefinition);
 	registerGame(fleetSignalDefinition);
 	registerGame(minefieldDefinition);
 	registerGame(battleshipDefinition);

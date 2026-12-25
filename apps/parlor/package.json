@@ -22,6 +22,7 @@
     "@parlor/euchre": "workspace:*",
     "@parlor/farkle": "workspace:*",
     "@parlor/fault-line": "workspace:*",
+    "@parlor/fleet-royale": "workspace:*",
     "@parlor/fleet-signal": "workspace:*",
     "@parlor/minefield": "workspace:*",
     "@parlor/game-types": "workspace:*",

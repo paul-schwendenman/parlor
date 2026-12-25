@@ -9,6 +9,7 @@ import { CouncilLedgerEngine, councilLedgerDefinition } from '@parlor/council-le
 import { TheMindEngine, theMindDefinition } from '@parlor/the-mind/server-definition';
 import { PresidentEngine, presidentDefinition } from '@parlor/president/server-definition';
 import { FaultLineEngine, faultLineDefinition } from '@parlor/fault-line/server-definition';
+import { FleetRoyaleEngine, fleetRoyaleDefinition } from '@parlor/fleet-royale/server-definition';
 import { FleetSignalEngine, fleetSignalDefinition } from '@parlor/fleet-signal/server-definition';
 import { MinefieldEngine, minefieldDefinition } from '@parlor/minefield/server-definition';
 import { BattleshipEngine, battleshipDefinition } from '@parlor/battleship/server-definition';
@@ -71,6 +72,7 @@ const games = {
   'the-mind': recovery(TheMindEngine, theMindDefinition),
   'president': recovery(PresidentEngine, presidentDefinition),
   'fault-line': recovery(FaultLineEngine, faultLineDefinition),
+  'fleet-royale': recovery(FleetRoyaleEngine, fleetRoyaleDefinition),
   'fleet-signal': recovery(FleetSignalEngine, fleetSignalDefinition),
   'minefield': recovery(MinefieldEngine, minefieldDefinition),
   battleship: recovery(BattleshipEngine, battleshipDefinition),

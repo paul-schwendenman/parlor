@@ -169,6 +169,13 @@
       <h3>Clear the field</h3>
       <p>Take turns until every safe square is open. You have one life solo or three as a team. In a contest, score one per safe dig and lose two per mine. Tied leaders share the win.</p>
     </section>
+  {:else if gameId === 'fleet-royale'}
+    <section>
+      <h3>Share one ocean</h3>
+      <p>Hide three ships. When everyone locks in, overlapping ships shift to nearby open water in submission order. Check your final positions. Fire once per turn. Hits and misses are public, but only wrecks reveal their owners.</p>
+      <h3>Spend a turn on a special move</h3>
+      <p>Use each once. Sonar privately marks enemy positions in a 3×3 square at scan time. Barrage fires three shots in a line. Relocate moves one undamaged ship to fresh water near your chosen spot. The last fleet afloat wins.</p>
+    </section>
   {:else if gameId === 'fleet-signal'}
     <section>
       <h3>Hide two ships</h3>
