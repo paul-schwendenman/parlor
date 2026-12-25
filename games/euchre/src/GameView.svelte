@@ -87,7 +87,17 @@
   }
 </script>
 
-<CardBoard label="Euchre game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      {@const role = [player.id === view.dealerId && 'Dealer', player.id === view.lonerId && 'Alone', player.sittingOut && 'Sitting out'].filter(Boolean).join(' · ')}
+      <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
+        active={player.id === view.activePlayerId} stat={`Team ${player.team + 1}${role ? ` · ${role}` : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Euchre game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver
       headline={view.winningTeam === me?.team ? 'Your team wins!' : `${standings[0].name} win!`}
@@ -117,13 +127,6 @@
           : myTurn && leadSuit ? `Follow ${SUIT_NAMES[leadSuit].toLowerCase()} if you can.` : undefined} />
     {/if}
 
-    <ul class="seats" aria-label="Players">
-      {#each view.players as player, seat (player.id)}
-        {@const role = [player.id === view.dealerId && 'Dealer', player.id === view.lonerId && 'Alone', player.sittingOut && 'Sitting out'].filter(Boolean).join(' · ')}
-        <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
-          active={player.id === view.activePlayerId} stat={`Team ${player.team + 1}${role ? ` · ${role}` : ''}`} /></li>
-      {/each}
-    </ul>
 
     <section class="scoreboard" aria-label="Team scores">
       {#each view.teams as score, team (team)}

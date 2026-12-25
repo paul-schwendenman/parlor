@@ -77,7 +77,24 @@
   const backToLobby = () => socket.emit('lobby:resetGame');
 </script>
 
-<CardBoard label="Crazy Eights game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Other players">
+    {#each opponents as p (p.id)}
+      <li>
+        <SeatChip
+          name={p.name}
+          seat={p.seat}
+          stat="{p.cardCount} {p.cardCount === 1 ? 'card' : 'cards'}"
+          active={p.seat === view.activePlayerIndex}
+          connected={p.connected}
+          bot={p.isBot}
+        />
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Crazy Eights game" seats={view.gameOver ? undefined : seatList}>
   {#if view.gameOver}
     <GameOver
       headline={view.winner ? (view.winner.id === playerId ? 'You win!' : `${view.winner.name} wins!`) : 'Game over'}
@@ -89,20 +106,6 @@
   {:else}
     <TurnBanner mine={view.isActivePlayer} title={banner.title} detail={banner.detail} />
 
-    <ul class="seats" aria-label="Other players">
-      {#each opponents as p (p.id)}
-        <li>
-          <SeatChip
-            name={p.name}
-            seat={p.seat}
-            stat="{p.cardCount} {p.cardCount === 1 ? 'card' : 'cards'}"
-            active={p.seat === view.activePlayerIndex}
-            connected={p.connected}
-            bot={p.isBot}
-          />
-        </li>
-      {/each}
-    </ul>
 
     <div class="table">
       <Table

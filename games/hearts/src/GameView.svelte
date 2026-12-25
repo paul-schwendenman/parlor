@@ -83,7 +83,17 @@
   }
 </script>
 
-<CardBoard label="Hearts game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      {@const progress = passing ? player.passed ? 'Ready' : 'Choosing' : `+${player.roundScore} this round`}
+      <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
+        active={player.id === view.activePlayerId} stat={`${player.totalScore} pts · ${progress}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Hearts game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver
       headline={winners.length === 1 ? standings[0].you ? 'You win!' : `${winners[0].name} wins!` : 'Shared win!'}
@@ -110,13 +120,6 @@
           : playing && lead ? `Follow ${SUIT_NAMES[lead].toLowerCase()} if you can.` : undefined} />
     {/if}
 
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        {@const progress = passing ? player.passed ? 'Ready' : 'Choosing' : `+${player.roundScore} this round`}
-        <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot} connected={player.connected}
-          active={player.id === view.activePlayerId} stat={`${player.totalScore} pts · ${progress}`} /></li>
-      {/each}
-    </ul>
 
     {#if passing}
       <Felt label="Hearts pass table">

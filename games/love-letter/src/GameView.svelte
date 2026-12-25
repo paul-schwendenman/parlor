@@ -123,31 +123,34 @@
   }
 </script>
 
-<CardBoard label="Love Letter game">
+{#snippet seatList()}
+  <ul class="seats" aria-label={`Players, first to ${view.target} tokens`}>
+    {#each view.players as player, seat (player.id)}
+      {@const known = view.known.find(({ id }) => id === player.id)}
+      {@const pickable = !!move?.targets.includes(player.id)}
+      <li>
+        <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+          active={player.id === view.activePlayerId} out={player.out} wide targetable={pickable}
+          onclick={pickable ? () => tapSeat(player.id) : undefined}
+          stat={`${player.tokens}/${view.target} tokens${player.protected ? ' · protected' : ''}${target === player.id ? ' · picked' : ''}`} />
+        <div class="trail" aria-label={`${player.name}’s discards`}>
+          {#each player.trail as card, i (i)}
+            <CharacterCard compact corner={card.value} name={cardName(card.value)} spent={card.how === 'knocked-out'} />
+          {/each}
+          {#if known}<small class="hint">You saw: {cardName(known.card)}</small>{/if}
+        </div>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Love Letter game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : view.winnerIds[0] === playerId ? 'You win!' : `${name(view.winnerIds[0])} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
   {:else}
     <TurnBanner {mine} {title} {detail} />
-    <ul class="seats" aria-label={`Players, first to ${view.target} tokens`}>
-      {#each view.players as player, seat (player.id)}
-        {@const known = view.known.find(({ id }) => id === player.id)}
-        {@const pickable = !!move?.targets.includes(player.id)}
-        <li>
-          <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-            active={player.id === view.activePlayerId} out={player.out} wide targetable={pickable}
-            onclick={pickable ? () => tapSeat(player.id) : undefined}
-            stat={`${player.tokens}/${view.target} tokens${player.protected ? ' · protected' : ''}${target === player.id ? ' · picked' : ''}`} />
-          <div class="trail" aria-label={`${player.name}’s discards`}>
-            {#each player.trail as card, i (i)}
-              <CharacterCard compact corner={card.value} name={cardName(card.value)} spent={card.how === 'knocked-out'} />
-            {/each}
-            {#if known}<small class="hint">You saw: {cardName(known.card)}</small>{/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
     <Felt label="Table">
       <div class="felt">
         <p class="deck">Deck: {view.deckCount} {view.deckCount === 1 ? 'card' : 'cards'}{view.faceUp.length ? ' · set aside face up:' : ''}</p>

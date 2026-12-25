@@ -119,21 +119,24 @@
   </div>
 {/snippet}
 
-<CardBoard label="Sushi Go game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected && !player.removed}
+        you={player.id === playerId}
+        stat={`${view.phase === 'picking' ? (player.locked ? 'Picked · ' : 'Choosing · ') : ''}${player.total} pts`}
+        onclick={() => (showing = player.id === (me?.id ?? null) ? null : player.id)} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Sushi Go game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : view.winnerIds[0] === playerId ? 'You win!' : `${standings[0].name} wins!`}
       {standings} more={table} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
       onlobby={isHost ? () => socket.emit('lobby:resetGame') : undefined} />
   {:else}
     <TurnBanner mine={view.canPick} {title} {detail} />
-    <ul class="seats" aria-label="Players">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected && !player.removed}
-          you={player.id === playerId}
-          stat={`${view.phase === 'picking' ? (player.locked ? 'Picked · ' : 'Choosing · ') : ''}${player.total} pts`}
-          onclick={() => (showing = player.id === (me?.id ?? null) ? null : player.id)} /></li>
-      {/each}
-    </ul>
     <Felt label="Plates">
       <div class="felt">
         {#if view.phase === 'round-scoring'}

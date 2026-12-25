@@ -43,7 +43,16 @@
   }
 </script>
 
-<CardBoard label="Farkle game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot}
+        connected={player.connected} active={player.id === view.activePlayerId} stat={`${player.score.toLocaleString()} pts${player.out ? ' · Left' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Farkle game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver
       headline={standings[1]?.winner ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
@@ -58,12 +67,6 @@
         : acting && selecting ? 'Pick scoring dice, then keep them.'
         : acting && view.phase === 'ready' && !active?.onBoard && !!view.rules.opening && !view.canBank ? `Your first bank needs ${view.rules.opening} points.`
         : undefined} />
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} you={player.id === playerId} bot={player.bot}
-          connected={player.connected} active={player.id === view.activePlayerId} stat={`${player.score.toLocaleString()} pts${player.out ? ' · Left' : ''}`} /></li>
-      {/each}
-    </ul>
 
     <Felt label="Dice table">
       <div class="tray">

@@ -78,7 +78,19 @@
   }
 </script>
 
-<CardBoard label="President game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      <li>
+        <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
+          you={player.id === playerId} active={player.id === view.activePlayerId}
+          out={player.finishedAt !== null} stat={`${player.title ? player.title + ' · ' : ''}${player.finishedAt ? '#' + player.finishedAt : player.passed ? 'Passed' : player.cardCount + ' cards'} · ${player.score} pts`} />
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="President game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -86,15 +98,6 @@
   {:else}
     <TurnBanner mine={mine || exchanging} {title} {detail} />
     <div class="board">
-      <ul class="seats" aria-label="Players">
-        {#each view.players as player, seat (player.id)}
-          <li>
-            <SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-              you={player.id === playerId} active={player.id === view.activePlayerId}
-              out={player.finishedAt !== null} stat={`${player.title ? player.title + ' · ' : ''}${player.finishedAt ? '#' + player.finishedAt : player.passed ? 'Passed' : player.cardCount + ' cards'} · ${player.score} pts`} />
-          </li>
-        {/each}
-      </ul>
       <div class="table">
         {#if view.phase === 'hand-scoring'}
           <ol class="results" aria-label="Finishing order">
@@ -153,8 +156,4 @@
   .results { margin: 0; padding: 8px 12px 8px 32px; background: var(--color-linen); border-radius: 12px; }
   .results li { padding: 6px 2px; }
   .results span { margin-inline-start: 8px; }
-  @media (min-width: 850px) {
-    .board { grid-template-columns: max-content minmax(0, 1fr); }
-    .seats { flex-direction: column; align-self: start; }
-  }
 </style>

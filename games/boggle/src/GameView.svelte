@@ -63,7 +63,16 @@
   }
 </script>
 
-<CardBoard label="Boggle game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
+        stat={view.phase === 'reveal' ? `+${player.roundScore} · ${player.score} pts` : `${player.wordCount} words${player.done ? ' · done' : ''} · ${player.score} pts`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Boggle game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : view.winnerIds[0] === playerId ? 'You win!' : `${name(view.winnerIds[0])} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -72,12 +81,6 @@
     <TurnBanner mine={view.canSubmit && !me?.done}
       title={view.phase === 'reveal' ? `Round ${view.round} results` : me?.done ? 'Waiting for the others' : 'Find words'}
       detail={view.phase === 'reveal' ? 'Words someone else also found score nothing.' : `Round ${view.round} of ${view.rounds} · trace adjacent letters, 3 or more`} />
-    <ul class="seats" aria-label="Players">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected} you={player.id === playerId}
-          stat={view.phase === 'reveal' ? `+${player.roundScore} · ${player.score} pts` : `${player.wordCount} words${player.done ? ' · done' : ''} · ${player.score} pts`} /></li>
-      {/each}
-    </ul>
     <Felt label="Letter grid">
       <div class="felt">
         <p class="timer"><Countdown {deadline} /></p>

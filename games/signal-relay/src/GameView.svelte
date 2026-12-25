@@ -43,7 +43,16 @@
   }
 </script>
 
-<CardBoard label="Signal Relay game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Team">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
+        you={player.id === playerId} stat={`${player.remaining} left`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Signal Relay game" seats={view.phase === 'game-over' ? undefined : seatList}>
   <TurnBanner mine={view.phase === 'playing' && view.hand.length > 0}
     title={view.phase === 'game-over' ? view.won ? 'Relay complete!' : 'Signal lost'
       : view.phase === 'clear' ? `Relay ${view.level} cleared` : `Relay ${view.level} of ${levels}`}
@@ -58,12 +67,6 @@
       </div>
     {/if}
   {:else}
-    <ul class="seats" aria-label="Team">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-          you={player.id === playerId} stat={`${player.remaining} left`} /></li>
-      {/each}
-    </ul>
     <Felt label="Antennas" tone="night">
       <div class="console">
         {#if view.deadline !== null}

@@ -34,7 +34,17 @@
   }
 </script>
 
-<CardBoard label="Ridge Run game">
+{#snippet seatList()}
+  <ul class="seats" aria-label={`Scores, first to ${FINISH_SCORE}`}>
+    {#each view.players as player, seat (player.id)}
+      <li><i class={seatTone(seat)} aria-hidden="true"></i><SeatChip name={player.name} {seat} bot={player.bot}
+        you={player.id === playerId} connected={player.connected} active={player.id === active?.id}
+        stat={`${player.points}/${FINISH_SCORE} pts`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Ridge Run game" seats={view.winnerId ? undefined : seatList}>
   {#if view.winnerId}
     <GameOver headline={standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -47,13 +57,6 @@
       detail={view.phase === 'bust' ? 'Unbanked steps are lost.' : mine
         ? view.phase === 'choose' ? 'Choose one route from this roll.' : climbing ? 'Roll again or camp to bank your steps.' : 'Roll three dice.'
         : undefined} />
-    <ul class="seats" aria-label={`Scores, first to ${FINISH_SCORE}`}>
-      {#each view.players as player, seat (player.id)}
-        <li><i class={seatTone(seat)} aria-hidden="true"></i><SeatChip name={player.name} {seat} bot={player.bot}
-          you={player.id === playerId} connected={player.connected} active={player.id === active?.id}
-          stat={`${player.points}/${FINISH_SCORE} pts`} /></li>
-      {/each}
-    </ul>
     <div class="table">
       <section class="ridge" aria-label="Mountain routes">
         {#each routes as { sum, height } (sum)}

@@ -39,7 +39,16 @@
   }
 </script>
 
-<CardBoard label="Harbor Dice game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Scores">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
+        you={player.id === playerId} active={player.id === active?.id} stat={`${player.total} pts`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Harbor Dice game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -49,12 +58,6 @@
       detail={view.lastScore ? categories.find(({ id }) => id === view.lastScore?.category)?.label
         : mine && view.dice.length ? view.rollsLeft ? 'Tap dice to hold them, or score an open category.' : 'Choose an open category.'
         : undefined} />
-    <ul class="seats" aria-label="Scores">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-          you={player.id === playerId} active={player.id === active?.id} stat={`${player.total} pts`} /></li>
-      {/each}
-    </ul>
     <div class="board">
       <Felt label="Dice table" tone="night">
         <div class="dice">

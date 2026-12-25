@@ -38,7 +38,17 @@
   }
 </script>
 
-<CardBoard label="Night Market game">
+{#snippet seatList()}
+  <ul class="seats" aria-label="Players">
+    {#each view.players as player, seat (player.id)}
+      <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
+        you={player.id === playerId} active={view.phase === 'draft' && !player.locked}
+        stat={`${player.total} pts${player.locked ? ' · Ready' : ''}`} /></li>
+    {/each}
+  </ul>
+{/snippet}
+
+<CardBoard label="Night Market game" seats={view.phase === 'game-over' ? undefined : seatList}>
   {#if view.phase === 'game-over'}
     <GameOver headline={view.winnerIds.length > 1 ? 'Shared win!' : standings[0].you ? 'You win!' : `${standings[0].name} wins!`}
       {standings} onplayagain={isHost ? () => socket.emit('lobby:restartGame') : undefined}
@@ -47,13 +57,6 @@
     <TurnBanner {mine} title={mine ? 'Choose a good' : view.phase === 'reveal' ? 'Goods revealed'
       : view.phase === 'season-end' ? 'Season scores' : 'Waiting for picks'}
       detail={`Season ${view.season}/${seasons} · Pick ${view.pickNumber}/${picksPerSeason}`} />
-    <ul class="seats" aria-label="Players">
-      {#each view.players as player, seat (player.id)}
-        <li><SeatChip name={player.name} {seat} bot={player.bot} connected={player.connected}
-          you={player.id === playerId} active={view.phase === 'draft' && !player.locked}
-          stat={`${player.total} pts${player.locked ? ' · Ready' : ''}`} /></li>
-      {/each}
-    </ul>
     <Felt label="Market table" tone="night">
       <div class="market">
         {#if view.phase === 'draft' && me}
