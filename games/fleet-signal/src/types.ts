@@ -13,6 +13,7 @@ export interface FleetView {
     ready: boolean;
     place?: number;
     fleet: number[];
+    sunk: number[][];
     shots: { cell: number; result: number }[];
   }[];
 }

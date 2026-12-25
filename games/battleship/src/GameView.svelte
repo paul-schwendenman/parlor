@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { GameSocket } from '@parlor/multiplayer/client';
-  import { CardBoard, GameOver, TurnBanner } from '@parlor/ui';
+  import { CardBoard, GameOver, ShipHull, TurnBanner } from '@parlor/ui';
   import { coord, FLEET, FLEET_CELLS, grid, line, randomFleet, rows, SIZE } from './rules.js';
   import type { BattleshipAction, BattleshipView } from './types.js';
 
@@ -144,6 +144,8 @@
     <div class="boards">
       {#each boards as board (board.id)}
         {@const own = board === me}
+        {@const fleet = placing ? draft : board.fleet}
+        {@const hulls = fleet.length ? fleet : board.sunk.map((s) => s.cells)}
         {@const target = firing && !own}
         <section class:own={own && !placing}>
           <h3>
@@ -165,6 +167,17 @@
             <span class="corner" aria-hidden="true"></span>
             {#each Array.from({ length: SIZE }, (_, i) => i + 1) as n (n)}
               <span class="axis" aria-hidden="true">{n}</span>
+            {/each}
+            {#each hulls as cells (cells[0])}
+              {@const first = Math.min(...cells)}
+              {@const across = cells.includes(first + 1)}
+              <span
+                class="ship-outline"
+                style:grid-row={Math.floor(first / SIZE) + 2 + ' / span ' + (across ? 1 : cells.length)}
+                style:grid-column={(first % SIZE) + 2 + ' / span ' + (across ? cells.length : 1)}
+              >
+                <ShipHull {cells} sunk={board.sunk.some((s) => s.cells.includes(first))} />
+              </span>
             {/each}
             {#each grid as cell (cell)}
               {@const shot = board.shots.find((s) => s.cell === cell)}
@@ -275,8 +288,17 @@
     font: 500 0.85rem var(--font-body);
     color: #c9dde6;
   }
+  .ship-outline {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    --ship-color: #f5ede0;
+  }
   .chart {
+    position: relative;
+    isolation: isolate;
     display: grid;
+    grid-template-rows: auto repeat(10, auto);
     grid-template-columns: 1.1em repeat(10, 1fr);
     gap: 2px;
     align-items: center;
@@ -311,7 +333,7 @@
     background: var(--color-mustard, #d4a843);
   }
   .chart button.ship {
-    background: #c7c0b3;
+    background: var(--water);
     border-color: var(--color-espresso, #3b2f2f);
   }
   .chart button.hit {
@@ -327,6 +349,9 @@
     outline-offset: -2px;
   }
   .peg {
+    position: relative;
+    z-index: 2;
+    text-shadow: 0 1px 3px #09283a;
     font: 900 clamp(0.8rem, 3.5vw, 1.2rem) / 1 var(--font-heading);
     color: var(--color-cream, #fdf6ec);
   }
@@ -356,7 +381,7 @@
     width: calc(var(--len) * 7px);
     height: 7px;
     border-radius: 4px;
-    background: #c7c0b3;
+    background: var(--water);
   }
   .roster li.down {
     text-decoration: line-through;

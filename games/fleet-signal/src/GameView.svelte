@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { GameSocket } from '@parlor/multiplayer/client';
-  import { CardBoard, GameOver, TurnBanner } from '@parlor/ui';
+  import { CardBoard, ShipHull, GameOver, TurnBanner } from '@parlor/ui';
   import { grid, line } from './rules.js';
   import type { FleetAction, FleetView } from './types.js';
 
@@ -131,6 +131,10 @@
     {/if}
     <div class="charts">
       {#each charts as p (p.id)}
+        {@const fleet = placing ? draft : p.fleet}
+        {@const shapes = fleet.length
+          ? [fleet.slice(0, 3), fleet.slice(3)].filter((ship) => ship.length)
+          : p.sunk}
         <section>
           <h3>
             {p === me ? 'Your fleet' : p.name}{p.bot ? ' · Bot' : !p.connected ? ' · Away' : ''}
@@ -143,6 +147,9 @@
             >
           </h3>
           <div class="grid">
+            {#each shapes as cells (cells[0])}
+              <ShipHull {cells} stride={6} sunk={p.sunk.some((s) => s[0] === cells[0])} />
+            {/each}
             {#each grid as cell (cell)}
               {@const shot = p.shots.find((s) => s.cell === cell)}
               {@const ship = (placing ? draft : p.fleet).includes(cell)}
@@ -160,14 +167,16 @@
                   else void send({ type: 'fire', target: p.id, cell });
                 }}
               >
-                {shot ? (shot.result < 0 ? '×' : shot.result) : ship ? '◆' : ''}
+                {#if shot}<span>{shot.result < 0 ? '×' : shot.result}</span>{/if}
               </button>
             {/each}
           </div>
         </section>
       {/each}
     </div>
-    {#if !placing}<p>× Hit · Numbers count adjacent ship cells ↑ ↓ ← → including hits.</p>{/if}
+    {#if !placing}<p>
+        × Hit · Rust ships are sunk. Numbers count adjacent ship cells ↑ ↓ ← → including hits.
+      </p>{/if}
   </div>
 </CardBoard>
 
@@ -202,6 +211,8 @@
     color: #a4dfdd;
   }
   .grid {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: 3px;
@@ -227,12 +238,25 @@
     color: #9aced8;
   }
   button.ship {
-    background: #94decf;
+    background: #164856;
     color: #165161;
   }
   button.hit {
-    background: #b73528;
+    background: #622e2c;
     color: white;
+  }
+  .grid span {
+    position: relative;
+    z-index: 2;
+  }
+  button.hit span {
+    display: inline-grid;
+    place-items: center;
+    width: 1.14em;
+    height: 1.14em;
+    border-radius: 50%;
+    background: #a52c23;
+    box-shadow: 0 0 0 1px #ffe1b1;
   }
   button.last {
     outline: 2px solid #ffd078;

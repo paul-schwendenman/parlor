@@ -13,6 +13,7 @@ test('a captain deploys, scans and fires on a shared ocean with two bots', async
       .click();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Start Game').click();
+  await expect(page.getByRole('group', { name: '12 by 12 ocean' }).getByRole('button')).toHaveCount(144);
   await button('A1 water').click();
   await button('B1 water').click();
   await button('C1 water').click();
@@ -55,11 +56,16 @@ test('both captains see launch damage and a shared wreck after ramming', async (
     }
     for (const captain of [page, guest])
       await expect(captain.getByRole('button', { name: 'A3 your ship hit in collision' })).toBeVisible();
+    await expect(page.locator('.ship-hull')).toHaveCount(3);
+    await expect(page.getByRole('group', { name: '10 by 10 ocean' }).getByRole('button')).toHaveCount(100);
     await page.getByRole('button', { name: 'Relocate', exact: true }).click();
     await page.getByRole('button', { name: 'D1 water' }).click();
     await page.getByRole('button', { name: 'Relocate D1' }).click();
     for (const captain of [page, guest])
       await expect(captain.getByRole('button', { name: /^D1 .*wrecks Alex, Bea/ })).toBeVisible();
+    await expect(guest.locator('.ship-hull.sunk')).toHaveCount(2);
+    await guest.getByText(/Battle log/).click();
+    await expect(guest.getByRole('list', { name: /Recent turns/ })).toContainText('Alex lost 1 ship');
   } finally {
     await guest.close();
   }

@@ -128,6 +128,9 @@ export class FleetSignalEngine {
               : undefined,
         ready: !!fleet.length,
         fleet: id === seat.id || this.gameOver ? [...fleet] : [],
+        sunk: [fleet.slice(0, 3), fleet.slice(3)].filter(
+          (ship) => ship.length && ship.every((c) => this.incoming(seat.id).includes(c)),
+        ),
         shots: this.incoming(seat.id).map((cell) => ({ cell, result: reading(fleet, cell) })),
       })),
     };

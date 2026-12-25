@@ -71,3 +71,14 @@ it('restores legacy duel shots', () => {
   game.act('a', { type: 'fire', cell: 2 });
   expect(FleetSignalEngine.restore({ ...game.snapshot(), shots: [2] }).view()).toEqual(game.view());
 });
+
+it('reveals a sunk outline but leaves the touching ship hidden', () => {
+  const g = new FleetSignalEngine(seats);
+  for (const { id } of seats) g.act(id, { type: 'deploy', cells });
+  g.act('a', { type: 'fire', cell: 6 });
+  expect(g.view().players[1].sunk).toEqual([]);
+  g.act('b', { type: 'fire', cell: 35 });
+  g.act('a', { type: 'fire', cell: 12 });
+  expect(g.view('a').players[1]).toMatchObject({ fleet: [], sunk: [[6, 12]] });
+  expect(g.view().players[1].sunk).toEqual([[6, 12]]);
+});

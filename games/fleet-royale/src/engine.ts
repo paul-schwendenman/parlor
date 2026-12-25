@@ -1,19 +1,14 @@
 import { GameRuleError, validSeatSnapshot } from '@parlor/multiplayer';
-import { secureRandomInt } from '@parlor/multiplayer/random';
-import { grid, area, distance, line, lengths, isAction } from './rules.js';
+import { chooseMove, lines, pick } from './tactics.js';
+import { grid, label, area, distance, lengths, isAction, inside, oceanSize } from './rules.js';
 import type { Captain, RoyaleAction, RoyaleView, Ability } from './types.js';
 
 type Seat = Captain & { ships: number[][]; used: Ability[]; scan?: RoyaleView['scan']; place?: number };
-const lines = [2, 3].map((n) =>
-  grid.flatMap((i) => [line(i, false, n), line(i, true, n)]).filter((c) => c.length),
-);
-function pick<T>(choices: T[]) {
-  return choices[secureRandomInt(choices.length)];
-}
-function fit(request: number[], blocked: Set<number>, old?: number[]) {
+function fit(size: number, request: number[], blocked: Set<number>, old?: number[]) {
   let best = old ?? [],
     score = Infinity;
   for (const option of lines[request.length - 2]) {
+    if (!inside(option[option.length - 1], size)) continue;
     if (option.some((i) => blocked.has(i)) || option.every((c, i) => old?.[i] === c)) continue;
     const cost =
       distance(request[0], option[0]) * 2 + Number(request[1] - request[0] !== option[1] - option[0]);
@@ -26,14 +21,18 @@ function fit(request: number[], blocked: Set<number>, old?: number[]) {
   return [...best];
 }
 export class FleetRoyaleEngine {
+  private size: number;
   private seats: Seat[];
   private shots = new Set<number>();
   private turn = 0;
   private collisionsEnabled = true;
   private last?: RoyaleView['last'];
+  private dryTurns = 0;
+  private log: string[] = [];
   private history: { id: string; action: RoyaleAction }[] = [];
   pendingAt: number | null = null;
   constructor(players: Omit<Captain, 'connected'>[]) {
+    this.size = oceanSize(players.length);
     this.seats = players.map(({ id, name, bot }) => ({
       id,
       name,
@@ -78,7 +77,7 @@ export class FleetRoyaleEngine {
         rivals.some((other) => other.every((c) => this.shots.has(c) || overlaps.includes(c)));
       if (wouldSink) {
         const otherRequests = [...reserved].filter((c) => !ship.includes(c));
-        const shifted = fit(ship, new Set([...occupied, ...otherRequests]));
+        const shifted = fit(this.size, ship, new Set([...occupied, ...otherRequests]));
         p.ships.push(shifted);
         shifted.forEach((c) => reserved.add(c));
       } else {
@@ -101,9 +100,19 @@ export class FleetRoyaleEngine {
       for (const seat of out) seat.place = alive.length - out.length + 1;
     }
   }
+  // Only disclose the union of occupied sectors. Neither ship identities
+  // nor the number of remaining sections in each sector is public.
+  private search() {
+    const turns = this.dryTurns;
+    if (turns < 12) return { turns, cells: [] };
+    const width = turns >= 18 ? 2 : 4;
+    const sector = (c: number) => Math.floor((c % 16) / width) + 16 * Math.floor(c / 16 / width);
+    const hot = new Set([...this.occupied()].filter((c) => !this.shots.has(c)).map(sector));
+    return { turns, cells: grid.filter((c) => inside(c, this.size) && hot.has(sector(c))) };
+  }
   act(id: string, a: RoyaleAction) {
     const p = this.seats.find((s) => s.id === id);
-    if (!p || !isAction(a)) throw new GameRuleError('Choose a valid move.');
+    if (!p || !isAction(a, this.size)) throw new GameRuleError('Choose a valid move.');
     if (a.type === 'deploy') {
       if (p.ships.length) throw new GameRuleError('Already deployed.');
       if (this.collisionsEnabled) this.deploy(p, a.ships);
@@ -111,7 +120,7 @@ export class FleetRoyaleEngine {
         // Legacy snapshots replay their original non-overlapping placements.
         const blocked = this.occupied();
         p.ships = a.ships.map((ship) => {
-          const placed = fit(ship, blocked);
+          const placed = fit(this.size, ship, blocked);
           placed.forEach((c) => blocked.add(c));
           return placed;
         });
@@ -123,7 +132,7 @@ export class FleetRoyaleEngine {
       if (cells.some((c) => this.shots.has(c) || p.ships.flat().includes(c)))
         throw new GameRuleError('Choose fresh water away from your fleet.');
       if (a.type === 'sonar') {
-        const region = area(a.cell);
+        const region = area(a.cell, this.size);
         const enemies = this.seats.filter((s) => s !== p).flatMap((s) => s.ships.flat());
         p.scan = { area: region, contacts: region.filter((c) => enemies.includes(c) && !this.shots.has(c)) };
       } else if (a.type === 'relocate') {
@@ -138,7 +147,7 @@ export class FleetRoyaleEngine {
         if (this.collisionsEnabled) {
           cells.push(...a.cells.filter((c) => occupied.has(c)));
           p.ships[a.ship] = [...a.cells];
-        } else p.ships[a.ship] = fit(a.cells, new Set([...occupied, ...this.shots]), old);
+        } else p.ships[a.ship] = fit(this.size, a.cells, new Set([...occupied, ...this.shots]), old);
       }
       if (a.type !== 'fire') p.used.push(a.type);
       this.last = {
@@ -146,7 +155,26 @@ export class FleetRoyaleEngine {
         type: a.type,
         cells: [...cells],
       };
+      const afloat = this.seats.map((s) => s.ships.filter((ship) => !this.sunk(ship)).length);
       this.resolveHits(cells, a.type === 'relocate');
+      const occupied = this.occupied();
+      const results = cells.map((c) => label(c) + (occupied.has(c) ? ' hit' : ' miss')).join(', ');
+      const event =
+        a.type === 'sonar'
+          ? p.name + ' scanned'
+          : a.type === 'relocate'
+            ? cells.length
+              ? 'Collision at ' + cells.map(label).join(', ')
+              : p.name + ' relocated'
+            : p.name + (a.type === 'barrage' ? ' barrage' : '') + ' · ' + results;
+      const sinks = this.seats.flatMap((s, i) => {
+        const count = afloat[i] - s.ships.filter((ship) => !this.sunk(ship)).length;
+        return count ? [s.name + ' lost ' + count + (count === 1 ? ' ship' : ' ships')] : [];
+      });
+      this.dryTurns =
+        afloat.every((n) => n <= 1) && !cells.some((c) => occupied.has(c)) ? this.dryTurns + 1 : 0;
+      const alert = this.dryTurns === 12 ? 'Sudden death' : this.dryTurns === 18 ? 'Search narrowed' : '';
+      this.log.push([event, ...sinks, alert].filter(Boolean).join(' · '));
       if (!this.gameOver) {
         do {
           this.turn = (this.turn + 1) % this.seats.length;
@@ -166,23 +194,15 @@ export class FleetRoyaleEngine {
         if (!p.ships.length) {
           const taken = new Set<number>();
           const ships = lengths.map((n) => {
-            const ship = pick(lines[n - 2].filter((l) => l.every((c) => !taken.has(c))));
+            const ship = pick(
+              lines[n - 2].filter((l) => l.every((c) => inside(c, this.size) && !taken.has(c))),
+            );
             ship.forEach((c) => taken.add(c));
             return ship;
           });
           a = { type: 'deploy', ships };
         } else {
-          const v = this.view(p.id);
-          const open = grid.filter((c) => !this.shots.has(c) && !v.ships.flat().includes(c));
-          const targets = open.filter((c) => v.shots.some((s) => s.unresolved && distance(s.cell, c) === 1));
-          const contacts = open.filter((c) => v.scan?.contacts.includes(c));
-          const runs = lines[1].filter((l) => l.every((c) => open.includes(c)));
-          if (contacts.length || targets.length)
-            a = { type: 'fire', cell: pick(contacts.length ? contacts : targets) };
-          else if (!p.used.includes('sonar'))
-            a = { type: 'sonar', cell: pick(grid.filter((c) => area(c).length)) };
-          else if (!p.used.includes('barrage') && runs.length) a = { type: 'barrage', cells: pick(runs) };
-          else a = { type: 'fire', cell: pick(open) };
+          a = chooseMove(this.view(p.id));
         }
         this.act(p.id, a);
         return a;
@@ -197,6 +217,7 @@ export class FleetRoyaleEngine {
       phase: this.currentPhase,
       activePlayerId: this.activePlayerId,
       winner,
+      size: this.size,
       collisionsEnabled: this.collisionsEnabled,
       players: this.seats.map(({ ships, scan, used, ...s }) => ({
         ...s,
@@ -208,6 +229,14 @@ export class FleetRoyaleEngine {
       used: me?.used ?? [],
       scan: me?.scan,
       last: this.last,
+      search: this.search(),
+      log: this.log.slice(-12).reverse(),
+      sunkShips:
+        this.currentPhase === 'deploy'
+          ? []
+          : this.seats.flatMap((p) =>
+              p.ships.filter((ship) => this.sunk(ship)).map((cells) => ({ owner: p.id, cells })),
+            ),
       shots:
         this.currentPhase === 'deploy'
           ? []
@@ -230,6 +259,7 @@ export class FleetRoyaleEngine {
     const seats = this.seats.map(({ id, name, bot, connected }) => ({ id, name, bot, connected }));
     return {
       seats,
+      size: this.size,
       collisionsEnabled: this.collisionsEnabled,
       history: structuredClone(this.history),
       pendingAt: this.pendingAt,
@@ -242,6 +272,9 @@ export class FleetRoyaleEngine {
     const game = new FleetRoyaleEngine(s.seats);
     if (s.collisionsEnabled !== undefined && typeof s.collisionsEnabled !== 'boolean')
       throw new Error('Invalid Fleet Royale rules');
+    // All snapshots before adaptive sizing used the full chart.
+    if (s.size !== undefined && s.size !== 16 && s.size !== game.size) throw new Error('Invalid ocean size');
+    game.size = s.size ?? 16;
     game.collisionsEnabled = s.collisionsEnabled ?? false;
     for (const p of s.seats) game.setConnected(p.id, p.connected);
     for (const { id, action } of s.history) game.act(id, action);

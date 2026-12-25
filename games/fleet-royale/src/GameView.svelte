@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { GameSocket } from '@parlor/multiplayer/client';
-  import { CardBoard, GameOver, TurnBanner } from '@parlor/ui';
+  import { CardBoard, ShipHull, GameOver, TurnBanner } from '@parlor/ui';
   import type { RoyaleView, RoyaleAction, Ability } from './types.js';
-  import { grid, lengths, label, area, line } from './rules.js';
+  import { grid as ocean, inside, lengths, label, area, line } from './rules.js';
   let {
     view,
     socket,
     playerId,
     isHost,
   }: { view: RoyaleView; socket: GameSocket<'fleet-royale'>; playerId: string; isHost: boolean } = $props();
+  let grid = $derived(ocean.filter((c) => inside(c, view.size)));
   let draft = $state<number[][]>([]);
   let vertical = $state(false);
   let mode = $state<Ability | 'fire'>('fire');
@@ -43,12 +44,13 @@
   function preview(c: number) {
     if (placing) {
       if (draft.length === 3) return [];
-      const cells = line(c, vertical, lengths[draft.length]);
+      const cells = line(c, vertical, lengths[draft.length], view.size);
       return cells.some((v) => draft.flat().includes(v)) ? [] : cells;
     }
     if (!mine) return [];
-    if (mode === 'sonar') return area(c);
-    const cells = mode === 'fire' ? [c] : line(c, vertical, mode === 'barrage' ? 3 : lengths[moving]);
+    if (mode === 'sonar') return area(c, view.size);
+    const cells =
+      mode === 'fire' ? [c] : line(c, vertical, mode === 'barrage' ? 3 : lengths[moving], view.size);
     if (mode === 'relocate' && cells.every((v, i) => v === ships[moving]?.[i])) return [];
     return cells.some(
       (v) => shots.has(v) || ships.some((s, i) => s.includes(v) && (mode !== 'relocate' || i !== moving)),
@@ -61,7 +63,7 @@
     const result: number[][] = [];
     for (const n of lengths) {
       const options = grid
-        .flatMap((i) => [line(i, false, n), line(i, true, n)])
+        .flatMap((i) => [line(i, false, n, view.size), line(i, true, n, view.size)])
         .filter((s) => s.length && !s.some((v) => result.flat().includes(v)));
       result.push(options[Math.floor(Math.random() * options.length)]);
     }
@@ -201,22 +203,38 @@
       </div>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if view.last}
-      <p aria-live="polite">
-        {#if view.last.type === 'relocate' && view.last.cells.length}
-          Collision
-        {:else}
-          {view.last.name} · {names[view.last.type]}
-        {/if}
-        {view.last.cells.map(label).join(' · ')}
-      </p>
+    {#if view.log.length}
+      <details class="battle-log">
+        <summary>Battle log · <span aria-live="polite">{view.log[0]}</span></summary>
+        <ol aria-label="Recent turns, newest first">
+          {#each view.log as event, i (i)}
+            <li>{event}</li>
+          {/each}
+        </ol>
+      </details>
     {/if}
     {#if collisions.length}
       <p class="collisions">✦ Collisions {collisions.map((s) => label(s.cell)).join(' · ')}</p>
     {/if}
-    <div class="ocean">
+    {#if view.search.cells.length}
+      <p class="sweep" role="status">
+        <strong>Sudden death</strong> · Gold sectors contain unhit ship sections, including yours. A hit clears
+        the hints.
+      </p>
+    {:else if view.search.turns >= 8}
+      <p class="sweep">
+        Sudden death in {12 - view.search.turns} more {view.search.turns === 11 ? 'turn' : 'turns'} without a hit.
+      </p>
+    {/if}
+    <div
+      class="ocean"
+      style:--side={view.size}
+      role="group"
+      aria-label={view.size + ' by ' + view.size + ' ocean'}
+    >
       {#each grid as c (c)}
         {@const shot = shots.get(c)}
+        {@const hot = !shot && view.search.cells.includes(c)}
         {@const ship = ships.findIndex((s) => s.includes(c))}
         {@const owner = view.players.findIndex((p) => p.id === shot?.wrecks[0])}
         {@const contact = view.scan?.contacts.includes(c)}
@@ -243,6 +261,8 @@
                   ? 'sonar contact'
                   : 'water'}
         <button
+          class:hot
+          class:divider={c % 4 === 3}
           class:own={ship >= 0}
           class:hit={shot?.hit}
           class:wreck={owner >= 0}
@@ -250,7 +270,7 @@
           class:recent={view.last?.cells.includes(c)}
           class:echo={view.scan?.area.includes(c) && !shot}
           class:chosen={selected.includes(c)}
-          aria-label={label(c) + ' ' + state}
+          aria-label={label(c) + ' ' + state + (hot ? ' in search sector' : '')}
           title={label(c) + ' · ' + state}
           disabled={pending || !preview(c).length}
           onclick={() => {
@@ -258,20 +278,17 @@
             else target = c;
           }}
         >
-          {shot?.collision
-            ? '✦'
-            : owner >= 0
-              ? owner + 1
-              : shot
-                ? shot.hit
-                  ? '×'
-                  : '·'
-                : ship >= 0
-                  ? '◆'
-                  : contact
-                    ? '◉'
-                    : ''}
+          {#if shot || (contact && ship < 0)}
+            <span>{shot?.collision ? '✦' : owner >= 0 ? owner + 1 : shot ? (shot.hit ? '×' : '·') : '◉'}</span
+            >
+          {/if}
         </button>
+      {/each}
+      {#each view.sunkShips.filter((s) => s.owner !== playerId) as wreck (wreck.owner + ':' + wreck.cells[0])}
+        <ShipHull cells={wreck.cells} stride={16} sunk />
+      {/each}
+      {#each ships as cells, i (i)}
+        <ShipHull {cells} stride={16} sunk={cells.every((c) => shots.has(c))} />
       {/each}
     </div>
     {#each collisions.filter((s) => s.wrecks.length) as collision (collision.cell)}
@@ -282,7 +299,9 @@
           .join(', ')}
       </p>
     {/each}
-    <p>Teal marks your fleet · × Hit · Dot = miss · Wreck numbers match captains</p>
+    <p>
+      {view.size}×{view.size} · Teal ships are yours · × Hit · Dot = miss · Rust wrecks show captain numbers
+    </p>
     {#if view.scan}<p>
         ◉ Enemy contacts at scan time · {view.scan.contacts.length} detected. Ships may have moved.
       </p>{/if}
@@ -346,9 +365,38 @@
     background: #ffcc71;
     color: #162c39;
   }
+  .battle-log {
+    margin: 8px 0;
+    background: #0a263b;
+    border-radius: 8px;
+    text-align: left;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  summary {
+    padding: 10px;
+    cursor: pointer;
+    color: #ffcf79;
+  }
+  summary span {
+    color: #e1f5f6;
+  }
+  .battle-log ol {
+    max-height: 10rem;
+    overflow: auto;
+    margin: 0;
+    padding: 0 12px 8px;
+    list-style: none;
+  }
+  .battle-log li {
+    border-top: 1px solid #345266;
+    padding: 6px 0;
+  }
   .ocean {
     display: grid;
-    grid-template-columns: repeat(16, minmax(0, 1fr));
+    position: relative;
+    isolation: isolate;
+    grid-template-columns: repeat(var(--side), minmax(0, 1fr));
     gap: 1px;
     background: #143750;
   }
@@ -362,16 +410,46 @@
     line-height: 1;
     background: #225872;
   }
-  .ocean button:nth-child(4n) {
+  .ocean button.divider {
     border-right: 1px solid #6693a8;
   }
   .ocean .own {
-    background: #6ddaca;
+    background: #17485a;
     color: #0a4449;
+  }
+  .sweep {
+    color: #ffda86;
+  }
+  .ocean button.hot {
+    background: #946316;
+    box-shadow: inset 0 0 0 1px #ffd676;
   }
   .ocean .hit {
     background: #cc4933;
     color: white;
+  }
+  .ocean button span {
+    position: relative;
+    z-index: 2;
+  }
+  .ocean .hit span {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1em;
+    line-height: 1;
+    border-radius: 50%;
+    background: #a43125;
+    color: white;
+    font-size: 0.88em;
+  }
+  .ocean .wreck span {
+    background: #51282a;
+    color: #fff0d4;
+    font-size: 0.75em;
+  }
+  .ocean .collision span {
+    background: #ffb850;
+    color: #452519;
   }
   .ocean .own.hit {
     box-shadow: inset 0 0 0 3px #6ddaca;
@@ -395,7 +473,7 @@
     outline: 2px solid white;
     outline-offset: -2px;
   }
-  .ocean .chosen,
+  .ocean button.chosen,
   button:enabled:hover {
     background: #ffce73;
     color: #173048;

@@ -10,12 +10,16 @@ export interface RoyaleView {
   phase: 'deploy' | 'battle' | 'game-over';
   activePlayerId?: string;
   winner?: string;
+  size: number;
+  sunkShips: { owner: string; cells: number[] }[];
   collisionsEnabled: boolean;
   players: (Captain & { ready: boolean; remaining: number; place?: number })[];
   ships: number[][];
   used: Ability[];
   scan?: { area: number[]; contacts: number[] };
   shots: { cell: number; hit: boolean; collision: boolean; wrecks: string[]; unresolved: boolean }[];
+  log: string[];
+  search: { turns: number; cells: number[] };
   last?: { name?: string; type: Exclude<RoyaleAction['type'], 'deploy'>; cells: number[] };
 }
 declare module '@parlor/game-types' {
