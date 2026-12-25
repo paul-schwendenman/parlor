@@ -24,8 +24,17 @@
   let placing = $derived(!!me && !me.ready);
   let firing = $derived(!!me && view.activePlayerId === playerId);
   let active = $derived(view.players.find((p) => p.id === view.activePlayerId));
+  let selected = $state<string>();
+  let rivals = $derived(view.players.filter((p) => p !== me && !p.place));
+  let target = $derived(rivals.find((p) => p.id === selected) ?? rivals[0]);
   let charts = $derived(
-    placing && me ? [me] : [...view.players].sort((a, b) => Number(a === me) - Number(b === me)),
+    placing && me
+      ? [me]
+      : view.winner || view.players.length === 2
+        ? [...view.players].sort((a, b) => Number(a === me) - Number(b === me))
+        : me
+          ? [target, me]
+          : [target],
   );
   let standings = $derived(
     view.players
@@ -35,7 +44,7 @@
         you: p === me,
         winner: p.id === view.winner,
         detail: 5 - p.shots.filter((s) => s.result < 0).length + ' sections afloat',
-        place: p.id === view.winner ? 1 : 2,
+        place: p.place ?? 1,
       }))
       .sort((a, b) => a.place - b.place),
   );
@@ -83,7 +92,9 @@
             : 'Waiting for deployment'}
       detail={placing
         ? 'Choose the first square. Ships extend ' + (vertical ? 'down' : 'right') + '.'
-        : 'First to five hits wins.'}
+        : me?.place
+          ? 'Your fleet sank. Watch the remaining captains.'
+          : 'Last fleet afloat wins.'}
     />
   {/if}
   <div class="sea">
@@ -103,6 +114,21 @@
       </div>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
+    {#if !placing && !view.winner && view.players.length > 2}
+      <div class="controls" role="group" aria-label="Rival fleets">
+        {#each view.players.filter((p) => p !== me) as rival (rival.id)}
+          <button
+            disabled={!!rival.place}
+            aria-pressed={target === rival}
+            onclick={() => (selected = rival.id)}
+          >
+            {rival.name} · {rival.place
+              ? 'Sunk'
+              : 5 - rival.shots.filter((s) => s.result < 0).length + ' left'}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="charts">
       {#each charts as p (p.id)}
         <section>
@@ -131,7 +157,7 @@
                 disabled={pending || (placing ? !preview(cell).length : !firing || p === me || !!shot)}
                 onclick={() => {
                   if (placing) draft = [...draft, ...preview(cell)];
-                  else void send({ type: 'fire', cell });
+                  else void send({ type: 'fire', target: p.id, cell });
                 }}
               >
                 {shot ? (shot.result < 0 ? '×' : shot.result) : ship ? '◆' : ''}
@@ -217,6 +243,10 @@
   .controls button:enabled {
     background: #ffcd73;
     color: #142b3e;
+  }
+  .controls button[aria-pressed='false']:enabled {
+    background: #155369;
+    color: white;
   }
   .controls button {
     padding: 8px 12px;

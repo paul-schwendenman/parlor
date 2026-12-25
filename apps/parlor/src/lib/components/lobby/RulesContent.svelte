@@ -169,7 +169,7 @@
     </section>
     <section>
       <h3>Read the echoes</h3>
-      <p>Take turns firing one shot. A cross marks a hit. A miss counts ship cells directly above, below, left and right, including hits. Score five hits first to win.</p>
+      <p>Take turns firing one shot. A cross marks a hit. A miss counts ship cells directly above, below, left and right, including hits. Choose any rival still afloat. Five hits sink a fleet. Skip sunk captains. The last fleet afloat wins.</p>
     </section>
   {:else if gameId === 'fault-line'}
     <section>

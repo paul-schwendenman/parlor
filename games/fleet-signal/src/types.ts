@@ -1,4 +1,6 @@
-export type FleetAction = { type: 'deploy'; cells: number[] } | { type: 'fire'; cell: number };
+export type FleetAction =
+  | { type: 'deploy'; cells: number[] }
+  | { type: 'fire'; target?: string; cell: number };
 export interface FleetView {
   phase: string;
   activePlayerId?: string;
@@ -9,6 +11,7 @@ export interface FleetView {
     bot: boolean;
     connected: boolean;
     ready: boolean;
+    place?: number;
     fleet: number[];
     shots: { cell: number; result: number }[];
   }[];

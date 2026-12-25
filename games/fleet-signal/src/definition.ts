@@ -45,8 +45,14 @@ const game: TypedGameDefinition<'fleet-signal', FleetSignalEngine> = {
           ? valid<FleetAction>({ type: 'deploy', cells: input.cells })
           : invalid('Invalid fleet.'),
       fire: (input) =>
-        hasExactKeys(input, ['type', 'cell']) && isIntInRange(input.cell, 0, 35)
-          ? valid<FleetAction>({ type: 'fire', cell: input.cell })
+        (hasExactKeys(input, ['type', 'cell']) ||
+          (hasExactKeys(input, ['type', 'cell', 'target']) && typeof input.target === 'string')) &&
+        isIntInRange(input.cell, 0, 35)
+          ? valid<FleetAction>({
+              type: 'fire',
+              cell: input.cell,
+              target: typeof input.target === 'string' ? input.target : undefined,
+            })
           : invalid('Invalid target.'),
     }),
   actions: { deploy: act, fire: act },

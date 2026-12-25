@@ -31,3 +31,43 @@ it('lets stand-ins complete a game', () => {
   expect(game.gameOver).toBe(true);
   expect(FleetSignalEngine.restore(game.snapshot()).view()).toEqual(game.view());
 });
+
+it('shares shots, skips a sunk rival and restores the next turn', () => {
+  const game = new FleetSignalEngine([...seats, { id: 'c', name: 'c', bot: false }]);
+  for (const id of ['a', 'b', 'c']) game.act(id, { type: 'deploy', cells });
+  const fire = (id: string, target: string, cell: number) => game.act(id, { type: 'fire', target, cell });
+  expect(() => fire('a', 'a', 0)).toThrow();
+  expect(() => game.act('a', { type: 'fire', cell: 0 })).toThrow();
+  fire('a', 'b', 0);
+  fire('b', 'a', 0);
+  expect(() => fire('c', 'b', 0)).toThrow();
+  fire('c', 'b', 1);
+  fire('a', 'b', 2);
+  fire('b', 'c', 0);
+  fire('c', 'b', 6);
+  fire('a', 'b', 12);
+  expect(game.activePlayerId).toBe('c');
+  expect(game.view().players[1].place).toBe(3);
+  expect(() => fire('c', 'b', 3)).toThrow();
+  expect(FleetSignalEngine.restore(game.snapshot()).view()).toEqual(game.view());
+});
+it.each([3, 4, 5, 6])('finishes a %i-player bot match with distinct places', (count) => {
+  const game = new FleetSignalEngine(
+    Array.from({ length: count }, (_, i) => ({ id: String(i), name: String(i), bot: true })),
+  );
+  for (let i = 0; i < 37 * count && !game.gameOver; i++) game.automaticMove()?.();
+  expect(game.view().winner).toBeDefined();
+  expect(
+    game
+      .view()
+      .players.map((p) => p.place)
+      .sort(),
+  ).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+  expect(FleetSignalEngine.restore(game.snapshot()).view()).toEqual(game.view());
+});
+it('restores legacy duel shots', () => {
+  const game = new FleetSignalEngine(seats);
+  for (const { id } of seats) game.act(id, { type: 'deploy', cells });
+  game.act('a', { type: 'fire', cell: 2 });
+  expect(FleetSignalEngine.restore({ ...game.snapshot(), shots: [2] }).view()).toEqual(game.view());
+});
