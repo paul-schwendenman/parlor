@@ -40,6 +40,13 @@ Parlor aims to host a variety of multiplayer tabletop games. This document catal
 | **Liar's Dice** | Bluffing dice | 2-6 | Peer or Jackbox | Hidden dice | Server | None | [LIARS_DICE.md](games/LIARS_DICE.md) |
 | **Skull** | Pure bluffing | 3-6 | Peer | Hidden discs | Server | Real name, original art/wording | [SKULL.md](games/SKULL.md) |
 | **The Mind** | Cooperative, real-time | 2-4 | Peer | Hidden hands | Server | Real name, original art/wording | [THE_MIND.md](games/THE_MIND.md) |
+| **Racetrack** (planned) | Pen-and-paper race | 2–6 | Peer or Jackbox | Moves until everyone locks in | Server | None | [RACETRACK.md](games/RACETRACK.md) |
+| **Letterbox** (planned) | Word grid | 2–8 | Peer or Jackbox | Grids until the end | Server | None | [LETTERBOX.md](games/LETTERBOX.md) |
+| **Categories** (planned) | Timed word party | 2–8 | Peer or Jackbox | Answers until review | Server | None; avoid the Scattergories name and lists | [CATEGORIES.md](games/CATEGORIES.md) |
+| **SOS** (planned) | Pen-and-paper grid | 2–4 | Peer or Jackbox | None | Server | None | [SOS.md](games/SOS.md) |
+| **Fictionary** (planned) | Bluffing definitions | 3–8 | Jackbox or Peer | Authors and votes until reveal | Server | None; avoid the Balderdash name and cards | [FICTIONARY.md](games/FICTIONARY.md) |
+
+Pen and paper games: build order, shared work and rejected ideas are in [PAPER-GAMES-PLAN.md](PAPER-GAMES-PLAN.md).
 
 ---
 
