@@ -101,8 +101,8 @@ interface SeatSnapshot {
   pendingAt: number | null;
 }
 
-export function validSeatSnapshot(state: SeatSnapshot, maxPlayers: number): boolean {
-  return !!state && Array.isArray(state.seats) && state.seats.length >= 2 && state.seats.length <= maxPlayers &&
+export function validSeatSnapshot(state: SeatSnapshot, maxPlayers: number, minPlayers = 2): boolean {
+  return !!state && Array.isArray(state.seats) && state.seats.length >= minPlayers && state.seats.length <= maxPlayers &&
     state.seats.every((seat) => seat && typeof seat.id === 'string' && seat.id && typeof seat.name === 'string' &&
       typeof seat.bot === 'boolean' && typeof seat.connected === 'boolean') &&
     new Set(state.seats.map(({ id }) => id)).size === state.seats.length &&

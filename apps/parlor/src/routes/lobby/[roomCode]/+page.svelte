@@ -1205,7 +1205,8 @@
         {/if}
         {#if inviteFirst}
           {@render inviteBar()}
-        {:else if !inviteFirst}
+        {/if}
+        {#if !inviteFirst || canStart}
           <button type="button" class="btn btn-primary" onclick={() => startGame()}
             disabled={!canStart || houseRulePending || ballotPending || lobbyState.gameStarting}>Start Game</button>
         {/if}
