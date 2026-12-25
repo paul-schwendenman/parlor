@@ -189,7 +189,7 @@
 
 <style>
   .seats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-  .felt { width: 100%; display: grid; gap: 10px; --card-w: 56px; }
+  .felt { width: 100%; display: grid; gap: 10px; --card-w: 3.5rem; }
   .heading { margin: 0 0 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
   .heading span { font-size: .85rem; opacity: .85; }
   .plate { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -201,7 +201,7 @@
     border-radius: 10px; border: 1.5px solid var(--color-espresso); background: var(--color-cream); color: var(--color-espresso);
     font: inherit; font-size: .9rem; cursor: pointer; text-align: left; }
   .hand { display: grid; justify-items: center; gap: 10px; padding-top: 14px; }
-  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; --card-w: clamp(62px, 18vw, 84px); }
+  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; --card-w: clamp(3.875rem, 18vw, 5.25rem); }
   .scores { width: 100%; overflow-x: auto; background: var(--color-paper); color: var(--color-espresso); border-radius: 12px; padding: 6px; box-sizing: border-box; }
   .scores table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .scores th, .scores td { padding: 3px 6px; text-align: center; border-bottom: 1px solid var(--color-linen); }

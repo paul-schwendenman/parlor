@@ -179,7 +179,7 @@
   .seats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .reward { opacity: .85; }
   .hand { display: grid; justify-items: center; gap: 10px; padding-top: 14px; }
-  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; --card-w: 52px; min-height: 74px; align-items: end; }
+  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; --card-w: 3.25rem; --card-mark: 0.42; min-height: calc(var(--card-w) * 1.42); align-items: end; }
   .flight { opacity: .6; transform: translateY(-10px); }
   .play { width: 100%; max-width: 420px; display: grid; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }

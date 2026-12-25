@@ -228,12 +228,12 @@
   .felt p { margin: 0; }
   .deck { font-weight: 800; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-  .row.small { --card-w: 40px; gap: 4px; }
+  .row.small { --card-w: 2.5rem; gap: 4px; }
   .event { max-width: 34rem; }
   .private { background: var(--color-mustard-tint); color: var(--color-espresso); border-radius: 12px; padding: 8px 12px; font-weight: 700; }
-  .reveal { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: 48px; }
+  .reveal { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; --card-w: 3rem; }
   .reveal li { display: grid; justify-items: center; gap: 4px; padding: 4px; border-radius: 10px; }
   .reveal li.won { background: var(--color-mustard-tint); color: var(--color-espresso); }
   .guesses { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-  .hand { display: grid; justify-items: center; gap: 12px; padding-top: 16px; --card-w: clamp(96px, 28vw, 120px); --card-back: var(--color-terracotta-deep); }
+  .hand { display: grid; justify-items: center; gap: 12px; padding-top: 16px; --card-w: clamp(6rem, 28vw, 7.5rem); --card-back: var(--color-terracotta-deep); }
 </style>

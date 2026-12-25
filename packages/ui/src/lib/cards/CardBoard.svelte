@@ -55,6 +55,28 @@
     order: -1;
   }
 
+  /* Three or more seats on a phone share a two-column grid instead of one
+     pill per row, so the board stays near the top. Each cell is a container,
+     so a SeatChip that gets narrow there prints on two lines (SeatChip). The
+     column minimum is in rem: with large text there is room for only one
+     column, and the chips go back to one line each. */
+  @media (max-width: 899px) {
+    .rail > :global(ul:has(> li:nth-child(3))) {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+      gap: 6px;
+    }
+
+    .rail > :global(ul:has(> li:nth-child(3)) > li) {
+      container-type: inline-size;
+      min-width: 0;
+    }
+
+    .rail > :global(ul:has(> li:nth-child(3)) .seat) {
+      width: 100%;
+    }
+  }
+
   /* A game that can use more room sets --board-max. */
   .board.wide { max-width: var(--board-max, 880px); }
 
